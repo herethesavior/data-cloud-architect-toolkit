@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BRIDGE_PROBE_MAX_TIMEOUT_MS } from '@dcat/core';
 import type { BridgeStatus, OrgSummary, SessionInfo } from '@dcat/core';
 import { api } from '../lib/api.ts';
 import { orgsQueryKey } from '../lib/workspace.ts';
@@ -188,7 +189,7 @@ describe('OrgConnections connect wizard', () => {
     expect(screen.getByText('npx -y @dcat-toolkit/bridge@latest start')).toBeInTheDocument();
   });
 
-  it('uses the liveness relay check when hosted status is refreshed', async () => {
+  it('uses the liveness relay check with a longer retry when hosted status is refreshed', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     const check = vi.spyOn(api, 'checkBridgeStatus').mockResolvedValue(status({
       relay: 'stale',
@@ -203,6 +204,7 @@ describe('OrgConnections connect wizard', () => {
 
     expect(await screen.findByText('The bridge stopped responding.')).toBeInTheDocument();
     expect(check.mock.calls.length).toBeGreaterThan(checksAfterRender);
+    expect(check).toHaveBeenLastCalledWith({ timeoutMs: BRIDGE_PROBE_MAX_TIMEOUT_MS });
     expect(cancel).toHaveBeenCalledWith({ queryKey: ['bridge-status'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['health'] });
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['bridge-status'] });
@@ -219,42 +221,78 @@ describe('OrgConnections connect wizard', () => {
     expect(screen.getByRole('button', { name: 'Copy start command' })).toBeInTheDocument();
   });
 
-  it('offers a fresh pairing code when the relay status is unavailable', async () => {
+  it('treats an unavailable relay status as retryable, not a pairing reset', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     vi.mocked(api.bridgeStatus).mockResolvedValue(status({ relay: 'unavailable' }));
     renderOrgConnections();
 
     expect(await screen.findByText('Bridge status is temporarily unavailable.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create new pairing code' })).toBeEnabled();
+    expect(screen.getByText(/Refresh status to retry\. If the bridge is running, this wakes it up\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create new pairing code' })).not.toBeInTheDocument();
     expect(screen.queryByText('npx -y @dcat-toolkit/bridge@latest start')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Copy start command' })).not.toBeInTheDocument();
   });
 
-  it('shows the setup command after recovering an unavailable pairing', async () => {
+  it('wakes an idle bridge before offering pairing on refresh', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
-    const pairing = {
-      code: 'PAIR98765432',
-      expiresAt: '2026-11-18T00:10:00.000Z',
-      installCommand: 'npx -y @dcat-toolkit/bridge@latest setup --relay https://dcat.example --code PAIR98765432',
-    };
-    vi.mocked(api.bridgeStatus)
-      .mockResolvedValueOnce(status({ relay: 'unavailable' }))
-      .mockResolvedValue(status({
-        paired: false,
-        relay: 'waiting',
-        cli: { installed: false, version: null, error: null },
-        pairing,
-      }));
-    const unpair = vi.spyOn(api, 'unpairBridge').mockResolvedValue({ paired: false });
-    const relayPairing = vi.spyOn(api, 'relayPairing').mockResolvedValue(pairing);
+    vi.mocked(api.bridgeStatus).mockResolvedValue(status({ relay: 'unavailable' }));
     renderOrgConnections();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Create new pairing code' }));
+    expect(await screen.findByText('Bridge status is temporarily unavailable.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create new pairing code' })).not.toBeInTheDocument();
 
-    expect(unpair).toHaveBeenCalledOnce();
-    await waitFor(() => expect(relayPairing).toHaveBeenCalledOnce());
-    expect(await screen.findByText('PAIR98765432')).toBeInTheDocument();
-    expect(screen.getByText(pairing.installCommand)).toBeInTheDocument();
+    const check = vi.mocked(api.checkBridgeStatus);
+    check.mockReset();
+    check.mockResolvedValueOnce(status({ relay: 'unavailable' }))
+      .mockResolvedValueOnce(status({ relay: 'connected' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+
+    expect(await screen.findByText('Bridge connected')).toBeInTheDocument();
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(check).toHaveBeenLastCalledWith({ timeoutMs: BRIDGE_PROBE_MAX_TIMEOUT_MS });
+    expect(screen.queryByRole('button', { name: 'Create new pairing code' })).not.toBeInTheDocument();
+  });
+
+  it('offers pairing only after both hosted wake attempts fail', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    vi.mocked(api.bridgeStatus).mockResolvedValue(status({ relay: 'unavailable' }));
+    renderOrgConnections();
+
+    expect(await screen.findByText('Bridge status is temporarily unavailable.')).toBeInTheDocument();
+
+    const check = vi.mocked(api.checkBridgeStatus);
+    check.mockReset();
+    check.mockResolvedValue(status({ relay: 'unavailable' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+
+    expect(await screen.findByRole('button', { name: 'Create new pairing code' })).toBeInTheDocument();
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/could not wake the bridge/)).toBeInTheDocument();
+  });
+
+  it('keeps Refresh status loading across both wake attempts', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    vi.mocked(api.bridgeStatus).mockResolvedValue(status({ relay: 'unavailable' }));
+    renderOrgConnections();
+
+    await screen.findByText('Bridge status is temporarily unavailable.');
+    const check = vi.mocked(api.checkBridgeStatus);
+    check.mockReset();
+    let resolveFirst!: (value: BridgeStatus) => void;
+    let resolveSecond!: (value: BridgeStatus) => void;
+    check.mockReturnValueOnce(new Promise<BridgeStatus>((resolve) => { resolveFirst = resolve; }))
+      .mockReturnValueOnce(new Promise<BridgeStatus>((resolve) => { resolveSecond = resolve; }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+
+    expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled();
+    resolveFirst(status({ relay: 'unavailable' }));
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled();
+
+    resolveSecond(status({ relay: 'connected' }));
+    expect(await screen.findByText('Bridge connected')).toBeInTheDocument();
   });
 
   it('shows the one-time pairing command and keeps Connect org locked when hosted setup is pending', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RELAY_OPERATION_TIMEOUT_MS, createApiVersionStatus } from '@dcat/core';
+import { BRIDGE_PROBE_MAX_TIMEOUT_MS, RELAY_OPERATION_TIMEOUT_MS, createApiVersionStatus } from '@dcat/core';
 import app from './index.ts';
 import { getBridgeUpdateStatus, resetNpmVersionCache } from './relay.ts';
 import { createSession } from './session.ts';
@@ -983,16 +983,32 @@ describe('hosted bridge relay', () => {
       cli,
     }, {}, env);
 
+    const relayDo = env.RELAY_DO;
+    let pollReceived = false;
+    env.RELAY_DO = {
+      idFromString: (id) => relayDo.idFromString(id),
+      idFromName: (name) => relayDo.idFromName(name),
+      get: (id) => {
+        const stub = relayDo.get(id);
+        return {
+          fetch: (request) => {
+            if (new URL(request.url).pathname === '/poll') pollReceived = true;
+            return stub.fetch(request);
+          },
+        };
+      },
+    };
+
     let pollSettled = false;
     const heldPoll = postJson('/api/relay/poll', { agentToken: paired.agentToken, cli, wait: true }, {}, env)
       .then((result) => {
         pollSettled = true;
         return result;
       });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.waitFor(() => expect(pollReceived).toBe(true), { timeout: 5_000 });
 
     const checkPromise = app.request('/api/relay/status/check', { headers: session.headers }, env);
-    await vi.waitFor(() => expect(pollSettled).toBe(true), { timeout: 500 });
+    await vi.waitFor(() => expect(pollSettled).toBe(true), { timeout: 5_000 });
 
     // The woken bridge re-polls immediately; that fresh traffic is the proof.
     await postJson('/api/relay/poll', { agentToken: paired.agentToken, cli, version: '0.2.2' }, {}, env);
@@ -1030,6 +1046,37 @@ describe('hosted bridge relay', () => {
     expect(await passive.json()).toMatchObject({ paired: true, relay: 'connected' });
   });
 
+  it('passes a longer explicit probe timeout to the relay', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    await postJson('/api/relay/pair', { code: pairing.code, cli }, {}, env);
+
+    const bodies: Array<Record<string, unknown>> = [];
+    env.RELAY_DO = stubRelayDo(async (request) => {
+      const body = await request.json() as Record<string, unknown>;
+      bodies.push(body);
+      return new Response(JSON.stringify({
+        paired: true,
+        lastSeenAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+        agentVersion: '0.2.2',
+        cli,
+        working: false,
+        alive: false,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+
+    const check = await app.request(
+      `/api/relay/status/check?timeoutMs=${BRIDGE_PROBE_MAX_TIMEOUT_MS}`,
+      { headers: session.headers },
+      env,
+    );
+
+    expect(check.status).toBe(200);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({ timeoutMs: BRIDGE_PROBE_MAX_TIMEOUT_MS });
+  });
+
   it('stops an orphaned bridge when the shared session deadline passes', async () => {
     const env = makeEnv();
     const session = await startSession(env);
@@ -1058,7 +1105,7 @@ describe('hosted bridge relay', () => {
     }
   });
 
-  it('can replace a pairing when the relay status check is unavailable', async () => {
+  it('keeps a passive relay error retryable instead of offering a pairing reset', async () => {
     const env = makeEnv();
     const session = await startSession(env);
     const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
@@ -1072,7 +1119,7 @@ describe('hosted bridge relay', () => {
       paired: true,
       relay: 'unavailable',
       working: false,
-      canRepairPairing: true,
+      canRepairPairing: false,
     });
 
     const fresh = await postJson<{ code: string; installCommand: string }>(

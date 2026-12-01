@@ -1,4 +1,5 @@
 import {
+  BRIDGE_PROBE_MAX_TIMEOUT_MS,
   BRIDGE_PROBE_TIMEOUT_MS,
   createApiVersionStatus,
   inferOrgEnvironment,
@@ -618,11 +619,16 @@ export const api = {
    * Liveness check used by the UI. The hosted relay wakes the bridge's held
    * poll and waits for a fresh check-in; it never queues a user operation.
    */
-  checkBridgeStatus: async (options: { signal?: AbortSignal } = {}): Promise<BridgeStatus> => {
+  checkBridgeStatus: async (options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<BridgeStatus> => {
     if (isHosted()) {
-      return request<BridgeStatus>('/api/relay/status/check', {
+      const requested = options.timeoutMs;
+      const timeoutMs = typeof requested === 'number' && Number.isFinite(requested)
+        ? Math.min(Math.max(requested, 250), BRIDGE_PROBE_MAX_TIMEOUT_MS)
+        : BRIDGE_PROBE_TIMEOUT_MS;
+      const query = timeoutMs === BRIDGE_PROBE_TIMEOUT_MS ? '' : `?timeoutMs=${encodeURIComponent(String(timeoutMs))}`;
+      return request<BridgeStatus>(`/api/relay/status/check${query}`, {
         signal: options.signal,
-        timeoutMs: BRIDGE_PROBE_TIMEOUT_MS + 3_000,
+        timeoutMs: timeoutMs + 3_000,
       });
     }
     return bridgeStatus();

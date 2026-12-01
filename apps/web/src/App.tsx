@@ -3,7 +3,7 @@ import { useIsRestoring, useMutation, useQuery, useQueryClient } from '@tanstack
 import type { BridgeStatus, InventorySnapshot, OrgSummary, ResourceFamily, SessionInfo } from '@dcat/core';
 import { api, ApiError, getSession, setCachedSession } from './lib/api.ts';
 import type { InventoryRequestOptions } from './lib/api.ts';
-import { bridgeStatusPollIntervalMs } from './lib/bridgeStatus.ts';
+import { bridgeStatusPollIntervalMs, preserveBridgeRepairFlag } from './lib/bridgeStatus.ts';
 import { mergeInventorySnapshot } from './lib/inventoryMerge.ts';
 import { ALL_REFRESH_FAMILIES, refreshScopeForPage } from './lib/refreshScope.ts';
 import { settleInterruptedInventory } from './lib/inventorySettlement.ts';
@@ -91,7 +91,10 @@ export function App() {
   const sessionReady = Boolean(sessionQuery.data);
   const bridgeStatusQuery = useQuery({
     queryKey: ['bridge-status'],
-    queryFn: ({ signal }) => hosted ? api.checkBridgeStatus({ signal }) : api.bridgeStatus(),
+    queryFn: async ({ signal }) => preserveBridgeRepairFlag(
+      queryClient.getQueryData<BridgeStatus>(['bridge-status']),
+      hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
+    ),
     enabled: hosted && sessionReady && mode === 'live',
     // Pairing can finish while the user is on another page. Keep polling here so
     // the root org gate notices without requiring a return to bridge setup.

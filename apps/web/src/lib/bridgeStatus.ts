@@ -1,4 +1,6 @@
+import { BRIDGE_PROBE_MAX_TIMEOUT_MS } from '@dcat/core';
 import type { BridgeStatus } from '@dcat/core';
+import { api } from './api.ts';
 import { formatUpdatedAt, safeDateText } from './inventory.ts';
 
 /**
@@ -21,4 +23,46 @@ export function bridgeLastSeenText(status: BridgeStatus | undefined, now = Date.
 export function bridgeLastSeenTitle(status: BridgeStatus | undefined): string | undefined {
   if (!status?.paired || !status.lastSeenAt || status.relay === 'connected') return undefined;
   return `Bridge last checked in ${safeDateText(status.lastSeenAt)}`;
+}
+
+/** A paired bridge that is not known to be alive needs an explicit wake-up. */
+function needsWakeRetry(status: BridgeStatus): boolean {
+  return status.paired && status.relay !== 'connected' && status.relay !== 'working';
+}
+
+/**
+ * An explicit Refresh status first wakes the bridge with the default probe,
+ * then retries once with the full probe window. Two failed attempts are the
+ * first point at which replacing the pairing is a fair suggestion.
+ */
+export async function checkBridgeStatusWithWake(
+  options: { signal?: AbortSignal } = {},
+): Promise<BridgeStatus> {
+  const first = await api.checkBridgeStatus(options);
+  if (!needsWakeRetry(first)) return first;
+
+  const second = await api.checkBridgeStatus({
+    ...options,
+    timeoutMs: BRIDGE_PROBE_MAX_TIMEOUT_MS,
+  });
+  if (!needsWakeRetry(second)) return second;
+  // Two failed wake checks are proof the bridge is not answering. A bridge
+  // that has never checked in still gets its normal first-check-in grace.
+  if (second.relay === 'stale' || second.relay === 'unavailable') {
+    return { ...second, canRepairPairing: true };
+  }
+  return second;
+}
+
+/**
+ * Background reads must not erase a repair confirmed by an explicit wake check.
+ * A live bridge clears it; a still-paired offline bridge keeps offering recovery.
+ */
+export function preserveBridgeRepairFlag(
+  previous: BridgeStatus | undefined,
+  next: BridgeStatus,
+): BridgeStatus {
+  if (!previous?.canRepairPairing || !next.paired) return next;
+  if (next.relay === 'connected' || next.relay === 'working') return next;
+  return { ...next, canRepairPairing: true };
 }

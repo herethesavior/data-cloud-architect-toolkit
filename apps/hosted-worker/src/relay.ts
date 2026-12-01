@@ -211,8 +211,6 @@ export function getBridgeStatus(session: SessionRecord, origin: string, override
   // grace window. Past that, it needs the same repair affordance as a stale one.
   const neverCheckedIn = lastSeenAt === null && pairedAt !== null && now - pairedAt > BRIDGE_REPAIR_GRACE_MS;
   const offline = stale || neverCheckedIn;
-  // An unreadable relay DO cannot confirm the pairing at all, so the user must
-  // be able to replace it immediately instead of waiting out the offline grace.
   const unavailable = override.relay === 'unavailable';
   // Once a bridge has checked in, grace runs from that check-in. Pairing days
   // ago must not turn the first stale status into a destructive re-pair prompt.
@@ -233,7 +231,9 @@ export function getBridgeStatus(session: SessionRecord, origin: string, override
     lastSeenAt: lastSeenAt === null ? null : new Date(lastSeenAt).toISOString(),
     relay,
     working,
-    canRepairPairing: Boolean(agentToken && pairedAt !== null && (unavailable || offline && graceElapsed)),
+    // An unreadable relay state is retryable until an explicit wake check
+    // confirms it; only then does the UI turn it into a pairing repair prompt.
+    canRepairPairing: Boolean(agentToken && pairedAt !== null && !unavailable && offline && graceElapsed),
     pairing: pairingFor(session, origin),
     agentVersion: agentVersion ?? null,
     latestVersion: null,
@@ -311,6 +311,8 @@ async function agentState(
 interface BridgeStatusOptions {
   /** Explicit checks wake the bridge and wait for proof of life; passive reads do not. */
   probe?: boolean;
+  /** How long the DO should wait for a fresh check-in when probing. */
+  timeoutMs?: number;
 }
 
 export async function bridgeStatusForSession(
@@ -338,7 +340,7 @@ export async function bridgeStatusForSession(
     const probe = await relayJson<AgentStateBody & { alive?: boolean }>(env, agentToken, '/probe', {
       agentToken,
       sessionId: session.id,
-      timeoutMs: BRIDGE_PROBE_TIMEOUT_MS,
+      timeoutMs: options.timeoutMs ?? BRIDGE_PROBE_TIMEOUT_MS,
     });
     if (isInvalidAgentToken(probe.body, probe.response.status) || isExplicitlyUnpaired(probe.body, probe.response.status)) {
       return getBridgeUpdateStatus(unpairedStatusView(session), origin);
@@ -396,11 +398,13 @@ export function relayRoutes() {
   async function statusResponse(context: Context<{ Bindings: Env }>, probe = false): Promise<Response> {
     try {
       const session = await resolveSession(context, context.env);
+      const requestedTimeout = Number(context.req.query('timeoutMs'));
+      const timeoutMs = Number.isFinite(requestedTimeout) ? requestedTimeout : undefined;
       return context.json(await bridgeStatusForSession(
         context.env,
         session,
         originOf(context.req.url),
-        { probe },
+        { probe, timeoutMs },
       ));
     } catch (error) {
       return sendRouteError(context, error);
