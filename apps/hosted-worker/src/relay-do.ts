@@ -1,6 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import {
   apiVersionStatusSchema,
+  BRIDGE_PROBE_MAX_TIMEOUT_MS,
   BRIDGE_PROBE_TIMEOUT_MS,
   BRIDGE_STALE_AFTER_MS,
   chunkRelayResult,
@@ -447,7 +448,7 @@ export class RelayDurableObjectCore {
     const requested = typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs)
       ? body.timeoutMs
       : BRIDGE_PROBE_TIMEOUT_MS;
-    const timeoutMs = Math.min(Math.max(requested, 250), BRIDGE_PROBE_TIMEOUT_MS);
+    const timeoutMs = Math.min(Math.max(requested, 250), BRIDGE_PROBE_MAX_TIMEOUT_MS);
     const deadline = performance.now() + timeoutMs;
     while (performance.now() < deadline) {
       await new Promise<void>((resolve) => setTimeout(resolve, 100));

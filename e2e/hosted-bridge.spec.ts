@@ -254,7 +254,9 @@ function bridgeStatus(state: HostedState, origin: string) {
       : working ? 'working'
         : !state.paired || state.lastSeenAt === null ? 'waiting' : stale ? 'stale' : 'connected',
     working,
-    canRepairPairing: state.paired && state.statusUnavailable,
+    // A passive unavailable status stays retryable; an explicit refresh proves
+    // the bridge is gone before the UI offers to replace the pairing.
+    canRepairPairing: false,
     agentVersion: state.agentVersion,
     latestVersion: state.latestVersion,
     updateAvailable: isNewerVersion(state.latestVersion, state.agentVersion),
@@ -378,6 +380,9 @@ async function mockHostedWorker(page: Page, state: HostedState): Promise<void> {
         return json(route, bridgeStatus(state, new URL(url).origin));
       }
       state.statusChecks += 1;
+      // An unreadable relay cannot run a probe at all. The UI must retry it
+      // before treating the pairing as broken.
+      if (state.statusUnavailable) return json(route, bridgeStatus(state, new URL(url).origin));
       // Mirror the Worker's active check: wake the agent and wait for a fresh
       // poll. A stopped bridge keeps its recent heartbeat but cannot answer.
       const pollsBefore = state.pollCalls;
@@ -917,7 +922,7 @@ test('hosted connect detects a sandbox from its Salesforce instance URL', async 
   });
 });
 
-test('hosted connect recovers from an unavailable relay with a fresh pairing command', async ({ page }) => {
+test('hosted connect offers a fresh pairing code after failed wake retries', async ({ page }) => {
   const state = createState('live');
   await seedPreference(page, 'live');
   await mockHostedWorker(page, state);
@@ -930,8 +935,16 @@ test('hosted connect recovers from an unavailable relay with a fresh pairing com
   await expect(page.getByText('Bridge connected')).toBeVisible();
 
   state.statusUnavailable = true;
-  await page.getByRole('button', { name: 'Refresh status' }).click();
+  // A fresh cache isolates this check from repair flags set by earlier wakes.
+  await page.reload();
   await expect(page.getByText('Bridge status is temporarily unavailable.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create new pairing code' })).toHaveCount(0);
+
+  const checksBeforeRefresh = state.statusChecks;
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh status' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Create new pairing code' })).toBeVisible();
+  expect(state.statusChecks - checksBeforeRefresh).toBeGreaterThanOrEqual(2);
 
   await page.getByRole('button', { name: 'Create new pairing code' }).click();
   await expect(page.getByText('PAIR12345678', { exact: true })).toBeVisible();

@@ -3,7 +3,13 @@ import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BridgeStatus, OrgSummary, SessionInfo } from '@dcat/core';
 import { api, ApiError } from '../lib/api.ts';
-import { bridgeLastSeenText, bridgeLastSeenTitle, bridgeStatusPollIntervalMs } from '../lib/bridgeStatus.ts';
+import {
+  bridgeLastSeenText,
+  bridgeLastSeenTitle,
+  bridgeStatusPollIntervalMs,
+  checkBridgeStatusWithWake,
+  preserveBridgeRepairFlag,
+} from '../lib/bridgeStatus.ts';
 import { isHosted } from '../lib/hosted.ts';
 import { orgsQueryOptions } from '../lib/queryPersistence.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
@@ -102,8 +108,10 @@ function setupNotice(status: BridgeStatus, hosted: boolean): SetupNotice | null 
     return {
       tone: 'warning',
       title: 'Bridge status is temporarily unavailable.',
-      lines: ['Refresh status to retry. If it stays unavailable, create a fresh pairing code and rerun setup. Creating a code resets the current pairing.'],
-      repair: true,
+      lines: [status.canRepairPairing
+        ? 'Refresh status could not wake the bridge. Create a fresh pairing code and rerun setup. Creating a code resets the current pairing.'
+        : 'Refresh status to retry. If the bridge is running, this wakes it up.'],
+      repair: status.canRepairPairing,
     };
   }
   if (status.relay === 'working') {
@@ -179,7 +187,10 @@ export function OrgConnections({
 
   const bridgeStatusQuery = useQuery({
     queryKey: ['bridge-status'],
-    queryFn: ({ signal }) => hosted ? api.checkBridgeStatus({ signal }) : api.bridgeStatus(),
+    queryFn: async ({ signal }) => preserveBridgeRepairFlag(
+      queryClient.getQueryData<BridgeStatus>(['bridge-status']),
+      hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
+    ),
     // In hosted live mode the App root is the single poller. A second observer
     // here would add overlapping liveness checks and could overwrite an explicit
     // Refresh status with a result that started before the click.
@@ -202,7 +213,7 @@ export function OrgConnections({
   const refreshStatus = useMutation({
     mutationFn: async () => {
       // Hosted status wakes the bridge long-poll; local status re-runs the CLI probe.
-      if (hosted) return api.checkBridgeStatus();
+      if (hosted) return checkBridgeStatusWithWake();
       await api.refreshCli();
       return api.bridgeStatus();
     },

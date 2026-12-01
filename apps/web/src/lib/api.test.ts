@@ -138,6 +138,16 @@ describe('web API session handling', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/relay/status/check');
   });
 
+  it('passes an explicit probe timeout to the hosted relay check', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ paired: false }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.checkBridgeStatus({ timeoutMs: 5_000 });
+
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/relay/status/check?timeoutMs=5000');
+  });
+
   it('uses the current time for hosted health checks', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     const lastSeenAt = new Date(Date.now() - 60 * 60_000).toISOString();

@@ -103,6 +103,8 @@ export const BRIDGE_REPAIR_GRACE_MS = 2 * 60_000;
  * proof of life. It never queues user work, so the window only covers a re-poll.
  */
 export const BRIDGE_PROBE_TIMEOUT_MS = 2_000;
+/** Upper bound for a client-requested liveness probe. Allows a deliberate retry to wait longer. */
+export const BRIDGE_PROBE_MAX_TIMEOUT_MS = 5_000;
 
 /**
  * Shared by the browser and hosted Worker so a client deadline can never expire

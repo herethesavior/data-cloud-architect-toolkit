@@ -116,7 +116,7 @@ KV is only the identity/config plane: `session:<id>` and one-time `pairing:<code
 
 ### Relay and bridge
 
-Hot relay state lives in one SQLite-backed `RelaySessionDO` per paired bridge (`apps/hosted-worker/src/relay-do.ts`, exported by `relay-session-do.ts`). It stores heartbeats, the queued operation, the claimed task, and the latest result. A queued operation wakes an idle poll immediately.
+Hot relay state lives in one SQLite-backed `RelaySessionDO` per paired bridge (`apps/hosted-worker/src/relay-do.ts`, exported by `relay-session-do.ts`). It stores heartbeats, the queued operation, the claimed task, and the latest result. A queued operation wakes an idle poll immediately. An explicit status check wakes the held poll and waits for fresh traffic (2 seconds by default, up to 5 seconds for a deliberate retry); a busy bridge reports its running state instead of being probed.
 
 The browser can only send typed operations: `cli.status`, `org.list`, `org.connect`, `inventory.get`, `inventory.start`, `inventory.status`, `transform.get`, `mode.set`, `compatibility.set`, and `bridge.update`. There is no arbitrary command, URL proxy, shell, or SOQL. `packages/bridge/src/main.ts` long-polls `/api/relay/poll` with an agent token, runs the allowlisted local command, redacts output, and posts the result to `/api/relay/respond`. It needs no inbound port or tunnel.
 
