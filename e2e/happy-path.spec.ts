@@ -951,8 +951,12 @@ test('object details use tabs, breadcrumbs, and metadata copy actions', async ({
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'DLO Explorer' }).click();
 
   const rows = page.getByRole('table', { name: 'DLO Explorer results' });
-  await expect(rows.getByText('Has mapping').first()).toBeVisible();
+  // Positive link states are summarised; rows only badge exceptions.
+  const summary = page.getByTestId('inventory-summary');
+  await expect(summary.getByText('Mapped')).toBeVisible();
+  await expect(summary.getByText(/^\d+ of \d+$/)).toBeVisible();
   await expect(rows.getByText('No mapping found').first()).toBeVisible();
+  await expect(rows.getByText('Has mapping')).toHaveCount(0);
 
   await rows.getByRole('button', { name: 'Details', exact: true }).first().click();
   const dialog = page.getByRole('dialog');
