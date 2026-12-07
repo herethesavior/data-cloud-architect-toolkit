@@ -80,6 +80,8 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
   const [search, setSearch] = useState('');
   const [space, setSpace] = useState('all');
   const [selected, setSelected] = useState<ExplorerObject | null>(null);
+  // Remember which tab was opened per object so a new selection always starts on Overview.
+  const [detailTab, setDetailTab] = useState<{ apiName: string; tab: string } | null>(null);
   const [message, setMessage] = useState('');
   const focusHandledRef = useRef(onFocusHandled);
   focusHandledRef.current = onFocusHandled;
@@ -115,6 +117,17 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         const filtered = filterByQuery(objects, search, (object) => [objectSummary(object)]).filter(
           (object) => activeSpace === 'all' || object.dataSpace === activeSpace,
         );
+        // Counts come from the snapshot, not per-row link filtering, so a large
+        // inventory stays linear.
+        const linkedNames = new Set(inventory.mappings.map((mapping) =>
+          (isDlo ? mapping.sourceObject : mapping.targetObject).trim().toLowerCase()));
+        const mappedCount = filtered.filter((object) => linkedNames.has(object.apiName.trim().toLowerCase())).length;
+        const summaryStats = [
+          { label: 'Objects', value: filtered.length.toLocaleString() },
+          { label: 'Data spaces', value: new Set(filtered.map((object) => object.dataSpace).filter(Boolean)).size.toLocaleString() },
+          { label: 'Fields', value: filtered.reduce((total, object) => total + object.fields.length, 0).toLocaleString() },
+          { label: 'Mapped', value: `${mappedCount.toLocaleString()} of ${filtered.length.toLocaleString()}` },
+        ];
 
         const download = (format: keyof typeof formatLabels, contents: string, extension: string, mimeType: string) => {
           downloadTextFile(`dcat-${isDlo ? 'dlos' : 'dmos'}-${inventory.org.alias}.${extension}`, contents, mimeType);
@@ -163,6 +176,10 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         ];
 
         const selectedLinks = selected ? linksFor(selected) : null;
+        const activeDetailTab = selected && detailTab?.apiName === selected.apiName ? detailTab.tab : 'overview';
+        const openDetailTab = (tab: string) => {
+          if (selected) setDetailTab({ apiName: selected.apiName, tab });
+        };
         const impactHref = (targetId: string) => `${pagePath('change-impact')}?target=${encodeURIComponent(targetId)}`;
 
         const ImpactLink = ({ targetId, label = 'Analyze impact', compact = false }: { targetId: string; label?: string; compact?: boolean }) => {
@@ -187,13 +204,12 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
 
         const linkBadges = (object: ExplorerObject) => {
           const links = linksFor(object);
+          // Only exceptions earn a badge in a list; "has mapping" would repeat
+          // on nearly every row and stop carrying information.
+          if (links.mappings.length > 0) return null;
           return (
             <div className="mt-2 flex flex-wrap gap-1">
-              {/* "No mapping found" is a discovery fact, not an error. */}
-              <Badge tone={links.mappings.length > 0 ? 'success' : 'neutral'}>
-                {links.mappings.length > 0 ? 'Has mapping' : 'No mapping found'}
-              </Badge>
-              {links.relationships.length > 0 ? <Badge tone="brand">Relationship available</Badge> : null}
+              <Badge tone="neutral">No mapping found</Badge>
             </div>
           );
         };
@@ -205,6 +221,29 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 label: 'Overview',
                 content: (
                   <div className="space-y-5">
+                    <div>
+                      <p className="label-xs">Connections in this snapshot</p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                        {[
+                          ...(isDlo ? [{ id: 'streams', label: 'Streams', count: selectedLinks.streams.length }] : []),
+                          { id: 'mappings', label: 'Mappings', count: selectedLinks.mappings.length },
+                          { id: 'relationships', label: 'Relationships', count: selectedLinks.relationships.length },
+                        ].map((connection) => (
+                          <button
+                            key={connection.id}
+                            type="button"
+                            onClick={() => openDetailTab(connection.id)}
+                            className="flex min-h-20 flex-col justify-between rounded-lg border border-line-strong bg-surface px-3 py-2.5 text-left transition-colors hover:border-brand hover:bg-surface-alt"
+                          >
+                            <span className="text-xs font-medium text-ink-soft">{connection.label}</span>
+                            <span className="mt-1 flex items-baseline justify-between gap-2">
+                              <span className="text-xl font-semibold tabular-nums text-ink">{connection.count}</span>
+                              <Icon name="arrowRight" size={14} className="text-ink-faint" />
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div className="rounded-lg bg-surface-alt p-3">
                         <p className="label-xs">Data space</p>
@@ -224,14 +263,16 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-1">{linkBadges(selected)}</div>
-                    <div className="rounded-lg border border-line bg-surface-alt p-4">
-                      <p className="label-xs">Provenance</p>
+                    <details className="rounded-lg border border-line bg-surface-alt px-4 py-3">
+                      <summary className="cursor-pointer text-xs font-semibold text-ink-soft">
+                        Technical details
+                      </summary>
                       <dl className="mt-2 grid gap-1.5 text-xs text-ink-soft">
                         <div className="flex justify-between gap-3"><dt>Endpoint</dt><dd className="mono truncate">{selected.provenance.sourceEndpoint}</dd></div>
                         <div className="flex justify-between gap-3"><dt>Confidence</dt><dd>{selected.provenance.confidence}</dd></div>
                         <div className="flex justify-between gap-3"><dt>Retrieved</dt><dd>{safeDateText(selected.provenance.retrievedAt)}</dd></div>
                       </dl>
-                    </div>
+                    </details>
                   </div>
                 ),
               },
@@ -437,6 +478,14 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
               }
               meta={<Badge tone="brand">{shownFamilyCountLabel(inventory, isDlo ? 'dlos' : 'dmos', filtered.length, objects.length, 'objects')}</Badge>}
             />
+            <dl data-testid="inventory-summary" className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {summaryStats.map((stat) => (
+                <div key={stat.label} className="rounded-lg border border-line bg-surface px-4 py-3">
+                  <dt className="text-[11px] font-medium tracking-wide text-ink-faint uppercase">{stat.label}</dt>
+                  <dd className="mt-0.5 text-lg font-semibold tabular-nums text-ink">{stat.value}</dd>
+                </div>
+              ))}
+            </dl>
             {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {capability && capability.status !== 'available' && capability.status !== 'not-started' ? (
@@ -538,7 +587,13 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
               onClose={() => setSelected(null)}
             >
               {selected && detailTabs.length > 0 ? (
-                <Tabs key={selected.apiName} items={detailTabs} label={`${title} detail sections`} />
+                <Tabs
+                  key={selected.apiName}
+                  items={detailTabs}
+                  label={`${title} detail sections`}
+                  activeId={activeDetailTab}
+                  onActiveChange={openDetailTab}
+                />
               ) : null}
             </DetailDrawer>
           </>
