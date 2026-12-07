@@ -618,6 +618,25 @@ test('switching live to demo clears live org setup state and disables live contr
   await expect(page.getByText(/Finish setup to view live inventory/)).toHaveCount(0);
 });
 
+test('settings re-check CLI applies the refreshed status over a stale health read', async ({ page }) => {
+  const state = createConnectorState();
+  await mockConnector(page, state);
+  const refreshed = { installed: true, version: '2.117.0', error: null };
+  // The passive health read keeps reporting the previous CLI, as an in-flight
+  // poll that started before the click would. The explicit re-check must win.
+  await page.route('**/api/health', (route: Route) =>
+    route.fulfill({ json: { ...health, mode: state.mode, compatibility: state.compatibility } }),
+  );
+  await page.route('**/api/cli/refresh', (route: Route) => route.fulfill({ json: refreshed }));
+  await page.goto('/');
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
+
+  expect(await page.getByText('v2.116.6', { exact: true }).isVisible()).toBe(true);
+  await page.getByRole('button', { name: 'Re-check CLI' }).click();
+
+  await expect(page.getByText('v2.117.0', { exact: true })).toBeVisible();
+});
+
 test('stored data controls clear caches, reset layouts, and gate a full erase', async ({ page }) => {
   const calls = { orgs: 0, inventory: 0 };
   await page.addInitScript(() => {

@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createApiVersionStatus } from '@dcat/core';
-import type { ApiVersionSelection, ApiVersionStatus } from '@dcat/core';
+import type { ApiVersionSelection, ApiVersionStatus, BridgeStatus, ConnectorHealth } from '@dcat/core';
 import { api } from '../lib/api.ts';
+import {
+  bridgeStatusPollIntervalMs,
+  checkBridgeStatusWithWake,
+  preserveBridgeRepairFlag,
+} from '../lib/bridgeStatus.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
 import { isHosted } from '../lib/hosted.ts';
 import type { WorkspaceMode } from '../lib/workspace.ts';
@@ -98,23 +103,43 @@ export function Settings({
   });
   const bridgeQuery = useQuery({
     queryKey: ['bridge-status'],
-    queryFn: api.bridgeStatus,
-    refetchInterval: (query) => {
-      const status = query.state.data;
-      if (!status || status.relay === 'unavailable' || status.relay === 'stale' || status.relay === 'waiting') {
-        return 10_000;
-      }
-      return 30_000;
-    },
+    // Match the App root and Org Connections so the shared cache always
+    // describes an explicit liveness check, never a passive read that can
+    // disagree with a check the user just requested.
+    queryFn: async ({ signal }) => preserveBridgeRepairFlag(
+      queryClient.getQueryData<BridgeStatus>(['bridge-status']),
+      hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
+    ),
+    // The App root owns the hosted poller. Local mode has no root poller, so
+    // Settings polls here with the same cadence as Org Connections.
+    refetchInterval: hosted ? false : (query) => bridgeStatusPollIntervalMs(query.state.data),
   });
   const refreshCli = useMutation({
     mutationFn: async () => {
-      // Hosted uses the read-only relay check; local re-runs the installed CLI.
-      return hosted ? api.checkBridgeStatus() : api.refreshCli();
+      // Hosted wakes the bridge with the same two-probe check as Org
+      // Connections; local re-runs the installed CLI and reads the new snapshot.
+      if (hosted) return checkBridgeStatusWithWake();
+      const cli = await api.refreshCli();
+      return { ...(await api.bridgeStatus()), cli };
     },
-    onSuccess: () => {
+    onSuccess: async (next) => {
       setRefreshError('');
-      invalidateDiagnosticsState(queryClient);
+      // A passive read already in flight can resolve after this mutation and
+      // overwrite the checked result. Cancel both before writing the snapshot.
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['bridge-status'] }),
+        queryClient.cancelQueries({ queryKey: ['health'] }),
+      ]);
+      queryClient.setQueryData<BridgeStatus>(['bridge-status'], next);
+      if (hosted) {
+        void queryClient.invalidateQueries({ queryKey: ['health'] });
+        return;
+      }
+      // Local health drives the CLI row; apply the re-checked CLI immediately
+      // instead of waiting on a poll that may have started before the click.
+      queryClient.setQueryData<ConnectorHealth>(['health'], (current) => current
+        ? { ...current, cli: next.cli }
+        : current);
     },
     onError: (error: Error) => setRefreshError(describeError(error, 'diagnostics').message),
   });
