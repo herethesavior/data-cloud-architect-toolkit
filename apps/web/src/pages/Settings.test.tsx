@@ -126,6 +126,16 @@ describe('Settings bridge diagnostics', () => {
     expect(screen.queryByText(/OAuth/i)).not.toBeInTheDocument();
   });
 
+  it('reports unavailable instead of unpaired when local connector status fails to load', async () => {
+    vi.mocked(api.bridgeStatus).mockRejectedValue(new Error('session failed'));
+    renderSettings();
+
+    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
+    expect(diagnosticValue('Connector status')).toHaveTextContent('Unavailable');
+    expect(diagnosticValue('Connector status')).not.toHaveTextContent('Not paired');
+    expect(screen.getByText('Connector status is unavailable. Refresh to try again.')).toBeInTheDocument();
+  });
+
   it('shows both Salesforce CLI and API versions with the recommended label', async () => {
     renderSettings();
 

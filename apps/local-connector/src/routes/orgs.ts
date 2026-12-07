@@ -81,6 +81,14 @@ function inventoryReporter(state: AppState): ReturnType<typeof createInventoryPr
   return reporter;
 }
 
+function reportInventory(state: AppState, request: string, result: unknown, startedAt: number): void {
+  try {
+    inventoryReporter(state)?.(request, result, startedAt);
+  } catch {
+    // Preview only: a malformed progress envelope must not fail discovery.
+  }
+}
+
 function logFailure(state: AppState, action: string, startedAt: number, error: unknown): void {
   state.logger?.warn(`${action} failed`, {
     duration: formatDuration(Date.now() - startedAt),
@@ -204,7 +212,7 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       state.logger?.info('inventory loading started', { alias, families: 'all' });
       const inventory = await resolveInventory(state, org, force);
       if (inventory.progress) {
-        inventoryReporter(state)?.(alias, inventory, startedAt);
+        reportInventory(state, alias, inventory, startedAt);
       } else {
         state.logger?.info('inventory loading finished state=complete', {
           alias,
@@ -243,7 +251,7 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       startedAlias = alias;
       state.logger?.info('inventory loading started', { alias, families: familyScope(parsed.data.families) });
       const result = await startDiscoverySession(state, org, { ...parsed.data, signal: clientAbortSignal(request) });
-      inventoryReporter(state)?.('session', result, startedAt);
+      reportInventory(state, 'session', result, startedAt);
       return result;
     } catch (error) {
       if (startedAt !== null) {
@@ -277,7 +285,7 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
         state.logger?.info('inventory loading resumed', { alias, family: parsed.data.family ?? 'all' });
       }
       const result = await getDiscoverySession(state, org, { sessionId: sessionId.data, ...parsed.data });
-      inventoryReporter(state)?.('session', result, startedAt);
+      reportInventory(state, 'session', result, startedAt);
       return result;
     } catch (error) {
       return sendRouteError(reply, error);

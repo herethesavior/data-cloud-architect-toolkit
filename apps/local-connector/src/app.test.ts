@@ -551,4 +551,15 @@ describe('local connector API', () => {
     expect(messages.some((message) => message.startsWith('inventory loading family='))).toBe(true);
     await app.close();
   });
+
+  it('keeps serving when the connector log sink throws', async () => {
+    const config = testConfig('live');
+    const throwing = () => { throw new Error('stdout closed'); };
+    const logger = { debug: throwing, info: throwing, warn: throwing, error: throwing };
+    const app = await buildApp({ config, runner: liveCliRunner(), logger });
+
+    const orgs = await app.inject({ method: 'GET', url: '/api/orgs', headers: localHeaders });
+    expect(orgs.statusCode).toBe(200);
+    await app.close();
+  });
 });

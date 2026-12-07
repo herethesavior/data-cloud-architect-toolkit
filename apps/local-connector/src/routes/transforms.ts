@@ -43,10 +43,16 @@ export function registerTransformRoutes(app: FastifyInstance, state: AppState): 
       state.logger?.info('transform.get started', { alias, id });
       const context = await resolveTransformContext(state, org, id, apiVersion);
       if (!context.apiVersion) {
-        return createUnsupportedTransformBundle(
+        const bundle = createUnsupportedTransformBundle(
           context.seed,
           'No API version is available for this org, so transform detail endpoints were not requested.',
         );
+        state.logger?.info('transform.get finished', {
+          alias,
+          id,
+          duration: formatDuration(Date.now() - startedAt),
+        });
+        return bundle;
       }
 
       const bundle = await fetchTransformBundle({

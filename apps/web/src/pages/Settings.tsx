@@ -255,7 +255,9 @@ export function Settings({
           ? 'warning'
           : bridge?.paired
             ? 'warning'
-            : 'neutral';
+            : !hosted
+              ? 'warning'
+              : 'neutral';
   const bridgeLabel = bridge?.relay === 'connected'
     ? 'Connected'
     : bridge?.relay === 'working'
@@ -266,7 +268,9 @@ export function Settings({
           ? 'Unavailable'
           : bridge?.paired
             ? 'Waiting'
-            : 'Not paired';
+            : hosted
+              ? 'Not paired'
+              : 'Unavailable';
   const statusNotice = bridgeQuery.isError
     ? { tone: 'warning' as const, text: hosted ? 'Bridge status is unavailable. Refresh to try again.' : 'Connector status is unavailable. Refresh to try again.' }
     : bridge?.relay === 'unavailable'

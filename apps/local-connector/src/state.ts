@@ -38,11 +38,28 @@ export interface AppState {
   discoveryByAlias: Map<string, string>;
 }
 
+/** The terminal preview must never turn a successful operation into a failed request. */
+function safeLogger(logger: BridgeLogger): BridgeLogger {
+  const guard = (write: BridgeLogger['info']) => (message: string, fields?: Parameters<BridgeLogger['info']>[1]) => {
+    try {
+      write(message, fields);
+    } catch {
+      // A closed stdout pipe loses the preview line, not the operation.
+    }
+  };
+  return {
+    debug: guard(logger.debug.bind(logger)),
+    info: guard(logger.info.bind(logger)),
+    warn: guard(logger.warn.bind(logger)),
+    error: guard(logger.error.bind(logger)),
+  };
+}
+
 export function createAppState(config: ConnectorConfig, runner?: ProcessRunner, logger?: BridgeLogger): AppState {
   return {
     config,
     cli: new SalesforceCliAdapter(runner),
-    logger,
+    logger: logger ? safeLogger(logger) : undefined,
     mode: config.mode,
     cliStatus: { installed: false, version: null, error: null },
     compatibility: createApiVersionStatus(loadApiVersionSelection(config.compatibilityPath)),
