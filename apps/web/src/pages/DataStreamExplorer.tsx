@@ -222,6 +222,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [spaceFilter, setSpaceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState('');
   const focusHandledRef = useRef(onFocusHandled);
@@ -234,6 +235,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
       setSelectedKey(streamRowKey(stream));
       setSearch('');
       setStatusFilter('all');
+      setSpaceFilter('all');
     }
     focusHandledRef.current?.();
   }, [focusObject, query.isSuccess, query.data]);
@@ -245,9 +247,16 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
         const statusOptions = [...new Set(
           inventory.dataStreams.map((stream) => streamValue(stream.status, 'Status unknown')),
         )].sort((left, right) => left.localeCompare(right));
+        const spaceOptions = [...new Set(
+          inventory.dataStreams
+            .map((stream) => streamDataSpace(inventory, stream))
+            .filter((value): value is string => Boolean(value)),
+        )].sort((left, right) => left.localeCompare(right));
         const streams = filterByQuery(inventory.dataStreams, search, (stream) =>
           streamSearchValues(inventory, stream),
-        ).filter((stream) => statusFilter === 'all' || streamValue(stream.status, 'Status unknown') === statusFilter);
+        )
+          .filter((stream) => statusFilter === 'all' || streamValue(stream.status, 'Status unknown') === statusFilter)
+          .filter((stream) => spaceFilter === 'all' || streamDataSpace(inventory, stream) === spaceFilter);
         const selected = inventory.dataStreams.find((stream) => streamRowKey(stream) === selectedKey) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
@@ -385,6 +394,13 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
                       {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
                     </select>
                   </label>
+                  <label className="w-full sm:w-44">
+                    <span className="sr-only">Filter by data space</span>
+                    <select value={spaceFilter} onChange={(event) => setSpaceFilter(event.target.value)} className="input h-9 py-1.5">
+                      <option value="all">All data spaces</option>
+                      {spaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
+                    </select>
+                  </label>
                   {freshness}
                   <ExportMenu items={exportItems} />
                 </>
@@ -416,15 +432,16 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
                   ? 'Batches are still arriving; this result is not final yet.'
                   : capability && capability.status !== 'available' && capability.status !== 'not-started'
                     ? resourceStatusMessage(capability)
-                    : 'No streams match this search and status filter for the current org.'}
+                    : 'No streams match the current search and filters.'}
                 icon="stream"
-                action={(search.trim() !== '' || statusFilter !== 'all') && !isFamilyLoading(inventory, 'data-streams')
+                action={(search.trim() !== '' || statusFilter !== 'all' || spaceFilter !== 'all') && !isFamilyLoading(inventory, 'data-streams')
                   ? (
                       <Button
                         variant="secondary"
                         onClick={() => {
                           setSearch('');
                           setStatusFilter('all');
+                          setSpaceFilter('all');
                         }}
                       >
                         Clear search and filters
