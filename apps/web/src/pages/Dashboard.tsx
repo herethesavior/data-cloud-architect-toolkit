@@ -130,9 +130,10 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
         ];
         const flowSteps: { label: string; value: string; icon: IconName }[] = [
           { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), icon: 'layers' },
+          { label: 'Data Streams', value: familyCount('data-streams', inventory.dataStreams.length), icon: 'stream' },
           { label: 'Data Lake Objects', value: familyCount('dlos', inventory.dlos.length), icon: 'database' },
-          { label: 'Data Model Objects', value: familyCount('dmos', inventory.dmos.length), icon: 'cube' },
           { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), icon: 'route' },
+          { label: 'Data Model Objects', value: familyCount('dmos', inventory.dmos.length), icon: 'cube' },
           { label: 'Data Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), icon: 'sparkles' },
         ];
         const quickLinks: { label: string; description: string; page: Page; icon: IconName }[] = [
