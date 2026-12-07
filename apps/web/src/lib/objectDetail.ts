@@ -30,6 +30,15 @@ export function objectLinks(inventory: InventorySnapshot, object: ExplorerObject
   };
 }
 
+/** Category text for a list row; a custom DMO keeps its real category. */
+export function objectCategory(object: ExplorerObject, kind: ExplorerKind): string {
+  if (kind === 'dmo') {
+    const custom = 'isCustom' in object && object.isCustom;
+    return [object.category ?? 'DMO', custom ? 'Custom' : null].filter(Boolean).join(' · ');
+  }
+  return 'source' in object ? object.source ?? object.category ?? '—' : '—';
+}
+
 /** A sanitized, user-initiated summary. Never includes session or credential data. */
 export function objectMarkdown(object: ExplorerObject, kind: ExplorerKind, links: ObjectLinks): string {
   const lines = [

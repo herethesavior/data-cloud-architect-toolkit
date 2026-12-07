@@ -8,7 +8,7 @@ import {
 } from '@dcat/exporters';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
-import { objectLinks, objectMarkdown } from '../lib/objectDetail.ts';
+import { objectCategory, objectLinks, objectMarkdown } from '../lib/objectDetail.ts';
 import type { ExplorerObject, FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
 import { useInventory } from '../lib/useInventory.ts';
@@ -57,14 +57,6 @@ const fieldColumns: DataTableColumn<DataField>[] = [
     render: (field) => (field.isPrimaryKey ? <Badge tone="brand">Primary</Badge> : <span className="text-ink-faint">—</span>),
   },
 ];
-
-function objectCategory(object: ExplorerObject, kind: 'dlo' | 'dmo'): string {
-  if (kind === 'dmo') {
-    const custom = 'isCustom' in object && object.isCustom;
-    return custom ? 'Custom DMO' : object.category ?? 'DMO';
-  }
-  return 'source' in object ? object.source ?? object.category ?? '—' : '—';
-}
 
 function objectSummary(object: ExplorerObject): string {
   return [
@@ -233,6 +225,14 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
 
         const linkBadges = (object: ExplorerObject) => {
           const links = linksFor(object);
+          // A disabled DMO is expected to have no mappings; that is a state, not a gap.
+          if (!isDlo && 'isEnabled' in object && object.isEnabled === false) {
+            return (
+              <div className="mt-2 flex flex-wrap gap-1">
+                <Badge tone="neutral">Not enabled</Badge>
+              </div>
+            );
+          }
           // Only exceptions earn a badge in a list; "has mapping" would repeat
           // on nearly every row and stop carrying information.
           if (links.mappings.length > 0) return null;
