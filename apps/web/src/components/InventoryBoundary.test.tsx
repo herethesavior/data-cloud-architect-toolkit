@@ -180,6 +180,19 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getAllByText('Account_DLO__dll').length).toBeGreaterThan(0);
   });
 
+  it('does not offer to clear filters when the org simply has no objects', async () => {
+    const snapshot = snapshotFor('complete');
+    snapshot.dlos = [];
+    snapshot.capabilities = snapshot.capabilities.map((capability) => capability.family === 'dlos'
+      ? { ...capability, status: 'available' as const, itemCount: 0 }
+      : capability);
+    renderExplorer(snapshot);
+
+    expect(await screen.findByText('No objects found')).toBeInTheDocument();
+    expect(screen.getByText('This org returned no DLOs for this family.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear search and filters' })).not.toBeInTheDocument();
+  });
+
   it('summarises the current result and jumps from a connection to its tab', async () => {
     renderExplorer(snapshotFor('complete'));
     const summary = await screen.findByTestId('inventory-summary');

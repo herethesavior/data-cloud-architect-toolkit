@@ -115,6 +115,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         const linksFor = (object: ExplorerObject) => objectLinks(inventory, object);
         const spaces = [...new Set(objects.map((object) => object.dataSpace).filter((value): value is string => Boolean(value)))].sort();
         const activeSpace = spaces.includes(space) ? space : 'all';
+        const hasFilters = search.trim() !== '' || activeSpace !== 'all';
         const filtered = filterByQuery(objects, search, (object) => [objectSummary(object)]).filter(
           (object) => activeSpace === 'all' || object.dataSpace === activeSpace,
         );
@@ -539,8 +540,10 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   ? 'Batches are still arriving; this result is not final yet.'
                   : capability && capability.status !== 'available' && capability.status !== 'not-started'
                     ? resourceStatusMessage(capability)
-                    : 'Try a different search term or clear the data space filter.'}
-                action={(search.trim() !== '' || activeSpace !== 'all') && !isFamilyLoading(inventory, isDlo ? 'dlos' : 'dmos')
+                    : hasFilters
+                      ? 'Try a different search term or clear the data space filter.'
+                      : `This org returned no ${isDlo ? 'DLOs' : 'DMOs'} for this family.`}
+                action={hasFilters && !isFamilyLoading(inventory, isDlo ? 'dlos' : 'dmos')
                   ? (
                       <Button
                         variant="secondary"
