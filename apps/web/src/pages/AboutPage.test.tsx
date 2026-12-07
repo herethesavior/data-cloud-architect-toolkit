@@ -36,7 +36,9 @@ describe('AboutPage', () => {
     expect(screen.getAllByText(/See the architecture\. Understand the connections\. Make better decisions\./).length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: /Trust makes it valuable/ })).toBeInTheDocument();
     expect(screen.getAllByText(/These are recommended success measures/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Roadmap concepts are proposals/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/This is the DCAT roadmap\. Concepts are proposals/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Compare SIT, UAT and PROD in one view/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Connect your own LLMs/).length).toBeGreaterThan(0);
   });
 
   it('keeps external links safe and preserves the personal-capacity disclaimer', () => {
