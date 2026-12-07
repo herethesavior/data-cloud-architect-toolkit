@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createApiVersionStatus } from '@dcat/core';
+import { BRIDGE_PROBE_MAX_TIMEOUT_MS, createApiVersionStatus } from '@dcat/core';
 import type { BridgeStatus, ConnectorHealth } from '@dcat/core';
 import { api } from '../lib/api.ts';
 import type { ThemeController } from '../lib/useTheme.ts';
@@ -104,6 +104,7 @@ describe('Settings bridge diagnostics', () => {
   beforeEach(() => {
     vi.spyOn(api, 'health').mockResolvedValue(health);
     vi.spyOn(api, 'bridgeStatus').mockResolvedValue(bridge);
+    vi.spyOn(api, 'checkBridgeStatus').mockResolvedValue(bridge);
   });
 
   afterEach(() => {
@@ -211,14 +212,67 @@ describe('Settings bridge diagnostics', () => {
 
   it('uses the read-only relay check for a hosted status refresh', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
-    const check = vi.spyOn(api, 'checkBridgeStatus').mockResolvedValue(bridge);
     const refreshCli = vi.spyOn(api, 'refreshCli').mockResolvedValue(bridge.cli);
     renderSettings();
 
+    await screen.findByRole('heading', { name: 'Bridge and API compatibility' });
     await userEvent.click(await screen.findByRole('button', { name: 'Refresh status' }));
 
-    expect(check).toHaveBeenCalledOnce();
+    expect(api.checkBridgeStatus).toHaveBeenCalled();
     expect(refreshCli).not.toHaveBeenCalled();
+  });
+
+  it('applies an explicit hosted status refresh instead of a stale passive read', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    // A passive read can still report the bridge healthy while its recent
+    // heartbeat has not aged out. Only the explicit check is authoritative.
+    vi.mocked(api.bridgeStatus).mockResolvedValue({ ...bridge, relay: 'connected' });
+    let checks = 0;
+    vi.mocked(api.checkBridgeStatus).mockImplementation(async () => {
+      checks += 1;
+      return checks === 1 ? bridge : { ...bridge, relay: 'stale', canRepairPairing: true };
+    });
+    renderSettings();
+
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+
+    expect(await screen.findByText('Offline')).toBeInTheDocument();
+    expect(screen.getByText('The bridge has not checked in for about a minute. Check its network connection, then restart it if it is still running.')).toBeInTheDocument();
+  });
+
+  it('wakes a hosted bridge twice before reporting it offline', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    let checks = 0;
+    vi.mocked(api.checkBridgeStatus).mockImplementation(async () => {
+      checks += 1;
+      return checks === 1 ? bridge : { ...bridge, relay: 'stale' };
+    });
+    renderSettings();
+
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+
+    expect(await screen.findByText('Offline')).toBeInTheDocument();
+    expect(api.checkBridgeStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeoutMs: BRIDGE_PROBE_MAX_TIMEOUT_MS }),
+    );
+  });
+
+  it('applies a local CLI re-check instead of a stale passive read', async () => {
+    const refreshedCli = { installed: true, version: '2.1.0', error: null };
+    vi.spyOn(api, 'refreshCli').mockResolvedValue(refreshedCli);
+    // The passive reads keep returning the previous CLI snapshot, as an
+    // in-flight poll that started before the click would.
+    vi.mocked(api.health).mockResolvedValue(health);
+    vi.mocked(api.bridgeStatus).mockResolvedValue({ ...bridge, cli: health.cli, agentVersion: null });
+    renderSettings();
+
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
+    expect(diagnosticValue('Salesforce CLI version')).toHaveTextContent('v2.0.0');
+    await userEvent.click(screen.getByRole('button', { name: 'Re-check CLI' }));
+
+    await waitFor(() => expect(diagnosticValue('Salesforce CLI version')).toHaveTextContent('v2.1.0'));
   });
 
   it('shows the paired bridge version instead of the relay version in hosted mode', async () => {
@@ -240,13 +294,13 @@ describe('Settings bridge diagnostics', () => {
     renderSettings();
 
     expect(await screen.findByText('Connected')).toBeInTheDocument();
-    expect(api.bridgeStatus).toHaveBeenCalled();
+    expect(api.checkBridgeStatus).toHaveBeenCalled();
     expect(api.health).not.toHaveBeenCalled();
   });
 
   it('shows a working bridge without an offline warning', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
-    vi.mocked(api.bridgeStatus).mockResolvedValue({
+    vi.mocked(api.checkBridgeStatus).mockResolvedValue({
       ...bridge,
       relay: 'working',
       working: true,
@@ -265,7 +319,7 @@ describe('Settings bridge diagnostics', () => {
 
   it('asks for a stale bridge to come back online before changing the API version', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
-    vi.mocked(api.bridgeStatus).mockResolvedValue({ ...bridge, relay: 'stale' });
+    vi.mocked(api.checkBridgeStatus).mockResolvedValue({ ...bridge, relay: 'stale' });
     renderSettings();
 
     expect(await screen.findByText('Offline')).toBeInTheDocument();
@@ -275,7 +329,7 @@ describe('Settings bridge diagnostics', () => {
 
   it('shows a degraded status when the relay state is temporarily unavailable', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
-    vi.mocked(api.bridgeStatus).mockResolvedValue({ ...bridge, relay: 'unavailable', canRepairPairing: false });
+    vi.mocked(api.checkBridgeStatus).mockResolvedValue({ ...bridge, relay: 'unavailable', canRepairPairing: false });
     renderSettings();
 
     expect(await screen.findByText('Unavailable')).toBeInTheDocument();
@@ -288,7 +342,7 @@ describe('Settings bridge diagnostics', () => {
 
   it('does not show the relay version before a hosted bridge has paired', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
-    vi.mocked(api.bridgeStatus).mockResolvedValue({
+    vi.mocked(api.checkBridgeStatus).mockResolvedValue({
       ...bridge,
       paired: false,
       relay: 'waiting',

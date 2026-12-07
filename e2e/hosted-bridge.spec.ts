@@ -781,6 +781,37 @@ test('hosted refresh status detects a stopped bridge without refreshing orgs', a
   expect(state.operations).toEqual(operationsBeforeRefresh);
 });
 
+test('settings refresh status detects a stopped bridge without refreshing orgs', async ({ page }) => {
+  const state = createState('live');
+  await seedPreference(page, 'live');
+  await mockHostedWorker(page, state);
+  await page.goto('/orgs');
+
+  await page.getByRole('button', { name: 'Create pairing code' }).click();
+  await startFakeBridge(page, 'PAIR12345678');
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(page.getByText('Bridge connected')).toBeVisible();
+
+  // The terminal bridge exits but its recent heartbeat remains, so only an
+  // explicit check can tell that it stopped answering.
+  await page.evaluate(() => {
+    window.__dcatBridgeStop = true;
+  });
+  await page.waitForTimeout(300);
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
+  const operationsBeforeRefresh = [...state.operations];
+  const checksBeforeRefresh = state.statusChecks;
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+
+  await expect(page.getByText('Offline')).toBeVisible();
+  await expect(page.getByText(
+    'The bridge has not checked in for about a minute. Check its network connection, then restart it if it is still running.',
+  )).toBeVisible();
+  expect(state.statusChecks).toBeGreaterThan(checksBeforeRefresh);
+  expect(state.operations).toEqual(operationsBeforeRefresh);
+});
+
 test('hosted erase resets pairing, stops the bridge, and offers a fresh pair', async ({ page }) => {
   const state = createState('live');
   await seedPreference(page, 'live');

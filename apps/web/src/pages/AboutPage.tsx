@@ -869,12 +869,12 @@ const chapters: Chapter[] = [
   },
   {
     id: 'roadmap',
-    eyebrow: 'A path to deeper differentiation',
+    eyebrow: 'The DCAT roadmap · Where we are headed',
     shortTitle: 'Roadmap',
     title: <>From discovery <Accent>to architecture intelligence.</Accent></>,
-    lead: 'Build on the current metadata foundation. Prioritize capabilities that turn visibility into better decisions.',
-    presentLead: 'Turn visibility into better decisions.',
-    presentNote: 'Concepts are proposals, not shipped features.',
+    lead: 'This is the DCAT roadmap. Build on the current metadata foundation and prioritize capabilities that turn visibility into better decisions.',
+    presentLead: 'Where DCAT is headed.',
+    presentNote: 'This is the DCAT roadmap. Concepts are proposals, not shipped features.',
     presentLayout: 'roadmap',
     presentBody: (
       <div className="slide-roadmap-phases">
@@ -895,7 +895,7 @@ const chapters: Chapter[] = [
           title="Compare & assess"
           description="Help teams answer what changed and what might be affected."
           items={[
-            { title: 'Environment comparison', detail: 'Compare metadata snapshots across Dev, UAT, and Production.' },
+            { title: 'Environment comparison', detail: 'Compare SIT, UAT and PROD in one view.' },
             { title: 'Architecture health checks', detail: 'Flag reviewable gaps, inconsistencies, and unresolved references.' },
             { title: 'Guided change reviews', detail: 'Turn dependency findings into review checklists.' },
           ]}
@@ -903,11 +903,12 @@ const chapters: Chapter[] = [
         <SlidePhase
           kicker="Later · Broader adoption"
           title="Align & communicate"
-          description="Make architecture knowledge easier to share across teams."
+          description="Make architecture knowledge easier to share, extend, and act on."
           items={[
             { title: 'Business data dictionary', detail: 'Connect technical fields to business meaning and ownership.' },
             { title: 'Requirements traceability', detail: 'Link business needs to data assets and implementation evidence.' },
             { title: 'Architecture report generator', detail: 'Produce structured review and handover documentation.' },
+            { title: 'Agentic feature', detail: 'Connect your own LLMs to explore and explain the architecture.' },
           ]}
         />
       </div>
@@ -931,7 +932,7 @@ const chapters: Chapter[] = [
           title="Compare & assess"
           description="Help teams answer what changed and what might be affected."
           items={[
-            { title: 'Environment comparison', detail: 'Compare metadata snapshots across Dev, UAT, and Production.' },
+            { title: 'Environment comparison', detail: 'Compare SIT, UAT and PROD in one view.' },
             { title: 'Architecture health checks', detail: 'Flag reviewable gaps, inconsistencies, and unresolved references.' },
             { title: 'Guided change reviews', detail: 'Turn dependency findings into review checklists.' },
           ]}
@@ -939,16 +940,17 @@ const chapters: Chapter[] = [
         <RoadmapColumn
           kicker="Later · Broader adoption"
           title="Align & communicate"
-          description="Make architecture knowledge easier to share across teams."
+          description="Make architecture knowledge easier to share, extend, and act on."
           items={[
             { title: 'Business data dictionary', detail: 'Connect technical fields to business meaning and ownership.' },
             { title: 'Requirements traceability', detail: 'Link business needs to data assets and implementation evidence.' },
             { title: 'Architecture report generator', detail: 'Produce structured review and handover documentation.' },
+            { title: 'Agentic feature', detail: 'Connect your own LLMs to explore and explain the architecture.' },
           ]}
         />
       </div>
     ),
-    note: 'Roadmap concepts are proposals, not claims about features already implemented.',
+    note: 'This is the DCAT roadmap. Concepts are proposals, not claims about features already implemented.',
   },
   {
     id: 'demo',
