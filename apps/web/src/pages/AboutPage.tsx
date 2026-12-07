@@ -892,23 +892,23 @@ const chapters: Chapter[] = [
         />
         <SlidePhase
           kicker="Next · High-value extensions"
-          title="Compare & assess"
-          description="Help teams answer what changed and what might be affected."
+          title="Compare, assess & extend"
+          description="Help teams answer what changed, what might be affected, and what to do next."
           items={[
             { title: 'Environment comparison', detail: 'Compare SIT, UAT and PROD in one view.' },
             { title: 'Architecture health checks', detail: 'Flag reviewable gaps, inconsistencies, and unresolved references.' },
             { title: 'Guided change reviews', detail: 'Turn dependency findings into review checklists.' },
+            { title: 'Agentic feature', detail: 'Connect your own LLMs to explore and explain the architecture.' },
           ]}
         />
         <SlidePhase
           kicker="Later · Broader adoption"
           title="Align & communicate"
-          description="Make architecture knowledge easier to share, extend, and act on."
+          description="Make architecture knowledge easier to share across teams."
           items={[
             { title: 'Business data dictionary', detail: 'Connect technical fields to business meaning and ownership.' },
             { title: 'Requirements traceability', detail: 'Link business needs to data assets and implementation evidence.' },
             { title: 'Architecture report generator', detail: 'Produce structured review and handover documentation.' },
-            { title: 'Agentic feature', detail: 'Connect your own LLMs to explore and explain the architecture.' },
           ]}
         />
       </div>
@@ -929,23 +929,23 @@ const chapters: Chapter[] = [
         />
         <RoadmapColumn
           kicker="Next · High-value extensions"
-          title="Compare & assess"
-          description="Help teams answer what changed and what might be affected."
+          title="Compare, assess & extend"
+          description="Help teams answer what changed, what might be affected, and what to do next."
           items={[
             { title: 'Environment comparison', detail: 'Compare SIT, UAT and PROD in one view.' },
             { title: 'Architecture health checks', detail: 'Flag reviewable gaps, inconsistencies, and unresolved references.' },
             { title: 'Guided change reviews', detail: 'Turn dependency findings into review checklists.' },
+            { title: 'Agentic feature', detail: 'Connect your own LLMs to explore and explain the architecture.' },
           ]}
         />
         <RoadmapColumn
           kicker="Later · Broader adoption"
           title="Align & communicate"
-          description="Make architecture knowledge easier to share, extend, and act on."
+          description="Make architecture knowledge easier to share across teams."
           items={[
             { title: 'Business data dictionary', detail: 'Connect technical fields to business meaning and ownership.' },
             { title: 'Requirements traceability', detail: 'Link business needs to data assets and implementation evidence.' },
             { title: 'Architecture report generator', detail: 'Produce structured review and handover documentation.' },
-            { title: 'Agentic feature', detail: 'Connect your own LLMs to explore and explain the architecture.' },
           ]}
         />
       </div>

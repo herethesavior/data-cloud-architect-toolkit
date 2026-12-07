@@ -750,6 +750,50 @@ test('hosted refresh status reports a long operation without queuing relay work'
   });
 });
 
+test('settings refresh status keeps a busy bridge working', async ({ page }) => {
+  const state = createState('live');
+  await seedPreference(page, 'live');
+  await mockHostedWorker(page, state);
+  await page.goto('/orgs');
+
+  await page.getByRole('button', { name: 'Create pairing code' }).click();
+  await startFakeBridge(page, 'PAIR12345678');
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect.poll(() => state.request?.status).toBe('completed');
+
+  await page.evaluate(() => {
+    window.__dcatBridgeHold = true;
+  });
+  await page.evaluate(async (sessionToken) => {
+    const response = await fetch('/api/relay/requests', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dcat-token': sessionToken },
+      body: JSON.stringify({ operation: 'org.connect', alias: 'prod-org' }),
+    });
+    if (!response.ok) throw new Error(`Could not start long operation: ${response.status}`);
+  }, token);
+  await expect.poll(async () => state.request?.status).toBe('running');
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
+  const operationsBeforeRefresh = [...state.operations];
+  const checksBeforeRefresh = state.statusChecks;
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+
+  // A busy bridge cannot poll, but it is alive. The refresh must keep the
+  // working state instead of turning the recent heartbeat into an offline one.
+  await expect(page.getByText('Working', { exact: true })).toBeVisible();
+  await expect(page.getByText(/The bridge is running a long operation/)).toBeVisible();
+  await expect(page.getByText('Offline')).toHaveCount(0);
+  expect(state.statusChecks).toBeGreaterThan(checksBeforeRefresh);
+  expect(state.operations).toEqual(operationsBeforeRefresh);
+
+  await page.evaluate(() => {
+    window.__dcatBridgeHold = false;
+    window.__dcatBridgeStop = true;
+  });
+});
+
 test('hosted refresh status detects a stopped bridge without refreshing orgs', async ({ page }) => {
   const state = createState('live');
   await seedPreference(page, 'live');

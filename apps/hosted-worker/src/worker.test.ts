@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BRIDGE_PROBE_MAX_TIMEOUT_MS, RELAY_OPERATION_TIMEOUT_MS, createApiVersionStatus } from '@dcat/core';
 import app from './index.ts';
 import { getBridgeUpdateStatus, resetNpmVersionCache } from './relay.ts';
+import { RelayDurableObjectCore } from './relay-do.ts';
 import { createSession } from './session.ts';
-import { FakeKV, FakeRelayDO, makeTestEnv } from './test-support.ts';
+import { FakeKV, FakeRelayDO, FakeSqlStorage, makeTestEnv } from './test-support.ts';
 import type { Env } from './types.ts';
 
 function makeEnv(kv: FakeKV = new FakeKV()): Env {
@@ -1481,5 +1482,40 @@ describe('bridge npm update status', () => {
         updateAvailable: false,
         selfUpdateSupported: true,
       });
+  });
+});
+
+describe('relay probe with a claimed request', () => {
+  function postToRelay(core: RelayDurableObjectCore, path: string, body: unknown): Promise<Response> {
+    return core.fetch(new Request(`https://relay${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+  }
+
+  it('reports a request claimed during the probe as alive and working', async () => {
+    const sql = new FakeSqlStorage();
+    const core = new RelayDurableObjectCore(sql);
+    const agentToken = 'agent-token-1234567890';
+    const sessionId = 'session-1';
+    const now = Date.now();
+    await postToRelay(core, '/init', { agentToken, sessionId, pairedAt: now, cli, agentVersion: '0.2.2' });
+    await postToRelay(core, '/queue', {
+      agentToken,
+      sessionId,
+      operation: { operation: 'org.list' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+
+    const probePromise = postToRelay(core, '/probe', { agentToken, sessionId, timeoutMs: 400 });
+    // A held long poll claims the queued request after it wakes, without a
+    // second poll, so the probe sees no new activity sequence.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', now);
+
+    expect(await (await probePromise).json()).toMatchObject({ alive: true, working: true });
   });
 });

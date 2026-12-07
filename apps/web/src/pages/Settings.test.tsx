@@ -298,6 +298,24 @@ describe('Settings bridge diagnostics', () => {
     expect(api.health).not.toHaveBeenCalled();
   });
 
+  it('keeps a working bridge working when the user refreshes status', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    vi.mocked(api.checkBridgeStatus).mockResolvedValue({
+      ...bridge,
+      relay: 'working',
+      working: true,
+      lastSeenAt: new Date().toISOString(),
+    });
+    renderSettings();
+
+    expect(await screen.findByText('Working')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+
+    expect(await screen.findByText('Working')).toBeInTheDocument();
+    expect(screen.queryByText('Offline')).not.toBeInTheDocument();
+    expect(screen.getByText(/running a long operation/)).toBeInTheDocument();
+  });
+
   it('shows a working bridge without an offline warning', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     vi.mocked(api.checkBridgeStatus).mockResolvedValue({
