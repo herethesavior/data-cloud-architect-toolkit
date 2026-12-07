@@ -179,6 +179,20 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getAllByText('Account_DLO__dll').length).toBeGreaterThan(0);
   });
 
+  it('summarises the current result and jumps from a connection to its tab', async () => {
+    renderExplorer(snapshotFor('complete'));
+    const summary = await screen.findByTestId('inventory-summary');
+    const stat = (label: string) => within(summary).getByText(label).nextElementSibling?.textContent;
+    expect(stat('Objects')).toBe('2');
+    expect(stat('Mapped')).toMatch(/of 2$/);
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]!);
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.click(within(drawer).getByRole('button', { name: /^Mappings/ }));
+
+    expect(within(drawer).getByRole('tab', { name: /Mappings/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('explains a static DMO count with its active lookup phase and elapsed time', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-01T00:10:00.000Z'));
     renderExplorer(snapshotWithRelationshipActivity());
