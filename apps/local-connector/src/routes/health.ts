@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify';
+import { safeErrorMessage } from '@dcat/salesforce-cli';
+import { formatDuration } from '../bridge-logging.ts';
 import type { AppState } from '../state.ts';
 import { refreshCliStatus } from '../state.ts';
 import { requireSessionToken } from '../security.ts';
@@ -17,10 +19,21 @@ export function registerHealthRoutes(app: FastifyInstance, state: AppState): voi
   app.get('/api/cli/status', async () => state.cliStatus);
 
   app.post('/api/cli/refresh', { preHandler: requireSessionToken(state.config) }, async (_request, reply) => {
+    const startedAt = Date.now();
+    state.logger?.info('cli.status started');
     try {
       await refreshCliStatus(state);
+      state.logger?.info('cli.status finished', {
+        version: state.cliStatus.version ?? 'unknown',
+        installed: state.cliStatus.installed,
+        duration: formatDuration(Date.now() - startedAt),
+      });
       return state.cliStatus;
     } catch (error) {
+      state.logger?.warn('cli.status failed', {
+        duration: formatDuration(Date.now() - startedAt),
+        error: safeErrorMessage(error),
+      });
       return sendRouteError(reply, error);
     }
   });

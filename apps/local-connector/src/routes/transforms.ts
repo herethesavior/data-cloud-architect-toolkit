@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { TransformBundle } from '@dcat/core';
 import { createUnsupportedTransformBundle, fetchTransformBundle, validateTransformId } from '@dcat/data360-api';
-import { validateAlias } from '@dcat/salesforce-cli';
+import { safeErrorMessage, validateAlias } from '@dcat/salesforce-cli';
 import { demoTransformBundles } from '@dcat/test-fixtures';
+import { formatDuration } from '../bridge-logging.ts';
 import type { AppState } from '../state.ts';
 import { validateApiVersionHint, resolveTransformContext } from '../transform-context.ts';
 import { resolveOrgs } from './orgs.ts';
@@ -10,6 +11,9 @@ import { sendRouteError } from './shared.ts';
 
 export function registerTransformRoutes(app: FastifyInstance, state: AppState): void {
   app.get('/api/orgs/:alias/data-transforms/:id', async (request, reply) => {
+    let startedAt: number | null = null;
+    let startedAlias: string | null = null;
+    let startedId: string | null = null;
     try {
       const alias = validateAlias((request.params as { alias: string }).alias);
       const id = validateTransformId((request.params as { id: string }).id);
@@ -33,22 +37,46 @@ export function registerTransformRoutes(app: FastifyInstance, state: AppState): 
 
       const query = request.query as { apiVersion?: unknown };
       const apiVersion = validateApiVersionHint(query.apiVersion);
+      startedAt = Date.now();
+      startedAlias = alias;
+      startedId = id;
+      state.logger?.info('transform.get started', { alias, id });
       const context = await resolveTransformContext(state, org, id, apiVersion);
       if (!context.apiVersion) {
-        return createUnsupportedTransformBundle(
+        const bundle = createUnsupportedTransformBundle(
           context.seed,
           'No API version is available for this org, so transform detail endpoints were not requested.',
         );
+        state.logger?.info('transform.get finished', {
+          alias,
+          id,
+          duration: formatDuration(Date.now() - startedAt),
+        });
+        return bundle;
       }
 
-      return await fetchTransformBundle({
+      const bundle = await fetchTransformBundle({
         client: state.cli,
         alias,
         apiVersion: context.apiVersion,
         id,
         seed: context.seed,
       });
+      state.logger?.info('transform.get finished', {
+        alias,
+        id,
+        duration: formatDuration(Date.now() - startedAt),
+      });
+      return bundle;
     } catch (error) {
+      if (startedAt !== null) {
+        state.logger?.warn('transform.get failed', {
+          alias: startedAlias ?? undefined,
+          id: startedId ?? undefined,
+          duration: formatDuration(Date.now() - startedAt),
+          error: safeErrorMessage(error),
+        });
+      }
       return sendRouteError(reply, error);
     }
   });

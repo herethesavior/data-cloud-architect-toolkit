@@ -484,7 +484,9 @@ export function OrgConnections({
         title="Connect an org"
         description={demo
           ? 'Demo mode uses labelled sample data. Salesforce CLI, the bridge, and org connection are not needed.'
-          : 'Set up the local SF CLI bridge once, connect your Salesforce org, then read its inventory here.'}
+          : hosted
+            ? 'Set up the local SF CLI bridge once, connect your Salesforce org, then read its inventory here.'
+            : 'Use the Salesforce CLI already installed on this computer, connect your Salesforce org, then read its inventory here.'}
         meta={
           <Badge tone={demo ? 'neutral' : hosted ? 'brand' : 'neutral'} dot>
             {demo ? 'Demo mode' : hosted ? 'Live via local bridge' : 'Local Salesforce CLI'}
@@ -546,7 +548,7 @@ export function OrgConnections({
               Switch to live mode to set up a real org.
             </p>
           ) : null}
-          {!demo && bridgeStatusQuery.isPending ? <LoadingState label="Checking the local bridge..." /> : null}
+          {!demo && bridgeStatusQuery.isPending ? <LoadingState label={hosted ? 'Checking the local bridge...' : 'Checking the local connector...'} /> : null}
           {!demo && bridgeStatusQuery.isError ? (
             <ErrorState
               message={describeError(bridgeStatusQuery.error, 'bridge').message}

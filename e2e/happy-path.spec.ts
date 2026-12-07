@@ -559,12 +559,12 @@ test('compatibility settings save a curated version and reuse the inventory refr
   await expect(apiVersionFact).toContainText('v68.0');
 });
 
-test('settings places the combined bridge panel beside appearance on desktop', async ({ page }) => {
+test('settings places the combined connector panel beside appearance on desktop', async ({ page }) => {
   await openDemo(page);
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
 
   const bridgePanel = page.locator('.panel').filter({
-    has: page.getByRole('heading', { name: 'Bridge and API compatibility' }),
+    has: page.getByRole('heading', { name: 'Local connector and API compatibility' }),
   });
   const appearancePanel = page.locator('.panel').filter({
     has: page.getByRole('heading', { name: 'Appearance' }),
@@ -582,7 +582,7 @@ test('settings places the combined bridge panel beside appearance on desktop', a
       return { x, y, width, height };
     };
     return {
-      bridge: rect('Bridge and API compatibility'),
+      bridge: rect('Local connector and API compatibility'),
       appearance: rect('Appearance'),
     };
   });

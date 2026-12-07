@@ -4,6 +4,7 @@ import { SalesforceCliAdapter } from '@dcat/salesforce-cli';
 import type { ProcessRunner } from '@dcat/salesforce-cli';
 import type { ProgressiveDiscoveryState, ResolvedApiVersion } from '@dcat/data360-api';
 import { loadApiVersionSelection, saveApiVersionSelection } from './api-compatibility-store.ts';
+import type { BridgeLogger } from './bridge-logging.ts';
 import type { ConnectorConfig, ConnectorMode } from './config.ts';
 
 /**
@@ -28,6 +29,8 @@ export interface AppState {
   mode: ConnectorMode;
   cliStatus: CliStatus;
   compatibility: ApiVersionStatus;
+  /** Optional operation preview for the terminal that launched `npm start`. */
+  logger?: BridgeLogger;
   orgsCache: { at: number; orgs: OrgSummary[] } | null;
   /** A progressive run may publish partial pages; those are not a full inventory. */
   inventoryCache: { at: number; alias: string; inventory: InventorySnapshot; partial?: boolean } | null;
@@ -35,10 +38,28 @@ export interface AppState {
   discoveryByAlias: Map<string, string>;
 }
 
-export function createAppState(config: ConnectorConfig, runner?: ProcessRunner): AppState {
+/** The terminal preview must never turn a successful operation into a failed request. */
+function safeLogger(logger: BridgeLogger): BridgeLogger {
+  const guard = (write: BridgeLogger['info']) => (message: string, fields?: Parameters<BridgeLogger['info']>[1]) => {
+    try {
+      write(message, fields);
+    } catch {
+      // A closed stdout pipe loses the preview line, not the operation.
+    }
+  };
+  return {
+    debug: guard(logger.debug.bind(logger)),
+    info: guard(logger.info.bind(logger)),
+    warn: guard(logger.warn.bind(logger)),
+    error: guard(logger.error.bind(logger)),
+  };
+}
+
+export function createAppState(config: ConnectorConfig, runner?: ProcessRunner, logger?: BridgeLogger): AppState {
   return {
     config,
     cli: new SalesforceCliAdapter(runner),
+    logger: logger ? safeLogger(logger) : undefined,
     mode: config.mode,
     cliStatus: { installed: false, version: null, error: null },
     compatibility: createApiVersionStatus(loadApiVersionSelection(config.compatibilityPath)),
