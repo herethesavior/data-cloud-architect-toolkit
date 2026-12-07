@@ -974,6 +974,23 @@ test('object details use tabs, breadcrumbs, and metadata copy actions', async ({
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Account_DLO__dll');
 });
 
+test('a data space chip opens the linked object in its family', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Spaces' }).click();
+
+  // A new user's natural move: click the object name inside a space card.
+  const chip = page.locator('button[title^="Open "]').first();
+  const target = ((await chip.getAttribute('title')) ?? '').replace(/^Open /, '');
+  expect(target).not.toBe('');
+
+  await chip.click();
+
+  await expect(page).toHaveURL(/\/(dlos|dmos)$/);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(target);
+});
+
 test('inventory refresh is contextual and detail drawers stay unobstructed', async ({ page }) => {
   await openDemo(page);
 

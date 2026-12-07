@@ -8,6 +8,7 @@ import {
 } from '@dcat/exporters';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery } from '../lib/inventory.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
@@ -45,7 +46,10 @@ const fieldColumns: DataTableColumn<FieldMapping>[] = [
   },
 ];
 
-export function MappingExplorer({ context }: { context: WorkspaceContext | null }) {
+export function MappingExplorer({ context, onFocusObject }: {
+  context: WorkspaceContext | null;
+  onFocusObject?: (target: FocusObject) => void;
+}) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
@@ -102,6 +106,19 @@ export function MappingExplorer({ context }: { context: WorkspaceContext | null 
           },
         ];
 
+        const ObjectName = ({ kind, value }: { kind: 'dlo' | 'dmo'; value: string }) => onFocusObject ? (
+          <button
+            type="button"
+            onClick={() => onFocusObject({ kind, apiName: value })}
+            className="mono mt-1 block w-full truncate text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+            title={`Open ${value}`}
+          >
+            {value}
+          </button>
+        ) : (
+          <p className="mono mt-1 truncate text-ink" title={value}>{value}</p>
+        );
+
         return (
           <>
             <ExportNotice mode={context?.mode ?? 'demo'} />
@@ -149,12 +166,12 @@ export function MappingExplorer({ context }: { context: WorkspaceContext | null 
                       <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                         <div className="rounded-lg bg-surface-alt px-3 py-2.5">
                           <p className="label-xs">Source</p>
-                          <p className="mono mt-1 truncate text-ink" title={mapping.sourceObject}>{mapping.sourceObject}</p>
+                          <ObjectName kind="dlo" value={mapping.sourceObject} />
                         </div>
                         <Icon name="arrowRight" size={18} className="mx-auto rotate-90 text-brand sm:rotate-0" />
                         <div className="rounded-lg bg-surface-alt px-3 py-2.5">
                           <p className="label-xs">Target</p>
-                          <p className="mono mt-1 truncate text-ink" title={mapping.targetObject}>{mapping.targetObject}</p>
+                          <ObjectName kind="dmo" value={mapping.targetObject} />
                         </div>
                       </div>
 

@@ -30,6 +30,7 @@ interface DataStreamExplorerProps {
   context: WorkspaceContext | null;
   focusObject?: FocusObject | null;
   onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
 function OverviewField({ label, value, hint, mono = false }: {
@@ -218,7 +219,7 @@ function StreamDetail({ stream, inventory, onClose }: {
   );
 }
 
-export function DataStreamExplorer({ context, focusObject, onFocusHandled }: DataStreamExplorerProps) {
+export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFocusObject }: DataStreamExplorerProps) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -339,7 +340,18 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
             sortValue: (stream) => stream.targetDlo ?? '',
             render: (stream) => (
               <div className="min-w-0">
-                <p className="mono break-all text-ink">{streamValue(stream.targetDlo, 'Not named')}</p>
+                {onFocusObject && stream.targetDlo ? (
+                  <button
+                    type="button"
+                    onClick={() => onFocusObject({ kind: 'dlo', apiName: stream.targetDlo! })}
+                    className="mono break-all text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+                    title={`Open ${stream.targetDlo}`}
+                  >
+                    {stream.targetDlo}
+                  </button>
+                ) : (
+                  <p className="mono break-all text-ink">{streamValue(stream.targetDlo, 'Not named')}</p>
+                )}
                 <Badge tone={streamTargetKnown(inventory, stream) ? 'success' : 'neutral'} dot>
                   {streamTargetKnown(inventory, stream) ? 'Known in inventory' : 'Referenced by metadata only'}
                 </Badge>

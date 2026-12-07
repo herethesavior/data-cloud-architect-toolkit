@@ -696,19 +696,20 @@ export function App() {
           />
         );
       case 'data-spaces':
-        return <DataSpaces context={context} />;
+        return <DataSpaces context={context} onFocusObject={openTarget} />;
       case 'dlos':
         return <DloExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'dmos':
         return <DmoExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'mappings':
-        return <MappingExplorer context={context} />;
+        return <MappingExplorer context={context} onFocusObject={openTarget} />;
       case 'data-streams':
         return (
           <DataStreamExplorer
             context={context}
             focusObject={focusObject}
             onFocusHandled={() => setFocusObject(null)}
+            onFocusObject={openTarget}
           />
         );
       case 'data-transforms':
