@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { ProcessRunner } from '@dcat/salesforce-cli';
 import type { ConnectorConfig } from './config.ts';
+import type { BridgeLogger } from './bridge-logging.ts';
 import { registerSecurity } from './security.ts';
 import { createAppState, refreshCliStatus } from './state.ts';
 import { registerCompatibilityRoutes } from './routes/compatibility.ts';
@@ -16,13 +17,14 @@ import { registerTransformRoutes } from './routes/transforms.ts';
 export interface BuildAppOptions {
   config: ConnectorConfig;
   runner?: ProcessRunner;
+  logger?: BridgeLogger;
 }
 
-export async function buildApp({ config, runner }: BuildAppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, runner, logger }: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, trustProxy: false, bodyLimit: 16 * 1024 });
   registerSecurity(app, config);
 
-  const state = createAppState(config, runner);
+  const state = createAppState(config, runner, logger);
   // Demo mode never invokes the CLI. Probing it here can block startup for the
   // full 15s version-check timeout, so only live mode pays that cost.
   if (config.mode === 'live') await refreshCliStatus(state);

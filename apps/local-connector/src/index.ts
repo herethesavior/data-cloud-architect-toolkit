@@ -1,9 +1,11 @@
 import { buildApp } from './app.ts';
+import { createBridgeLogger, resolveBridgeLogLevel } from './bridge-logging.ts';
 import { loadConfig } from './config.ts';
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const app = await buildApp({ config });
+  const logger = createBridgeLogger((line) => console.log(line), resolveBridgeLogLevel([], process.env), 'connector');
+  const app = await buildApp({ config, logger });
 
   try {
     await app.listen({ host: config.host, port: config.port });

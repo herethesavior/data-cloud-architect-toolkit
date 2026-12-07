@@ -1,3 +1,6 @@
+import { RESOURCE_FAMILIES } from '@dcat/core';
+import type { DiscoveryActivity, DiscoveryProgress, ResourceFamily } from '@dcat/core';
+
 export type BridgeLogLevel = 'quiet' | 'info' | 'debug';
 export type BridgeLogSeverity = 'debug' | 'info' | 'warn' | 'error';
 export type BridgeLogFields = Record<string, string | number | boolean | null | undefined>;
@@ -149,4 +152,158 @@ export function resolveBridgeLogLevel(argv: readonly string[], env: NodeJS.Proce
   if (argv.includes('--quiet') || configured === 'quiet') return 'quiet';
   if (argv.includes('--verbose') || configured === 'debug' || configured === 'verbose') return 'debug';
   return 'info';
+}
+
+const FAMILY_LABELS: Record<ResourceFamily, string> = {
+  'data-spaces': 'data spaces',
+  dlos: 'DLOs',
+  dmos: 'DMOs',
+  mappings: 'mappings',
+  'data-streams': 'data streams',
+  'data-transforms': 'data transforms',
+};
+
+export function familyScope(families: readonly ResourceFamily[] | undefined): string {
+  if (!families?.length || (families.length === RESOURCE_FAMILIES.length
+    && RESOURCE_FAMILIES.every((family) => families.includes(family)))) return 'all';
+  return families.map((family) => FAMILY_LABELS[family]).join(',');
+}
+
+export function inventoryProgress(result: unknown): DiscoveryProgress | null {
+  if (typeof result !== 'object' || result === null) return null;
+  if ('snapshot' in result) {
+    const snapshot = (result as { snapshot?: { progress?: DiscoveryProgress } }).snapshot;
+    return snapshot?.progress ?? null;
+  }
+  if ('progress' in result) return (result as { progress?: DiscoveryProgress }).progress ?? null;
+  return null;
+}
+
+function loadingFamilies(progress: DiscoveryProgress): string[] {
+  return progress.families
+    .filter((family) => family.hasMore || family.status === 'running')
+    .map((family) => FAMILY_LABELS[family.family]);
+}
+
+export const INVENTORY_HEARTBEAT_MS = 60_000;
+const MAX_TRACKED_INVENTORY_GENERATIONS = 64;
+
+interface InventoryPhase {
+  activeKey: string;
+  startedAt: number;
+  lastHeartbeatAt: number;
+  lastActivity: DiscoveryActivity | null;
+  lastActivityAt: number;
+}
+
+function activeInventoryActivity(progress: DiscoveryProgress): DiscoveryActivity | null {
+  return progress.families.find((family) => family.hasMore && family.activity)?.activity ?? null;
+}
+
+function activityFields(activity: DiscoveryActivity | null, now: number) {
+  if (!activity) return {};
+  const startedAt = Date.parse(activity.startedAt);
+  return {
+    phase: activity.phase,
+    completed: activity.completed,
+    pending: activity.pending,
+    failed: activity.failed,
+    total: activity.total,
+    ...(Number.isFinite(startedAt) ? { phaseElapsed: formatDuration(now - startedAt) } : {}),
+  };
+}
+
+function phaseDurationFields(activity: DiscoveryActivity | null, endedAt: number) {
+  if (!activity) return {};
+  const startedAt = Date.parse(activity.startedAt);
+  if (!Number.isFinite(startedAt)) return { lastPhase: activity.phase };
+  return {
+    lastPhase: activity.phase,
+    phaseDuration: formatDuration(endedAt - startedAt),
+  };
+}
+
+/** Family transitions alone can stay silent through a long per-DMO tail. */
+export function createInventoryProgressReporter(
+  logger: BridgeLogger,
+  now: () => number = Date.now,
+  heartbeatMs = INVENTORY_HEARTBEAT_MS,
+): (request: string, result: unknown, startedAt: number) => void {
+  const phases = new Map<string, InventoryPhase>();
+  const finished = new Set<string>();
+  const rememberPhase = (key: string, value: InventoryPhase) => {
+    phases.delete(key);
+    if (phases.size >= MAX_TRACKED_INVENTORY_GENERATIONS) {
+      const oldest = phases.keys().next().value;
+      if (oldest !== undefined) phases.delete(oldest);
+    }
+    phases.set(key, value);
+  };
+
+  return (request, result, startedAt) => {
+    const progress = inventoryProgress(result);
+    if (!progress) return;
+    const sessionId = progress.sessionId || request;
+    // A scoped refresh keeps the session id but starts a new generation; its
+    // lifecycle must not inherit the previous attempt's heartbeat state.
+    const key = `${sessionId}:${progress.generation || ''}`;
+    const active = loadingFamilies(progress);
+    const activeKey = [...active].sort().join('|');
+    const activity = activeInventoryActivity(progress);
+    const phase = phases.get(key);
+    const time = now();
+
+    if (progress.state === 'running') {
+      finished.delete(key);
+      const firstObservation = !phase;
+      rememberPhase(key, phase ?? {
+        activeKey,
+        startedAt,
+        lastHeartbeatAt: time,
+        lastActivity: null,
+        lastActivityAt: time,
+      });
+      const current = phases.get(key)!;
+      if (activity) {
+        current.lastActivity = activity;
+        current.lastActivityAt = time;
+      }
+      const fields = {
+        request,
+        session: sessionId.slice(0, 8),
+        loaded: progress.loaded,
+        ...activityFields(activity, time),
+      };
+      if (active.length > 0 && (firstObservation || current.activeKey !== activeKey)) {
+        current.activeKey = activeKey;
+        current.lastHeartbeatAt = time;
+        logger.info(`inventory loading family=${active.join(',')}`, fields);
+        return;
+      }
+      if (active.length > 0 && time - current.lastHeartbeatAt >= heartbeatMs) {
+        current.lastHeartbeatAt = time;
+        logger.info('inventory loading still working', {
+          ...fields,
+          family: active.join(','),
+          elapsed: formatDuration(time - current.startedAt),
+        });
+      }
+      return;
+    }
+
+    if (finished.has(key)) return;
+    logger.info(`inventory loading finished state=${progress.state}`, {
+      request,
+      session: sessionId.slice(0, 8),
+      loaded: progress.loaded,
+      duration: formatDuration(time - (phase?.startedAt ?? startedAt)),
+      ...phaseDurationFields(phase?.lastActivity ?? null, phase?.lastActivityAt ?? time),
+    });
+    if (finished.size >= MAX_TRACKED_INVENTORY_GENERATIONS) {
+      const oldest = finished.values().next().value;
+      if (oldest !== undefined) finished.delete(oldest);
+    }
+    finished.add(key);
+    phases.delete(key);
+  };
 }

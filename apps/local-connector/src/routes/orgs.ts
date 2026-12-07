@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { RESOURCE_FAMILIES, refreshFamiliesSchema } from '@dcat/core';
 import type { InventorySnapshot, OrgSummary } from '@dcat/core';
 import { discoverInventory } from '@dcat/data360-api';
-import { validateAlias } from '@dcat/salesforce-cli';
+import { safeErrorMessage, validateAlias } from '@dcat/salesforce-cli';
 import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
+import { createInventoryProgressReporter, familyScope, formatDuration } from '../bridge-logging.ts';
 import { clearDiscoverySessions, getDiscoverySession, startDiscoverySession } from '../discovery-sessions.ts';
 import { recordApiVersionResolution } from '../state.ts';
 import type { AppState } from '../state.ts';
@@ -68,6 +69,25 @@ async function findOrg(state: AppState, alias: string): Promise<OrgSummary | nul
   return orgs.find((entry) => entry.alias === alias) ?? null;
 }
 
+const inventoryReporters = new WeakMap<AppState, ReturnType<typeof createInventoryProgressReporter>>();
+
+function inventoryReporter(state: AppState): ReturnType<typeof createInventoryProgressReporter> | undefined {
+  if (!state.logger) return undefined;
+  let reporter = inventoryReporters.get(state);
+  if (!reporter) {
+    reporter = createInventoryProgressReporter(state.logger);
+    inventoryReporters.set(state, reporter);
+  }
+  return reporter;
+}
+
+function logFailure(state: AppState, action: string, startedAt: number, error: unknown): void {
+  state.logger?.warn(`${action} failed`, {
+    duration: formatDuration(Date.now() - startedAt),
+    error: safeErrorMessage(error),
+  });
+}
+
 /** An alias can be re-pointed to a different org, so none of its state survives login. */
 export function invalidateOrgState(state: AppState): void {
   state.orgsCache = null;
@@ -77,22 +97,34 @@ export function invalidateOrgState(state: AppState): void {
 
 export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
   app.get('/api/orgs', async (_request, reply) => {
+    const startedAt = Date.now();
+    state.logger?.info('org list started');
     try {
-      return await resolveOrgs(state);
+      const orgs = await resolveOrgs(state);
+      state.logger?.info('org list finished', { count: orgs.length, duration: formatDuration(Date.now() - startedAt) });
+      return orgs;
     } catch (error) {
+      logFailure(state, 'org list', startedAt, error);
       return sendRouteError(reply, error);
     }
   });
 
   app.post('/api/orgs/refresh', { preHandler: requireSessionToken(state.config) }, async (_request, reply) => {
+    const startedAt = Date.now();
+    state.logger?.info('org list started');
     try {
-      return await resolveOrgs(state, true);
+      const orgs = await resolveOrgs(state, true);
+      state.logger?.info('org list finished', { count: orgs.length, duration: formatDuration(Date.now() - startedAt) });
+      return orgs;
     } catch (error) {
+      logFailure(state, 'org list', startedAt, error);
       return sendRouteError(reply, error);
     }
   });
 
   app.post('/api/orgs/connect', { preHandler: requireSessionToken(state.config) }, async (request, reply) => {
+    let connectStartedAt: number | null = null;
+    let connectAlias: string | null = null;
     try {
       const parsed = connectBodySchema.safeParse(request.body);
       if (!parsed.success) {
@@ -104,22 +136,33 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
         });
       }
       const alias = validateAlias(parsed.data.alias);
+      connectAlias = alias;
+      const startedAt = Date.now();
+      connectStartedAt = startedAt;
+      state.logger?.info('org connect started', { alias });
       await state.cli.loginOrg(alias, parsed.data.instanceUrl, parsed.data.browser);
       invalidateOrgState(state);
       const orgs = await resolveOrgs(state, true);
-      return (
-        orgs.find((org) => org.alias === alias) ?? {
-          alias,
-          username: null,
-          orgId: null,
-          environment: 'unknown',
-          connectedStatus: 'Connected',
-          isDefault: true,
-          isDevHub: false,
-          source: 'salesforce-cli',
-        }
-      );
+      const connected = orgs.find((org) => org.alias === alias) ?? {
+        alias,
+        username: null,
+        orgId: null,
+        environment: 'unknown',
+        connectedStatus: 'Connected',
+        isDefault: true,
+        isDevHub: false,
+        source: 'salesforce-cli',
+      };
+      state.logger?.info('org connect finished', { alias, duration: formatDuration(Date.now() - startedAt) });
+      return connected;
     } catch (error) {
+      if (connectStartedAt !== null) {
+        state.logger?.warn('org connect failed', {
+          alias: connectAlias ?? undefined,
+          duration: formatDuration(Date.now() - connectStartedAt),
+          error: safeErrorMessage(error),
+        });
+      }
       return sendRouteError(reply, error);
     }
   });
@@ -139,6 +182,8 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
   });
 
   app.get('/api/orgs/:alias/inventory', async (request, reply) => {
+    let startedAt: number | null = null;
+    let startedAlias: string | null = null;
     try {
       const alias = validateAlias((request.params as { alias: string }).alias);
       const org = await findOrg(state, alias);
@@ -154,8 +199,27 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
           error: { code: 'INVALID_SESSION_TOKEN', message: 'Inventory refresh requires a session token.' },
         });
       }
-      return await resolveInventory(state, org, force);
+      startedAt = Date.now();
+      startedAlias = alias;
+      state.logger?.info('inventory loading started', { alias, families: 'all' });
+      const inventory = await resolveInventory(state, org, force);
+      if (inventory.progress) {
+        inventoryReporter(state)?.(alias, inventory, startedAt);
+      } else {
+        state.logger?.info('inventory loading finished state=complete', {
+          alias,
+          duration: formatDuration(Date.now() - startedAt),
+        });
+      }
+      return inventory;
     } catch (error) {
+      if (startedAt !== null) {
+        state.logger?.warn('inventory loading failed', {
+          alias: startedAlias ?? undefined,
+          duration: formatDuration(Date.now() - startedAt),
+          error: safeErrorMessage(error),
+        });
+      }
       return sendRouteError(reply, error);
     }
   });
@@ -163,6 +227,8 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
   // Progressive discovery. The first call returns the first page and starts a
   // background worker; status calls are cheap and can resume a failed family.
   app.post('/api/orgs/:alias/inventory/session', { preHandler: requireSessionToken(state.config) }, async (request, reply) => {
+    let startedAt: number | null = null;
+    let startedAlias: string | null = null;
     try {
       const alias = validateAlias((request.params as { alias: string }).alias);
       const org = await findOrg(state, alias);
@@ -173,8 +239,20 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       if (!parsed.success) {
         return reply.code(400).send({ error: { code: 'INVALID_ARGUMENT', message: 'Invalid discovery session request.' } });
       }
-      return await startDiscoverySession(state, org, { ...parsed.data, signal: clientAbortSignal(request) });
+      startedAt = Date.now();
+      startedAlias = alias;
+      state.logger?.info('inventory loading started', { alias, families: familyScope(parsed.data.families) });
+      const result = await startDiscoverySession(state, org, { ...parsed.data, signal: clientAbortSignal(request) });
+      inventoryReporter(state)?.('session', result, startedAt);
+      return result;
     } catch (error) {
+      if (startedAt !== null) {
+        state.logger?.warn('inventory loading failed', {
+          alias: startedAlias ?? undefined,
+          duration: formatDuration(Date.now() - startedAt),
+          error: safeErrorMessage(error),
+        });
+      }
       return sendRouteError(reply, error);
     }
   });
@@ -194,7 +272,13 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       if (!parsed.success) {
         return reply.code(400).send({ error: { code: 'INVALID_ARGUMENT', message: 'Invalid discovery status request.' } });
       }
-      return await getDiscoverySession(state, org, { sessionId: sessionId.data, ...parsed.data });
+      const startedAt = Date.now();
+      if (parsed.data.resume) {
+        state.logger?.info('inventory loading resumed', { alias, family: parsed.data.family ?? 'all' });
+      }
+      const result = await getDiscoverySession(state, org, { sessionId: sessionId.data, ...parsed.data });
+      inventoryReporter(state)?.('session', result, startedAt);
+      return result;
     } catch (error) {
       return sendRouteError(reply, error);
     }

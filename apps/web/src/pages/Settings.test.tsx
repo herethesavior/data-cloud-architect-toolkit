@@ -117,17 +117,19 @@ describe('Settings bridge diagnostics', () => {
     vi.mocked(api.bridgeStatus).mockResolvedValue({ ...bridge, agentVersion: null });
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Re-check CLI/ })).toBeInTheDocument();
-    expect(screen.getByText('Connected')).toBeInTheDocument();
-    expect(diagnosticValue('Bridge version')).toHaveTextContent('0.1.0');
+    expect(diagnosticValue('Connector status')).toHaveTextContent('Connected');
+    expect(diagnosticValue('Connector version')).toHaveTextContent('0.1.0');
+    expect(diagnosticValue('Bridge status')).toBeNull();
+    expect(diagnosticValue('Bridge version')).toBeNull();
     expect(screen.queryByText(/OAuth/i)).not.toBeInTheDocument();
   });
 
   it('shows both Salesforce CLI and API versions with the recommended label', async () => {
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
     expect(diagnosticValue('Salesforce CLI version')).toHaveTextContent('v2.0.0');
     expect(diagnosticValue('Salesforce API version')).toHaveTextContent('v67.0');
     expect(diagnosticValue('API version setting')).toHaveTextContent('DCAT-recommended');
@@ -136,7 +138,7 @@ describe('Settings bridge diagnostics', () => {
   it('keeps one flat panel free of duplicated and low-value diagnostics', async () => {
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Local bridge' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Compatibility' })).not.toBeInTheDocument();
     for (const label of [
@@ -156,7 +158,7 @@ describe('Settings bridge diagnostics', () => {
   it('keeps demo mode on the fixed fixture version', async () => {
     renderSettings({ mode: 'demo' });
 
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
     expect(diagnosticValue('Salesforce API version')).toHaveTextContent('v65.0');
     expect(diagnosticValue('API version setting')).toHaveTextContent('Demo fixture');
     await userEvent.click(screen.getByText('Change API version'));
@@ -376,7 +378,7 @@ describe('Settings bridge diagnostics', () => {
     vi.spyOn(api, 'refreshCli').mockRejectedValue(new Error('CLI probe failed.'));
     const { rerenderWithMode } = renderSettings({ mode: 'live' });
 
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Re-check CLI' }));
     expect(await screen.findByText("We couldn't read diagnostics.")).toBeInTheDocument();
 
@@ -389,7 +391,7 @@ describe('Settings bridge diagnostics', () => {
     vi.mocked(api.health).mockResolvedValueOnce(health).mockRejectedValue(new Error('Poll failed.'));
     const { queryClient } = renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
     await act(async () => {
       await queryClient.refetchQueries({ queryKey: ['health'] });
     });
@@ -404,7 +406,7 @@ describe('Settings bridge diagnostics', () => {
     renderSettings();
 
     expect(await screen.findByText("We couldn't read diagnostics.")).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Bridge and API compatibility' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Local connector and API compatibility' })).not.toBeInTheDocument();
   });
 });
 

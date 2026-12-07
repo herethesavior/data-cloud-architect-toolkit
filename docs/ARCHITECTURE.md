@@ -97,6 +97,8 @@ flowchart LR
 5. `packages/data360-api/src/discover.ts` and `progressive.ts` probe families independently. `pagination.ts` follows Salesforce `nextPageUrl` values and reads 100-row offset pages where no continuation cursor exists. `connectors.ts` resolves connector and connection labels; `transforms.ts` fetches lazy transform detail through three allowlisted GET candidates.
 6. The browser receives snapshots through `apps/web/src/lib/api.ts`. `useInventory.ts` merges partial results into an IndexedDB-backed React Query cache so rows appear as batches arrive.
 
+Local mode deliberately has no bridge pairing step. The browser and connector share a loopback origin, the connector validates Host and Origin and issues a per-run session token from `/api/session`, and starting `npm start` is the trust decision. Pairing in hosted mode exists for a different boundary: a remote Worker must bind one outbound agent to one browser session. The local connector logs org, inventory, transform, and CLI operations to its terminal with the same bounded inventory reporter as the bridge, so `npm start` previews those calls without a separate bridge process.
+
 ## Hosted mode
 
 ```mermaid

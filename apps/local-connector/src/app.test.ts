@@ -526,4 +526,29 @@ describe('local connector API', () => {
     expect(badId.json().error.code).toBe('INVALID_ARGUMENT');
     await app.close();
   });
+
+  it('previews local org and inventory calls in the connector log', async () => {
+    const config = testConfig('live');
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const app = await buildApp({ config, runner: liveCliRunner(), logger });
+
+    const orgs = await app.inject({ method: 'GET', url: '/api/orgs', headers: localHeaders });
+    expect(orgs.statusCode).toBe(200);
+    const started = await app.inject({
+      method: 'POST',
+      url: '/api/orgs/demo-uat/inventory/session',
+      payload: { refresh: true, families: ['mappings'] },
+      headers: { ...localHeaders, 'x-dcat-token': 'phase1-test-token' },
+    });
+    expect(started.statusCode).toBe(200);
+
+    const messages = logger.info.mock.calls.map(([message]) => String(message));
+    expect(messages).toEqual(expect.arrayContaining([
+      'org list started',
+      'org list finished',
+      'inventory loading started',
+    ]));
+    expect(messages.some((message) => message.startsWith('inventory loading family='))).toBe(true);
+    await app.close();
+  });
 });

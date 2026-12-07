@@ -52,7 +52,7 @@ const densityOptions: { value: DensityPreference; label: string }[] = [
 const privacyItems: { icon: IconName; text: string }[] = [
   { icon: 'lock', text: 'No access tokens, refresh tokens, passwords, or SFDX auth URLs are requested or stored.' },
   { icon: 'shield', text: 'No customer records are queried. Only metadata and schema information are retrieved.' },
-  { icon: 'database', text: 'The browser runs no CLI commands; the local bridge executes only allowlisted typed operations.' },
+  { icon: 'database', text: 'The browser runs no CLI commands; only allowlisted typed operations run on this computer.' },
   { icon: 'check', text: 'Demo fixtures are clearly labelled and never mixed with live org results.' },
   { icon: 'database', text: 'Loaded metadata can be cached in this browser, but tokens and pairing codes are never persisted.' },
 ];
@@ -268,7 +268,7 @@ export function Settings({
             ? 'Waiting'
             : 'Not paired';
   const statusNotice = bridgeQuery.isError
-    ? { tone: 'warning' as const, text: 'Bridge status is unavailable. Refresh to try again.' }
+    ? { tone: 'warning' as const, text: hosted ? 'Bridge status is unavailable. Refresh to try again.' : 'Connector status is unavailable. Refresh to try again.' }
     : bridge?.relay === 'unavailable'
       ? { tone: 'warning' as const, text: 'Bridge status is temporarily unavailable. Refresh to try again.' }
       : bridge?.relay === 'working'
@@ -279,13 +279,13 @@ export function Settings({
             ? { tone: 'warning' as const, text: 'Waiting for the bridge to check in. Operations will run as soon as it reconnects.' }
             : null;
   const facts = [
-    { label: 'Bridge status', value: <Badge tone={bridgeTone} dot>{bridgeLabel}</Badge> },
+    { label: hosted ? 'Bridge status' : 'Connector status', value: <Badge tone={bridgeTone} dot>{bridgeLabel}</Badge> },
     {
-      label: 'Bridge version',
+      label: hosted ? 'Bridge version' : 'Connector version',
       // The hosted relay has its own version; only the paired bridge knows the
       // installed agent version. Local mode has no paired agent, so its connector
-      // version remains the source of truth.
-      value: bridge?.agentVersion ?? (hosted ? '—' : health.version),
+      // version remains the source of truth and is labelled as the connector.
+      value: hosted ? bridge?.agentVersion ?? '—' : health.version,
     },
     {
       label: 'Salesforce CLI version',
@@ -305,14 +305,18 @@ export function Settings({
     <>
       <PageIntro
         title="Settings & Diagnostics"
-        description="Bridge health, API compatibility, appearance, and the data DCAT keeps in this browser."
+        description={hosted
+          ? 'Bridge health, API compatibility, appearance, and the data DCAT keeps in this browser.'
+          : 'Local connector health, API compatibility, appearance, and the data DCAT keeps in this browser.'}
       />
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel>
           <SectionHeading
-            title="Bridge and API compatibility"
-            description="Bridge health and the Salesforce versions DCAT uses in live mode."
+            title={hosted ? 'Bridge and API compatibility' : 'Local connector and API compatibility'}
+            description={hosted
+              ? 'Bridge health and the Salesforce versions DCAT uses in live mode.'
+              : 'Local connector health and the Salesforce versions DCAT uses in live mode.'}
             action={
               <Button
                 variant="secondary"
