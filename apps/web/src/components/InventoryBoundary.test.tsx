@@ -121,6 +121,7 @@ function renderExplorer(
   resumeDiscovery = vi.fn(),
   seedCache = false,
   actionOverrides: Partial<InventoryActions> = {},
+  onFocusObject = vi.fn(),
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (seedCache) queryClient.setQueryData(['inventory', context.contextId], snapshot);
@@ -142,7 +143,7 @@ function renderExplorer(
         isResumingDiscovery: false,
         ...actionOverrides,
       }}>
-        <DloExplorer context={context} />
+        <DloExplorer context={context} onFocusObject={onFocusObject} />
       </InventoryActionsProvider>
     </QueryClientProvider>,
   );
@@ -196,6 +197,19 @@ describe('InventoryBoundary progressive state', () => {
     await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]!);
     expect(within(await screen.findByRole('dialog')).getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('opens a connected object from the drawer', async () => {
+    const onFocusObject = vi.fn();
+    renderExplorer(snapshotFor('complete'), vi.fn(), false, {}, onFocusObject);
+    await screen.findAllByRole('button', { name: 'Details' });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]!);
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.click(within(drawer).getByRole('tab', { name: /Mappings/ }));
+
+    await userEvent.click(within(drawer).getAllByTitle(/^Open /)[0]!);
+
+    expect(onFocusObject).toHaveBeenCalledWith(expect.objectContaining({ kind: 'dlo' }));
   });
 
   it('explains a static DMO count with its active lookup phase and elapsed time', async () => {

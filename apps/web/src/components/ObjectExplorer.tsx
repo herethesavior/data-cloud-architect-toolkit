@@ -7,7 +7,7 @@ import {
   exportInventoryMarkdown,
 } from '@dcat/exporters';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
-import { filterByQuery, safeDateText } from '../lib/inventory.ts';
+import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
 import { objectLinks, objectMarkdown } from '../lib/objectDetail.ts';
 import type { ExplorerObject, FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
@@ -31,6 +31,7 @@ interface ObjectExplorerProps {
   focusObject?: FocusObject | null;
   onFocusHandled?: () => void;
   onNavigate?: (page: import('../navigation.ts').Page) => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
 const formatLabels = { csv: 'CSV', json: 'JSON', markdown: 'Markdown' } as const;
@@ -75,7 +76,7 @@ function objectSummary(object: ExplorerObject): string {
   ].join(' ');
 }
 
-export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onNavigate }: ObjectExplorerProps) {
+export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onNavigate, onFocusObject }: ObjectExplorerProps) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [space, setSpace] = useState('all');
@@ -182,6 +183,30 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         const activeDetailTab = selected && detailTab?.apiName === selected.apiName ? detailTab.tab : 'overview';
         const openDetailTab = (tab: string) => {
           if (selected) setDetailTab({ apiName: selected.apiName, tab });
+        };
+        /** Cross-family jump; canonicalises case-different names from mapping metadata. */
+        const objectTarget = (targetKind: 'dlo' | 'dmo', apiName: string) => {
+          const list = targetKind === 'dlo' ? inventory.dlos : inventory.dmos;
+          return list.find((entry) => sameName(entry.apiName, apiName))?.apiName ?? apiName;
+        };
+        const ObjectLink = ({ targetKind, apiName, label, className = 'mono' }: {
+          targetKind: FocusObject['kind'];
+          apiName: string;
+          label?: string;
+          className?: string;
+        }) => {
+          const text = label ?? apiName;
+          if (!onFocusObject) return <span className={`${className} text-ink`}>{text}</span>;
+          return (
+            <button
+              type="button"
+              onClick={() => onFocusObject({ kind: targetKind, apiName })}
+              className={`break-all text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand ${className}`}
+              title={`Open ${apiName}`}
+            >
+              {text}
+            </button>
+          );
         };
         const impactHref = (targetId: string) => `${pagePath('change-impact')}?target=${encodeURIComponent(targetId)}`;
 
@@ -321,9 +346,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                       <li className="rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-sm">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <span className="mono text-ink">{edge.source}</span>
+                            <ObjectLink targetKind="dmo" apiName={objectTarget('dmo', edge.source)} />
                             <Icon name="arrowRight" size={14} className="text-ink-faint" />
-                            <span className="mono text-ink">{edge.target}</span>
+                            <ObjectLink targetKind="dmo" apiName={objectTarget('dmo', edge.target)} />
                           </div>
                           <ImpactLink targetId={`relationship:${edge.id}`} label="Analyze impact" compact />
                         </div>
@@ -355,9 +380,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                     render={(mapping) => (
                       <li className="rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-sm">
                         <div className="flex flex-wrap items-center gap-2 font-medium text-ink">
-                          <span className="mono">{mapping.sourceObject}</span>
+                          <ObjectLink targetKind="dlo" apiName={objectTarget('dlo', mapping.sourceObject)} />
                           <Icon name="arrowRight" size={14} className="text-ink-faint" />
-                          <span className="mono">{mapping.targetObject}</span>
+                          <ObjectLink targetKind="dmo" apiName={objectTarget('dmo', mapping.targetObject)} />
                         </div>
                         <p className="mt-1 text-xs text-ink-soft">{mapping.fieldMappings.length} field mappings</p>
                       </li>
@@ -380,7 +405,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                         container={(children) => <ul className="space-y-2">{children}</ul>}
                         render={(stream) => (
                           <li className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-sm">
-                            <span className="font-medium text-ink">{stream.label ?? stream.apiName}</span>
+                            <ObjectLink targetKind="stream" apiName={stream.apiName} label={stream.label ?? stream.apiName} className="font-medium" />
                             <Badge tone="neutral">{stream.status ?? 'Status unknown'}</Badge>
                             {stream.refreshMetadata ? <span className="text-xs text-ink-soft">{stream.refreshMetadata}</span> : null}
                           </li>
@@ -613,12 +638,13 @@ interface FocusableExplorerProps {
   focusObject?: FocusObject | null;
   onFocusHandled?: () => void;
   onNavigate?: (page: import('../navigation.ts').Page) => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
-export function DloExplorer({ context, focusObject, onFocusHandled, onNavigate }: FocusableExplorerProps) {
-  return <ObjectExplorer context={context} kind="dlo" focusObject={focusObject} onFocusHandled={onFocusHandled} onNavigate={onNavigate} />;
+export function DloExplorer({ context, focusObject, onFocusHandled, onNavigate, onFocusObject }: FocusableExplorerProps) {
+  return <ObjectExplorer context={context} kind="dlo" focusObject={focusObject} onFocusHandled={onFocusHandled} onNavigate={onNavigate} onFocusObject={onFocusObject} />;
 }
 
-export function DmoExplorer({ context, focusObject, onFocusHandled, onNavigate }: FocusableExplorerProps) {
-  return <ObjectExplorer context={context} kind="dmo" focusObject={focusObject} onFocusHandled={onFocusHandled} onNavigate={onNavigate} />;
+export function DmoExplorer({ context, focusObject, onFocusHandled, onNavigate, onFocusObject }: FocusableExplorerProps) {
+  return <ObjectExplorer context={context} kind="dmo" focusObject={focusObject} onFocusHandled={onFocusHandled} onNavigate={onNavigate} onFocusObject={onFocusObject} />;
 }

@@ -653,20 +653,20 @@ export function App() {
   toggleModeRef.current = toggleMode;
   retryModeRef.current = retryMode;
 
+  /** Open a focused object in its family, from search or a cross-link. */
+  const openTarget = (target: FocusObject) => {
+    setFocusObject(target);
+    navigate(
+      target.kind === 'stream' ? 'data-streams'
+        : target.kind === 'transform' ? 'data-transforms'
+          : target.kind === 'dlo' ? 'dlos' : 'dmos',
+    );
+  };
+
   const selectSearchResult = (result: CommandResult) => {
-    if (result.kind === 'stream') {
-      setFocusObject({ kind: 'stream', apiName: result.apiName });
-      navigate('data-streams');
-      return;
+    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform') {
+      openTarget({ kind: result.kind, apiName: result.apiName });
     }
-    if (result.kind === 'transform') {
-      setFocusObject({ kind: 'transform', apiName: result.apiName });
-      navigate('data-transforms');
-      return;
-    }
-    if (result.kind !== 'dlo' && result.kind !== 'dmo') return;
-    setFocusObject({ kind: result.kind, apiName: result.apiName });
-    navigate(result.kind === 'dlo' ? 'dlos' : 'dmos');
   };
 
   const content = (() => {
@@ -698,9 +698,9 @@ export function App() {
       case 'data-spaces':
         return <DataSpaces context={context} />;
       case 'dlos':
-        return <DloExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} />;
+        return <DloExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'dmos':
-        return <DmoExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} />;
+        return <DmoExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'mappings':
         return <MappingExplorer context={context} />;
       case 'data-streams':
