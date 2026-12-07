@@ -55,7 +55,11 @@ export function DataTable<T>({
         sortColumn.sortValue!(right),
       ) * (sort.direction === 'asc' ? 1 : -1))
     : rows;
-  const { page, totalPages, goPrevious, goNext } = usePagination(orderedRows.length, pageSize);
+  const { page, totalPages, goPrevious, goNext } = usePagination(
+    orderedRows.length,
+    pageSize,
+    sort ? `${sort.key}:${sort.direction}` : null,
+  );
 
   if (rows.length === 0) {
     return (

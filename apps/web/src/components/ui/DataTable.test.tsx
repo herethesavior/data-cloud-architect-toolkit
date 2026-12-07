@@ -120,6 +120,22 @@ describe('DataTable', () => {
     expect(rowNames()).toEqual(['Mike', 'Zulu', 'Alpha']);
   });
 
+  it('returns to the first page when the sort order changes', async () => {
+    const manyRows = Array.from({ length: 120 }, (_, index) => ({ name: `Row ${index}`, count: index }));
+    const sortableColumns = [
+      { key: 'name', header: 'Name', render: (row: Row) => row.name, sortValue: (row: Row) => row.name },
+    ];
+    render(
+      <DataTable columns={sortableColumns} rows={manyRows} getRowKey={(row) => row.name} ariaLabel="Sorted pages" pageSize={100} />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+  });
+
   it('leaves columns without a sort key as plain headers', () => {
     render(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.name} ariaLabel="Plain rows" />);
 

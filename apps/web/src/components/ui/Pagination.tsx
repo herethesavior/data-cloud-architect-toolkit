@@ -4,12 +4,17 @@ import { useEffect, useState } from 'react';
  * Client-side paging shared by tables and card lists. The page is clamped while
  * rendering so a filter that shrinks the result set never flashes an empty page.
  */
-export function usePagination(itemCount: number, pageSize?: number) {
+export function usePagination(itemCount: number, pageSize?: number, resetSignal?: unknown) {
   const [page, setPage] = useState(1);
   const totalPages = pageSize && pageSize > 0
     ? Math.max(1, Math.ceil(itemCount / pageSize))
     : 1;
   const currentPage = Math.min(page, totalPages);
+
+  // A reordered list (for example after sorting) starts from the top again.
+  useEffect(() => {
+    setPage(1);
+  }, [resetSignal]);
 
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage);
