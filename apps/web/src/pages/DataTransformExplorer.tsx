@@ -100,6 +100,7 @@ function runColumns(): DataTableColumn<TransformRun>[] {
     {
       key: 'run',
       header: 'Run',
+      sortValue: (run) => run.id,
       render: (run) => (
         <div className="min-w-0">
           <p className="mono text-ink">{run.id}</p>
@@ -110,21 +111,24 @@ function runColumns(): DataTableColumn<TransformRun>[] {
     {
       key: 'status',
       header: 'Status',
+      sortValue: (run) => run.status ?? '',
       render: (run) => <Badge tone={run.status ? 'brand' : 'neutral'}>{shown(run.status, 'Unknown')}</Badge>,
     },
-    { key: 'started', header: 'Started', hideBelow: 'md', render: (run) => safeDateText(run.startedAt) },
-    { key: 'ended', header: 'Ended', hideBelow: 'lg', render: (run) => safeDateText(run.endedAt) },
+    { key: 'started', header: 'Started', hideBelow: 'md', sortValue: (run) => run.startedAt ?? '', render: (run) => safeDateText(run.startedAt) },
+    { key: 'ended', header: 'Ended', hideBelow: 'lg', sortValue: (run) => run.endedAt ?? '', render: (run) => safeDateText(run.endedAt) },
     {
       key: 'duration',
       header: 'Duration',
       hideBelow: 'lg',
       align: 'end',
+      sortValue: (run) => run.durationMs ?? Number.MAX_SAFE_INTEGER,
       render: (run) => typeof run.durationMs === 'number' ? `${run.durationMs} ms` : '-',
     },
     {
       key: 'records',
       header: 'Records',
       align: 'end',
+      sortValue: (run) => run.recordsProcessed ?? Number.MAX_SAFE_INTEGER,
       render: (run) => typeof run.recordsProcessed === 'number' ? run.recordsProcessed.toLocaleString() : '-',
     },
   ];
@@ -450,6 +454,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
           {
             key: 'transform',
             header: 'Transform',
+            sortValue: (transform) => transform.label ?? transform.apiName,
             render: (transform) => (
               <div className="min-w-0">
                 <p className="font-medium text-ink">{transform.label ?? transform.apiName}</p>
@@ -461,18 +466,21 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
           {
             key: 'type',
             header: 'Type',
+            sortValue: (transform) => transform.type ?? '',
             render: (transform) => <Badge tone={typeTone(transform.type)}>{shown(transform.type, 'Unknown')}</Badge>,
           },
           {
             key: 'status',
             header: 'Transform status',
             hideBelow: 'sm',
+            sortValue: (transform) => transform.status ?? '',
             render: (transform) => <Badge tone="neutral">{shown(transform.status, 'Unknown')}</Badge>,
           },
           {
             key: 'lastRun',
             header: 'Last run',
             hideBelow: 'md',
+            sortValue: (transform) => transform.lastRunAt ?? '',
             render: (transform) => (
               <div>
                 <p className="text-sm text-ink">{shown(transform.lastRunStatus, 'No run data')}</p>

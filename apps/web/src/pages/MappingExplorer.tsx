@@ -25,10 +25,11 @@ type FieldMapping = DataMapping['fieldMappings'][number];
 const formatLabels = { csv: 'CSV', json: 'JSON', markdown: 'Markdown' } as const;
 
 const fieldColumns: DataTableColumn<FieldMapping>[] = [
-  { key: 'source', header: 'Source field', render: (field) => <span className="mono text-ink">{field.sourceField}</span> },
+  { key: 'source', header: 'Source field', sortValue: (field) => field.sourceField, render: (field) => <span className="mono text-ink">{field.sourceField}</span> },
   {
     key: 'target',
     header: 'Target field',
+    sortValue: (field) => field.targetField,
     render: (field) => (
       <div className="flex items-center gap-2">
         <Icon name="arrowRight" size={13} className="text-ink-faint" />
@@ -39,6 +40,7 @@ const fieldColumns: DataTableColumn<FieldMapping>[] = [
   {
     key: 'transform',
     header: 'Transformation',
+    sortValue: (field) => field.transformation ?? '',
     render: (field) => (field.transformation ? <Badge tone="brand">{field.transformation}</Badge> : <span className="text-ink-faint">—</span>),
   },
 ];

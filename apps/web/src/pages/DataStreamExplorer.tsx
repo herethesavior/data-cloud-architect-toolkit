@@ -309,6 +309,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
           {
             key: 'stream',
             header: 'Stream',
+            sortValue: (stream) => stream.label ?? stream.apiName,
             render: (stream) => (
               <div className="min-w-0">
                 <p className="break-words font-medium text-ink">{streamValue(stream.label, stream.apiName)}</p>
@@ -320,11 +321,13 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
             key: 'connector',
             header: 'Source connector',
             hideBelow: 'md',
+            sortValue: (stream) => stream.sourceConnectorLabel ?? stream.sourceConnector ?? '',
             render: (stream) => <span className="break-words text-sm text-ink-soft">{streamValue(stream.sourceConnector)}</span>,
           },
           {
             key: 'target',
             header: 'Target DLO',
+            sortValue: (stream) => stream.targetDlo ?? '',
             render: (stream) => (
               <div className="min-w-0">
                 <p className="mono break-all text-ink">{streamValue(stream.targetDlo, 'Not named')}</p>
@@ -338,12 +341,14 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
             key: 'status',
             header: 'Status',
             hideBelow: 'sm',
+            sortValue: (stream) => stream.status ?? '',
             render: (stream) => <Badge tone={streamStatusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>,
           },
           {
             key: 'refresh',
             header: 'Refresh metadata',
             hideBelow: 'lg',
+            sortValue: (stream) => stream.refreshMetadata ?? '',
             render: (stream) => <span className="break-words text-sm text-ink-soft">{streamValue(stream.refreshMetadata)}</span>,
           },
           {
