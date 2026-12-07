@@ -119,8 +119,11 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         );
         // Counts come from the snapshot, not per-row link filtering, so a large
         // inventory stays linear.
-        const linkedNames = new Set(inventory.mappings.map((mapping) =>
-          (isDlo ? mapping.sourceObject : mapping.targetObject).trim().toLowerCase()));
+        const linkedNames = new Set(inventory.mappings.flatMap((mapping) => [
+          // Either side counts as mapped, matching the drawer's link counts.
+          mapping.sourceObject.trim().toLowerCase(),
+          mapping.targetObject.trim().toLowerCase(),
+        ]));
         const mappedCount = filtered.filter((object) => linkedNames.has(object.apiName.trim().toLowerCase())).length;
         const summaryStats = [
           { label: 'Objects', value: filtered.length.toLocaleString() },
@@ -262,7 +265,6 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                         <p className="mt-1 text-sm font-semibold tabular-nums text-ink">{selected.fields.length}</p>
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-1">{linkBadges(selected)}</div>
                     <details className="rounded-lg border border-line bg-surface-alt px-4 py-3">
                       <summary className="cursor-pointer text-xs font-semibold text-ink-soft">
                         Technical details
@@ -584,7 +586,10 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   />
                 </>
               ) : undefined}
-              onClose={() => setSelected(null)}
+              onClose={() => {
+                setSelected(null);
+                setDetailTab(null);
+              }}
             >
               {selected && detailTabs.length > 0 ? (
                 <Tabs

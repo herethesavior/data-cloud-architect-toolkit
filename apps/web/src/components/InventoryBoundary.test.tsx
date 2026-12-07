@@ -191,6 +191,11 @@ describe('InventoryBoundary progressive state', () => {
     await userEvent.click(within(drawer).getByRole('button', { name: /^Mappings/ }));
 
     expect(within(drawer).getByRole('tab', { name: /Mappings/ })).toHaveAttribute('aria-selected', 'true');
+
+    // Reopening the same object must start from Overview again.
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]!);
+    expect(within(await screen.findByRole('dialog')).getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('explains a static DMO count with its active lookup phase and elapsed time', async () => {
