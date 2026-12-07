@@ -413,6 +413,19 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
                     ? resourceStatusMessage(capability)
                     : 'No streams match this search and status filter for the current org.'}
                 icon="stream"
+                action={(search.trim() !== '' || statusFilter !== 'all') && !isFamilyLoading(inventory, 'data-streams')
+                  ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSearch('');
+                          setStatusFilter('all');
+                        }}
+                      >
+                        Clear search and filters
+                      </Button>
+                    )
+                  : undefined}
               />
             ) : (
               <>

@@ -464,6 +464,19 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   : capability && capability.status !== 'available' && capability.status !== 'not-started'
                     ? resourceStatusMessage(capability)
                     : 'Try a different search term or clear the data space filter.'}
+                action={(search.trim() !== '' || activeSpace !== 'all') && !isFamilyLoading(inventory, isDlo ? 'dlos' : 'dmos')
+                  ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSearch('');
+                          setSpace('all');
+                        }}
+                      >
+                        Clear search and filters
+                      </Button>
+                    )
+                  : undefined}
               />
             ) : (
               <>

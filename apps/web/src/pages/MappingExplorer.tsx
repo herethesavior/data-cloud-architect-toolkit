@@ -11,10 +11,11 @@ import { filterByQuery } from '../lib/inventory.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { EmptyState } from '../components/DataStates.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, DataTable, PaginatedList, Panel, SearchField } from '../components/ui/index.ts';
+import { Badge, Button, DataTable, PaginatedList, Panel, SearchField } from '../components/ui/index.ts';
 import type { DataTableColumn } from '../components/ui/index.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
@@ -119,11 +120,16 @@ export function MappingExplorer({ context }: { context: WorkspaceContext | null 
             {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {mappings.length === 0 ? (
-              <Panel role="status" className="text-center text-sm text-ink-soft">
-                {isFamilyLoading(inventory, 'mappings')
-                  ? 'Mappings are still loading; matching results will appear here as batches arrive.'
+              <EmptyState
+                title={isFamilyLoading(inventory, 'mappings') ? 'Mappings are still loading' : 'No mappings found'}
+                description={isFamilyLoading(inventory, 'mappings')
+                  ? 'Matching results will appear here as batches arrive.'
                   : 'No mappings match that search.'}
-              </Panel>
+                icon="route"
+                action={search.trim() !== '' && !isFamilyLoading(inventory, 'mappings')
+                  ? <Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>
+                  : undefined}
+              />
             ) : (
               <PaginatedList
                 items={mappings}

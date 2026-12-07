@@ -543,6 +543,19 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
                     ? resourceStatusMessage(capability)
                     : 'No transforms were returned for this org or API version. Detail and run-history endpoints remain unavailable until metadata is present.'}
                 icon="sparkles"
+                action={(search.trim() !== '' || type !== 'all') && !isFamilyLoading(inventory, 'data-transforms')
+                  ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSearch('');
+                          setType('all');
+                        }}
+                      >
+                        Clear search and filters
+                      </Button>
+                    )
+                  : undefined}
               />
             ) : (
               <>

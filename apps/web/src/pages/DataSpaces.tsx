@@ -10,10 +10,11 @@ import { countInDataSpace, countStreamsInDataSpace, filterByQuery, sameName } fr
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { EmptyState } from '../components/DataStates.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
+import { Badge, Button, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 
@@ -102,11 +103,16 @@ export function DataSpaces({ context }: { context: WorkspaceContext | null }) {
             {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {spaces.length === 0 ? (
-              <Panel role="status" className="text-center text-sm text-ink-soft">
-                {isFamilyLoading(inventory, 'data-spaces')
-                  ? 'Data spaces are still loading; matching results will appear here as batches arrive.'
+              <EmptyState
+                title={isFamilyLoading(inventory, 'data-spaces') ? 'Data spaces are still loading' : 'No data spaces found'}
+                description={isFamilyLoading(inventory, 'data-spaces')
+                  ? 'Matching results will appear here as batches arrive.'
                   : 'No data spaces match that search.'}
-              </Panel>
+                icon="layers"
+                action={search.trim() !== '' && !isFamilyLoading(inventory, 'data-spaces')
+                  ? <Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>
+                  : undefined}
+              />
             ) : (
               <PaginatedList
                 items={spaces}

@@ -166,6 +166,19 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getAllByRole('img', { name: /inventory.*loading/i }).length).toBeGreaterThan(0);
   });
 
+  it('offers to clear search and filters when nothing matches', async () => {
+    renderExplorer(snapshotFor('complete'));
+    const search = await screen.findByRole('searchbox', { name: 'Search DLO Explorer' });
+
+    await userEvent.type(search, 'no-such-object-anywhere');
+    expect(screen.queryByText('Account_DLO__dll')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+
+    expect(search).toHaveValue('');
+    expect(screen.getAllByText('Account_DLO__dll').length).toBeGreaterThan(0);
+  });
+
   it('explains a static DMO count with its active lookup phase and elapsed time', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-01T00:10:00.000Z'));
     renderExplorer(snapshotWithRelationshipActivity());
