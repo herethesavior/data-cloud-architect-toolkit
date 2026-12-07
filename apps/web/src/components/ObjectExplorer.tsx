@@ -39,6 +39,7 @@ const fieldColumns: DataTableColumn<DataField>[] = [
   {
     key: 'field',
     header: 'Field',
+    sortValue: (field) => field.apiName,
     render: (field) => (
       <div className="min-w-0">
         <p className="mono font-medium text-ink">{field.apiName}</p>
@@ -46,11 +47,12 @@ const fieldColumns: DataTableColumn<DataField>[] = [
       </div>
     ),
   },
-  { key: 'label', header: 'Label', render: (field) => field.label ?? '—' },
-  { key: 'type', header: 'Type', render: (field) => <span className="mono">{field.dataType ?? '—'}</span> },
+  { key: 'label', header: 'Label', sortValue: (field) => field.label ?? '', render: (field) => field.label ?? '—' },
+  { key: 'type', header: 'Type', sortValue: (field) => field.dataType ?? '', render: (field) => <span className="mono">{field.dataType ?? '—'}</span> },
   {
     key: 'key',
     header: 'Key',
+    sortValue: (field) => (field.isPrimaryKey ? 0 : 1),
     render: (field) => (field.isPrimaryKey ? <Badge tone="brand">Primary</Badge> : <span className="text-ink-faint">—</span>),
   },
 ];
@@ -364,6 +366,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           {
             key: 'object',
             header: 'Object',
+            sortValue: (object) => object.label ?? object.apiName,
             render: (object) => (
               <div className="min-w-0">
                 <p className="font-medium text-ink">{object.label ?? object.apiName}</p>
@@ -375,18 +378,21 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           {
             key: 'space',
             header: 'Data space',
+            sortValue: (object) => object.dataSpace ?? '',
             render: (object) => object.dataSpace ? <span className="mono">{object.dataSpace}</span> : <span className="text-ink-faint">—</span>,
           },
           {
             key: 'category',
             header: 'Category / source',
             hideBelow: 'md',
+            sortValue: (object) => objectCategory(object, kind),
             render: (object) => objectCategory(object, kind),
           },
           {
             key: 'fields',
             header: 'Fields',
             align: 'end',
+            sortValue: (object) => object.fields.length,
             render: (object) => <span className="font-medium text-ink">{object.fields.length}</span>,
           },
           {

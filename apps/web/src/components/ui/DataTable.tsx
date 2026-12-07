@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { PaginationControls, paginate, usePagination } from './Pagination.tsx';
 
@@ -8,6 +9,8 @@ export interface DataTableColumn<T> {
   hideBelow?: 'sm' | 'md' | 'lg';
   align?: 'start' | 'end';
   cellClassName?: string;
+  /** Provide a sort key to make this column sortable from its header. */
+  sortValue?: (row: T) => string | number;
 }
 
 interface DataTableProps<T> {
@@ -26,6 +29,16 @@ const hiddenClasses: Record<NonNullable<DataTableColumn<unknown>['hideBelow']>, 
   lg: 'hidden lg:table-cell',
 };
 
+interface SortState {
+  key: string;
+  direction: 'asc' | 'desc';
+}
+
+function compareValues(left: string | number, right: string | number): number {
+  if (typeof left === 'number' && typeof right === 'number') return left - right;
+  return String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
+}
+
 export function DataTable<T>({
   columns,
   rows,
@@ -34,7 +47,15 @@ export function DataTable<T>({
   emptyMessage = 'No matching records.',
   pageSize,
 }: DataTableProps<T>) {
-  const { page, totalPages, goPrevious, goNext } = usePagination(rows.length, pageSize);
+  const [sort, setSort] = useState<SortState | null>(null);
+  const sortColumn = sort ? columns.find((column) => column.key === sort.key) : undefined;
+  const orderedRows = sort && sortColumn?.sortValue
+    ? [...rows].sort((left, right) => compareValues(
+        sortColumn.sortValue!(left),
+        sortColumn.sortValue!(right),
+      ) * (sort.direction === 'asc' ? 1 : -1))
+    : rows;
+  const { page, totalPages, goPrevious, goNext } = usePagination(orderedRows.length, pageSize);
 
   if (rows.length === 0) {
     return (
@@ -47,24 +68,49 @@ export function DataTable<T>({
     );
   }
 
+  const toggleSort = (key: string) => {
+    setSort((current) => current?.key === key
+      ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+      : { key, direction: 'asc' });
+  };
+
   return (
     <>
       <div className="overflow-x-auto">
         <table aria-label={ariaLabel} className="data-table min-w-[680px]">
           <thead>
             <tr>
-              {columns.map((column) => (
-                <th
-                  key={column.key}
-                  className={`relative ${column.align === 'end' ? 'text-right tabular-nums' : 'text-left'} ${column.hideBelow ? hiddenClasses[column.hideBelow] : ''}`}
-                >
-                  {column.header}
-                </th>
-              ))}
+              {columns.map((column) => {
+                const ariaSort = column.sortValue
+                  ? sort?.key === column.key
+                    ? sort.direction === 'asc' ? 'ascending' : 'descending'
+                    : 'none'
+                  : undefined;
+                return (
+                  <th
+                    key={column.key}
+                    aria-sort={ariaSort}
+                    className={`relative ${column.align === 'end' ? 'text-right tabular-nums' : 'text-left'} ${column.hideBelow ? hiddenClasses[column.hideBelow] : ''}`}
+                  >
+                    {column.sortValue ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(column.key)}
+                        className="inline-flex items-center gap-1 font-semibold transition-colors hover:text-brand"
+                      >
+                        {column.header}
+                        <span aria-hidden="true" className="text-ink-faint">
+                          {sort?.key === column.key ? (sort.direction === 'asc' ? '▲' : '▼') : '↕'}
+                        </span>
+                      </button>
+                    ) : column.header}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
-            {paginate(rows, page, pageSize).map((row) => (
+            {paginate(orderedRows, page, pageSize).map((row) => (
               <tr key={getRowKey(row)}>
                 {columns.map((column) => (
                   <td
