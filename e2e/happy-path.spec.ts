@@ -637,6 +637,30 @@ test('settings re-check CLI applies the refreshed status over a stale health rea
   await expect(page.getByText('v2.117.0', { exact: true })).toBeVisible();
 });
 
+test('re-check CLI stays connected while a live inventory is loading', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+  await page.route('**/api/orgs/*/inventory/session', async (route: Route) => {
+    // Keep the family load in flight while the user visits Settings.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return route.fallback();
+  });
+  await page.route('**/api/cli/refresh', (route: Route) =>
+    route.fulfill({ json: { installed: true, version: '2.117.0', error: null } }),
+  );
+  await page.goto('/');
+  await expect(page.getByText('Discovering your Data 360 inventory')).toBeVisible();
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Re-check CLI' }).click();
+
+  await expect(page.getByText('v2.117.0', { exact: true })).toBeVisible();
+  await expect(page.getByText('Not detected')).toHaveCount(0);
+});
+
 test('stored data controls clear caches, reset layouts, and gate a full erase', async ({ page }) => {
   const calls = { orgs: 0, inventory: 0 };
   await page.addInitScript(() => {

@@ -436,14 +436,14 @@ export class RelayDurableObjectCore {
     if (!sessionId || sessionId !== body.sessionId || this.getMeta('revoked') === '1') {
       return error('INVALID_AGENT_TOKEN', 'The bridge pairing is no longer active.', 401);
     }
-    const active = this.readRequest();
+    const before = this.getMetaNumber('activity_seq') ?? 0;
     // A claimed task keeps the bridge from polling; its running state is proof
     // of life and must not be treated as an offline bridge.
-    if (active && this.requestState(active, Date.now()).status === 'running') {
-      return json({ ...this.agentSnapshot(), alive: true, working: true });
+    const initial = this.agentSnapshot();
+    if (initial.working) {
+      return json({ ...initial, alive: true, working: true });
     }
 
-    const before = this.getMetaNumber('activity_seq') ?? 0;
     this.wakeWaiters();
     const requested = typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs)
       ? body.timeoutMs
@@ -452,11 +452,15 @@ export class RelayDurableObjectCore {
     const deadline = performance.now() + timeoutMs;
     while (performance.now() < deadline) {
       await new Promise<void>((resolve) => setTimeout(resolve, 100));
-      if ((this.getMetaNumber('activity_seq') ?? 0) > before) {
-        return json({ ...this.agentSnapshot(), alive: true, working: false });
+      const snapshot = this.agentSnapshot();
+      // A request can be claimed without a fresh poll: the held long poll wakes
+      // and claims it, but only the bridge's next poll counts as traffic.
+      if ((this.getMetaNumber('activity_seq') ?? 0) > before || snapshot.working) {
+        return json({ ...snapshot, alive: true, working: snapshot.working });
       }
     }
-    return json({ ...this.agentSnapshot(), alive: false, working: false });
+    const snapshot = this.agentSnapshot();
+    return json({ ...snapshot, alive: snapshot.working, working: snapshot.working });
   }
 
   async poll(body: Record<string, unknown>): Promise<Response> {
