@@ -13,6 +13,7 @@ import { Badge, Button, CopyButton, DataTable, DetailDrawer, PaginatedList, Sear
 import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, safeDateText } from '../lib/inventory.ts';
+import { statusTone } from '../lib/statusTone.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
@@ -112,7 +113,7 @@ function runColumns(): DataTableColumn<TransformRun>[] {
       key: 'status',
       header: 'Status',
       sortValue: (run) => run.status ?? '',
-      render: (run) => <Badge tone={run.status ? 'brand' : 'neutral'}>{shown(run.status, 'Unknown')}</Badge>,
+      render: (run) => <Badge tone={statusTone(run.status)}>{shown(run.status, 'Unknown')}</Badge>,
     },
     { key: 'started', header: 'Started', hideBelow: 'md', sortValue: (run) => run.startedAt ?? '', render: (run) => safeDateText(run.startedAt) },
     { key: 'ended', header: 'Ended', hideBelow: 'lg', sortValue: (run) => run.endedAt ?? '', render: (run) => safeDateText(run.endedAt) },
@@ -474,7 +475,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
             header: 'Transform status',
             hideBelow: 'sm',
             sortValue: (transform) => transform.status ?? '',
-            render: (transform) => <Badge tone="neutral">{shown(transform.status, 'Unknown')}</Badge>,
+            render: (transform) => <Badge tone={statusTone(transform.status)}>{shown(transform.status, 'Unknown')}</Badge>,
           },
           {
             key: 'lastRun',

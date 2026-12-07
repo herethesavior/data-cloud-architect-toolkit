@@ -19,10 +19,10 @@ import {
   streamDateText,
   streamRowKey,
   streamSearchValues,
-  streamStatusTone,
   streamTargetKnown,
   streamValue,
 } from '../lib/streamDetail.ts';
+import { statusTone } from '../lib/statusTone.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 
@@ -342,7 +342,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
             header: 'Status',
             hideBelow: 'sm',
             sortValue: (stream) => stream.status ?? '',
-            render: (stream) => <Badge tone={streamStatusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>,
+            render: (stream) => <Badge tone={statusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>,
           },
           {
             key: 'refresh',
@@ -453,7 +453,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
                         <Icon name="arrowRight" size={16} className="text-ink-faint" />
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                        <Badge tone={streamStatusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>
+                        <Badge tone={statusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>
                         <span className="min-w-0 break-words">{streamValue(stream.sourceConnector)}</span>
                         <span className="min-w-0 break-all">{streamValue(stream.targetDlo, 'No target')}</span>
                       </div>

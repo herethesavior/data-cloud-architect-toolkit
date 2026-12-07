@@ -1,8 +1,6 @@
 import type { DataStream, InventorySnapshot } from '@dcat/core';
 import { sameName, safeDateText } from './inventory.ts';
 
-export type StreamStatusTone = 'neutral' | 'success' | 'warning' | 'danger';
-
 /** Stream payloads are free-form; never render a blank as if it were data. */
 export function streamValue(value: string | null | undefined, fallback = 'Not provided'): string {
   return value && value.trim() ? value : fallback;
@@ -29,14 +27,6 @@ export function streamTargetKnown(inventory: InventorySnapshot, stream: DataStre
   return Boolean(stream.targetDlo && inventory.dlos.some(
     (dlo) => sameName(dlo.apiName, stream.targetDlo),
   ));
-}
-
-export function streamStatusTone(status: string | null | undefined): StreamStatusTone {
-  const value = status?.trim().toLowerCase() ?? '';
-  if (/\b(?:failed|failure|failures|error|errors|invalid)\b/.test(value)) return 'danger';
-  if (/\b(?:paused|stopped|suspended|inactive|disabled)\b/.test(value)) return 'warning';
-  if (/\b(?:active|running|healthy|success|successful|complete|completed)\b/.test(value)) return 'success';
-  return 'neutral';
 }
 
 /** Search includes only fields present on the stream or joined from inventory. */
