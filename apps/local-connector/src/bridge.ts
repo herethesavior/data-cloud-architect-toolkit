@@ -20,7 +20,7 @@ import {
   type BridgeLogLevel,
   type BridgeLogger,
 } from './bridge-logging.ts';
-import { clearDiscoverySessions, getDiscoverySession, startDiscoverySession } from './discovery-sessions.ts';
+import { getDiscoverySession, startDiscoverySession, suspendDiscoverySessions } from './discovery-sessions.ts';
 import { resolveTransformContext } from './transform-context.ts';
 import { refreshCliStatus, setApiVersionSelection } from './state.ts';
 import type { AppState } from './state.ts';
@@ -283,7 +283,8 @@ async function executeRelayOperationWithHandoff(
       state.mode = task.mode;
       state.orgsCache = null;
       state.inventoryCache = null;
-      clearDiscoverySessions(state);
+      // Pause live discovery instead of discarding it (see routes/session.ts).
+      suspendDiscoverySessions(state);
       return done({ mode: state.mode });
     case 'compatibility.set': {
       const compatibility = setApiVersionSelection(state, task.selection);

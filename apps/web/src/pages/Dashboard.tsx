@@ -263,7 +263,9 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                       onNavigate(metric.page);
                       const url = new URL(window.location.href);
                       url.searchParams.set('tab', metric.tab!);
-                      window.history.pushState(null, '', `${url.pathname}${url.search}`);
+                      // Replace (not push) so Back returns to the Dashboard in
+                      // one step instead of landing on the default tab first.
+                      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
                       window.dispatchEvent(new PopStateEvent('popstate'));
                     }}
                     className="metric-card"
@@ -320,7 +322,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 <SectionHeading
                   title="Discovery health"
                   description={`${summary.available} of ${summary.total} families available · ${summary.partial} partial${
-                    summary.unsupported > 0 ? ` · ${summary.unsupported} not enabled` : ''
+                    summary.scoredUnsupported > 0 ? ` · ${summary.scoredUnsupported} not enabled` : ''
                   }`}
                   action={<Badge tone={summary.issues > 0 ? 'warning' : data360Unavailable ? 'neutral' : 'success'} dot className="shrink-0">
                     {summary.label} · {summary.score}%

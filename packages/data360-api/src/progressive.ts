@@ -286,6 +286,11 @@ export interface ProgressiveDiscoveryState {
   relationshipQueries: RelationshipQueryState;
   /** First observation time per phase, so elapsed time survives page churn. */
   phaseStartedAt: Partial<Record<DiscoveryActivityPhase, string>>;
+  /**
+   * Suspended by a mode switch (live → demo): work stopped, rows kept, and
+   * the next live request for this session resumes instead of restarting.
+   */
+  suspendedForModeSwitch?: boolean;
   capabilities: ApiCapability[];
   warnings: RetrievalWarning[];
   relationships: RelationshipEdge[];
@@ -847,6 +852,70 @@ function stopActiveCursors(state: ProgressiveDiscoveryState, code: string, messa
 export function interruptProgressiveDiscovery(state: ProgressiveDiscoveryState, reason: string): void {
   stopActiveCursors(state, 'DISCOVERY_INTERRUPTED', `Background discovery stopped: ${reason}`);
   recompute(state);
+}
+
+/** Quietly stop one cursor for a mode-switch suspension: done+degraded, no warning. */
+function suspendCursor(cursor: CursorState): void {
+  if (cursor.failed || cursor.done) return;
+  cursor.done = true;
+  cursor.degraded = true;
+  cursor.countMismatch = true;
+}
+
+/**
+ * Suspend discovery for a live → demo mode switch: rows and cursors stay,
+ * work stops silently, and the state is marked so the next live request
+ * resumes instead of restarting. Distinct from a failure: no warnings.
+ */
+export function suspendProgressiveDiscovery(state: ProgressiveDiscoveryState): void {
+  state.suspendedForModeSwitch = true;
+  if (!state.apiVersion || state.timedOut) return;
+  for (const family of NON_MAPPING_FAMILIES) suspendCursor(state.families[family]);
+  for (const task of state.mappings.tasks) suspendCursor(task);
+  for (const task of state.relationshipQueries.tasks) suspendCursor(task);
+  for (const family of OPTIONAL_FAMILIES) {
+    const optional = state.optionalFamilies[family];
+    if (!optional.started) optional.abandoned = true;
+    for (const task of optional.tasks) suspendCursor(task);
+  }
+  state.streamEnrichment.attempted = true;
+  state.timedOut = true;
+  recompute(state);
+}
+
+/** Resume a mode-switch suspension: reopen every degraded cursor quietly. */
+export function resumeSuspendedProgressiveDiscovery(state: ProgressiveDiscoveryState): boolean {
+  if (!state.suspendedForModeSwitch) return false;
+  state.suspendedForModeSwitch = false;
+  // Suspended cursors are done+degraded without failures or warnings, which
+  // the generic resume paths do not reopen. Reopen them directly first.
+  const reopen = (cursor: CursorState) => {
+    if (cursor.failed || !cursor.done || !cursor.degraded) return;
+    cursor.done = false;
+    cursor.degraded = false;
+    cursor.countMismatch = false;
+  };
+  for (const family of NON_MAPPING_FAMILIES) reopen(state.families[family]);
+  for (const task of state.mappings.tasks) reopen(task);
+  for (const task of state.relationshipQueries.tasks) reopen(task);
+  for (const name of OPTIONAL_FAMILIES) {
+    const optional = state.optionalFamilies[name];
+    if (optional.abandoned) {
+      optional.abandoned = false;
+      optional.started = false;
+      optional.tasks = [];
+      optional.countGapNoted = false;
+    }
+    for (const task of optional.tasks) reopen(task);
+  }
+  state.timedOut = false;
+  state.deadlineAt = Date.now() + state.durationMs;
+  state.mappings.degraded = false;
+  state.mappings.countMismatch = false;
+  state.relationshipQueries.degraded = false;
+  state.relationshipQueries.countMismatch = false;
+  resumeProgressiveDiscovery(state);
+  return true;
 }
 
 /**
@@ -2490,7 +2559,19 @@ export function setIncludeOptionalFamilies(state: ProgressiveDiscoveryState, inc
         optional.tasks = [];
         optional.countGapNoted = false;
       }
+      // Chains stopped by an earlier flip-off are done+degraded: reopen them
+      // so loading resumes where it stopped instead of needing a restart.
+      for (const task of optional.tasks) {
+        if (!task.failed && task.done && task.degraded) {
+          task.done = false;
+          task.degraded = false;
+          task.countMismatch = false;
+        }
+      }
     }
+    state.warnings = state.warnings.filter((warning) =>
+      !(OPTIONAL_FAMILIES.includes(warning.family as OptionalFamily)
+        && warning.code === 'OPTIONAL_FAMILIES_NOT_LOADED'));
     // Reopening abandoned families after a settled pass must re-activate the
     // session: clear the stop flag and grant a fresh window, like resume.
     const hasPending = OPTIONAL_FAMILIES.some((family) => {

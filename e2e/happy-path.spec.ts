@@ -634,7 +634,7 @@ test('settings re-check CLI applies the refreshed status over a stale health rea
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
 
   await expect(page.getByText('v2.116.6', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Re-check CLI' }).click();
+  await page.getByRole('button', { name: 'Refresh status' }).click();
 
   await expect(page.getByText('v2.117.0', { exact: true })).toBeVisible();
 });
@@ -657,7 +657,7 @@ test('re-check CLI stays connected while a live inventory is loading', async ({ 
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Re-check CLI' }).click();
+  await page.getByRole('button', { name: 'Refresh status' }).click();
 
   await expect(page.getByText('v2.117.0', { exact: true })).toBeVisible();
   await expect(page.getByText('Not detected')).toHaveCount(0);

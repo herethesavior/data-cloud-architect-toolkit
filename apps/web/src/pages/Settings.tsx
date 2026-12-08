@@ -142,7 +142,7 @@ export function Settings({
         void queryClient.invalidateQueries({ queryKey: ['health'] });
         return;
       }
-      // Local health drives the CLI row; apply the re-checked CLI immediately
+      // Local health drives the CLI row; apply the refreshed CLI immediately
       // instead of waiting on a poll that may have started before the click.
       queryClient.setQueryData<ConnectorHealth>(['health'], (current) => current
         ? { ...current, cli: next.cli }
@@ -358,7 +358,7 @@ export function Settings({
                 title={!diagnosticsEnabled ? 'Demo mode uses sample data — switch to live mode to check the bridge or connector.' : undefined}
                 icon={<Icon name="refresh" size={15} />}
               >
-                {refreshCli.isPending ? 'Checking...' : hosted || !diagnosticsEnabled ? 'Refresh status' : 'Re-check CLI'}
+                {refreshCli.isPending ? 'Checking...' : 'Refresh status'}
               </Button>
             }
           />
@@ -400,7 +400,7 @@ export function Settings({
           </dl>
           {diagnosticsEnabled && health.cli.error ? (
             <p className="mt-4 rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning">
-              {sanitizeDetail(health.cli.error, "Salesforce CLI is installed, but its version check failed. Use Re-check CLI, or reinstall it if the problem continues.")}
+              {sanitizeDetail(health.cli.error, "Salesforce CLI is installed, but its version check failed. Use Refresh status, or reinstall it if the problem continues.")}
             </p>
           ) : null}
           {!diagnosticsEnabled ? (

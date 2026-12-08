@@ -154,7 +154,7 @@ describe('Settings bridge diagnostics', () => {
     renderSettings();
 
     expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Re-check CLI/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Refresh status/ })).toBeInTheDocument();
     expect(diagnosticValue('Connector status')).toHaveTextContent('Connected');
     expect(diagnosticValue('Connector version')).toHaveTextContent('0.1.0');
     expect(diagnosticValue('Bridge status')).toBeNull();
@@ -307,7 +307,7 @@ describe('Settings bridge diagnostics', () => {
     );
   });
 
-  it('applies a local CLI re-check instead of a stale passive read', async () => {
+  it('applies a locally refreshed CLI status instead of a stale passive read', async () => {
     const refreshedCli = { installed: true, version: '2.1.0', error: null };
     vi.spyOn(api, 'refreshCli').mockResolvedValue(refreshedCli);
     // The passive reads keep returning the previous CLI snapshot, as an
@@ -318,7 +318,7 @@ describe('Settings bridge diagnostics', () => {
 
     expect(await screen.findByText('Connected')).toBeInTheDocument();
     expect(diagnosticValue('Salesforce CLI version')).toHaveTextContent('v2.0.0');
-    await userEvent.click(screen.getByRole('button', { name: 'Re-check CLI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
 
     await waitFor(() => expect(diagnosticValue('Salesforce CLI version')).toHaveTextContent('v2.1.0'));
   });
@@ -425,7 +425,7 @@ describe('Settings bridge diagnostics', () => {
     const { rerenderWithMode } = renderSettings({ mode: 'live' });
 
     expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Re-check CLI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
     expect(await screen.findByText("We couldn't read diagnostics.")).toBeInTheDocument();
 
     rerenderWithMode('demo');

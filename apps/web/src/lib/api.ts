@@ -389,7 +389,9 @@ async function startInventorySession(
     families: options.families ? [...options.families] : undefined,
     // Only the opt-out is sent; absence means the bridge default (on), which
     // also keeps older bridges that strip unknown keys fully compatible.
-    includeOptionalFamilies: options.includeOptionalFamilies === false ? false : undefined,
+    // Send explicit values (both directions): an older bridge strips the
+    // unknown key, which defaults to "on" there.
+    includeOptionalFamilies: options.includeOptionalFamilies,
   };
   if (hostedLive) {
     return relayCall<InventorySessionResult>(operation, options.signal, (chunk) => options.onSnapshot?.(chunk.snapshot));
@@ -400,7 +402,9 @@ async function startInventorySession(
       sessionId: options.sessionId,
       refresh: options.force,
       ...(options.families ? { families: [...options.families] } : {}),
-      ...(options.includeOptionalFamilies === false ? { includeOptionalFamilies: false } : {}),
+      ...(options.includeOptionalFamilies !== undefined
+        ? { includeOptionalFamilies: options.includeOptionalFamilies }
+        : {}),
     },
     signal: options.signal,
     timeoutMs: RELAY_OPERATION_TIMEOUT_MS['inventory.start'],
@@ -413,7 +417,7 @@ async function readInventorySession(
   options: InventoryRequestOptions,
   hostedLive: boolean,
 ): Promise<InventorySessionResult> {
-  const includeOptionalFamilies = options.includeOptionalFamilies === false ? false : undefined;
+  const includeOptionalFamilies = options.includeOptionalFamilies;
   const operation: RelayOperation = {
     operation: 'inventory.status',
     alias,

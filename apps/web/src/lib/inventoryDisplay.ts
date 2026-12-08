@@ -35,9 +35,24 @@ export function isFamilyLoading(inventory: InventorySnapshot, family: ResourceFa
 
 export function isInventoryLoading(inventory: InventorySnapshot): boolean {
   // `hasMore` can survive a deliberate stop as a resume candidate. Only a
-  // running session has work in flight right now.
-  return inventory.progress?.state === 'running';
+  // running session has work in flight right now — and only while a core
+  // family still has work: optional families loading alone are reported in
+  // their own tabs, so the shared freshness pill stays settled.
+  const progress = inventory.progress;
+  if (progress?.state !== 'running') return false;
+  const coreFamilies = progress.families.filter((family) => !isOptionalFamilyName(family.family));
+  if (coreFamilies.length === 0) return true;
+  return coreFamilies.some((family) => family.hasMore);
 }
+
+function isOptionalFamilyName(family: string): boolean {
+  return OPTIONAL_FAMILY_NAMES.has(family);
+}
+
+const OPTIONAL_FAMILY_NAMES: ReadonlySet<string> = new Set<string>([
+  'calculated-insights', 'segments', 'activations', 'activation-targets',
+  'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+]);
 
 /** Compact counter for list headers: `2/100` only when the denominator is real. */
 export function loadedCountLabel(loaded: number, total: number | null, hasMore = false): string {

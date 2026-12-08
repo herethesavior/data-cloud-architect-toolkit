@@ -11,7 +11,9 @@ import {
   progressiveSnapshot,
   restartProgressiveDiscovery,
   resumeProgressiveDiscovery,
+  resumeSuspendedProgressiveDiscovery,
   setIncludeOptionalFamilies,
+  suspendProgressiveDiscovery,
 } from '@dcat/data360-api';
 import { recordApiVersionResolution } from './state.ts';
 import type { AppState, DiscoverySessionRecord } from './state.ts';
@@ -229,6 +231,7 @@ async function startDiscoverySessionNow(
     if (active && active.alias === org.alias && !isExpired(active)
       && !active.controller.signal.aborted && active.state.apiVersion) {
       setIncludeOptionalFamilies(active.state, options.includeOptionalFamilies);
+      resumeSuspendedProgressiveDiscovery(active.state);
       restartProgressiveDiscovery(active.state, scopedFamilies);
       active.generation = active.state.generation;
       publish(state, active);
@@ -245,6 +248,8 @@ async function startDiscoverySessionNow(
     const existing = state.discoverySessions.get(reusedId);
     if (existing && existing.alias === org.alias && !isExpired(existing)) {
       setIncludeOptionalFamilies(existing.state, options.includeOptionalFamilies);
+      // Returning from demo after a suspension resumes the paused load.
+      resumeSuspendedProgressiveDiscovery(existing.state);
       publish(state, existing);
       ensureRunner(state, existing);
       return resultOf(existing);
@@ -335,6 +340,7 @@ export async function getDiscoverySession(
   if (options.resume) {
     resumeProgressiveDiscovery(record.state, options.family);
   }
+  resumeSuspendedProgressiveDiscovery(record.state);
   // Always republish so an opt-out flip is reflected in this response even
   // when the caller did not ask to resume.
   publish(state, record);
@@ -345,4 +351,18 @@ export async function getDiscoverySession(
 /** Mode changes and workspace resets must abort every in-flight CLI batch. */
 export function clearDiscoverySessions(state: AppState): void {
   for (const record of [...state.discoverySessions.values()]) stopSession(state, record);
+}
+
+/**
+ * A live → demo switch pauses discovery instead of discarding it: rows and
+ * cursors stay in memory, the runner stops, and returning to live resumes
+ * the same session where it left off. Sessions are keyed by alias, so a
+ * suspended record is only ever resumed for its own org.
+ */
+export function suspendDiscoverySessions(state: AppState): void {
+  for (const record of [...state.discoverySessions.values()]) {
+    if (record.controller.signal.aborted) continue;
+    suspendProgressiveDiscovery(record.state);
+    publish(state, record);
+  }
 }

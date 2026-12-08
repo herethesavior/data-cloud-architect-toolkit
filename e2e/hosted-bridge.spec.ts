@@ -707,7 +707,9 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
     expect.arrayContaining(['org.list', 'org.connect', 'inventory.start']),
   );
   expect(state.operationBodies).toContainEqual({ operation: 'org.connect', alias: 'prod-org' });
-  expect(state.operationBodies).toContainEqual({ operation: 'inventory.start', alias: 'prod-org' });
+  expect(state.operationBodies).toContainEqual({
+    operation: 'inventory.start', alias: 'prod-org', includeOptionalFamilies: true,
+  });
 
   // Connecting must feed the selection directly; a fresh `org.list` must not
   // become a blocking step before the dashboard can start its inventory load.
@@ -732,6 +734,7 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
     alias: 'prod-org',
     sessionId: 'e2e-prod-org',
     resume: false,
+    includeOptionalFamilies: true,
   });
   expect(state.request?.status).toBe('completed');
   expect(state.request?.error).toBeNull();

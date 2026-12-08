@@ -24,6 +24,8 @@ export interface DiscoverySummary {
   available: number;
   partial: number;
   unsupported: number;
+  /** Unsupported count within the scored set (excludes quiet optional families). */
+  scoredUnsupported: number;
   issues: number;
   total: number;
   score: number;
@@ -238,6 +240,7 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
     }
   }
   const total = scored.length;
+  const scoredUnsupported = scored.filter((capability) => capability.status === 'unsupported').length;
   const earned = scored.reduce((sum, capability) => sum + (statusWeights[capability.status] ?? 0), 0);
   const score = total === 0 ? 0 : Math.round((earned / total) * 100);
 
@@ -251,6 +254,7 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
     available,
     partial,
     unsupported,
+    scoredUnsupported,
     issues: issueFamilies.size,
     total,
     score,

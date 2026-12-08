@@ -1172,6 +1172,36 @@ describe('progressive discovery', () => {
     expect(snapshot.warnings.some((warning) => warning.code === 'OPTIONAL_FAMILIES_NOT_LOADED' && warning.family === 'segments')).toBe(false);
   });
 
+  it('mode-switch suspension pauses quietly and resumes the same progress', async () => {
+    const { suspendProgressiveDiscovery, resumeSuspendedProgressiveDiscovery } = await import('./progressive.ts');
+    const cli = fakeCli();
+    const state = await initializeProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await advanceProgressiveDiscovery(state);
+    const loadedBefore = progressiveSnapshot(state).dlos.length;
+    expect(loadedBefore).toBeGreaterThan(0);
+
+    suspendProgressiveDiscovery(state);
+    expect(isProgressiveDiscoveryActive(state)).toBe(false);
+    const suspended = progressiveSnapshot(state);
+    expect(suspended.dlos.length).toBeGreaterThanOrEqual(loadedBefore);
+    // Quiet: no error/interruption warnings are added by suspension.
+    expect(suspended.warnings.some((warning) => warning.code === 'DISCOVERY_INTERRUPTED')).toBe(false);
+    expect(suspended.warnings.some((warning) => warning.code === 'DISCOVERY_SUSPENDED')).toBe(false);
+    const callsAtSuspend = cli.calls.length;
+    await advanceProgressiveDiscovery(state);
+    expect(cli.calls.length).toBe(callsAtSuspend);
+
+    expect(resumeSuspendedProgressiveDiscovery(state)).toBe(true);
+    expect(isProgressiveDiscoveryActive(state)).toBe(true);
+    await drain(state);
+    const complete = progressiveSnapshot(state);
+    expect(complete.dlos).toHaveLength(200);
+    expect(complete.segments.length).toBeGreaterThanOrEqual(0);
+    expect(complete.progress?.state).toBe('complete');
+  });
+
   it('issues zero optional requests when optional families are turned off', async () => {
     const cli = fakeCli();
     const state = await createProgressiveDiscovery({

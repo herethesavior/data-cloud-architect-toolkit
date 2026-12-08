@@ -371,7 +371,7 @@ describe('local connector API', () => {
     await app.close();
   });
 
-  it('clears live discovery sessions when the mode changes directly', async () => {
+  it('suspends live discovery on a mode switch and resumes the same session on return', async () => {
     const config = testConfig('live');
     const app = await buildApp({ config, runner: liveCliRunner() });
     const headers = { ...localHeaders, 'x-dcat-token': 'phase1-test-token' };
@@ -408,8 +408,9 @@ describe('local connector API', () => {
       payload: {},
       headers,
     });
-    expect(status.statusCode).toBe(502);
-    expect(status.json().error.code).toBe('SESSION_EXPIRED');
+    // The session survived the round trip: same id, resumed progress.
+    expect(status.statusCode).toBe(200);
+    expect(status.json().sessionId).toBe(sessionId);
     await app.close();
   });
 

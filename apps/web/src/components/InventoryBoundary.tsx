@@ -56,15 +56,17 @@ function InventoryProgressBanner({
   refreshing?: boolean;
 }) {
   const stalled = resumable || progress.state === 'failed';
-  const degraded = progress.state === 'partial' || progress.families.some((family) =>
-    family.status === 'partial' || family.status === 'failed');
   // A stopped session can still carry `hasMore` as resume work. Only a running
   // session is actively loading, so only that state may show a live spinner.
   // Optional families loading alone never spin the core banner: they report
   // in their own tab/stage instead.
-  const coreSettled = progress.families
-    .filter((family) => !isOptionalFamilyName(family.family))
-    .every((family) => !family.hasMore);
+  const coreSettled = progress.families.length > 0
+    && progress.families
+      .filter((family) => !isOptionalFamilyName(family.family))
+      .every((family) => !family.hasMore);
+  const optionalOnlyTail = coreSettled && progress.state === 'running';
+  const degraded = !optionalOnlyTail && (progress.state === 'partial' || progress.families.some((family) =>
+    family.status === 'partial' || family.status === 'failed'));
   const spinning = !interrupted && progress.state === 'running' && !coreSettled;
   // A terminal `partial` snapshot is a settled result with gapped families, so
   // it must not be presented as still loading. Core-settled with only optional
