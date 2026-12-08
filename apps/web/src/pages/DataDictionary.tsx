@@ -205,7 +205,9 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                   : 'No fields found'}
                 description={isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
                   ? 'Fields are still loading; this result is not final yet.'
-                  : 'No fields match the current filters. Try a different search term or object type.'}
+                  : search.trim() !== '' || type !== 'all'
+                    ? 'No fields match the current filters. Try a different search term or object type.'
+                    : 'This org returned no DLO or DMO fields.'}
                 action={search.trim() !== '' || type !== 'all'
                   ? (
                     <Button

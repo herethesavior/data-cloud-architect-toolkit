@@ -446,14 +446,16 @@ function ErdExplorerView({
       label: 'SVG',
       description: 'Static diagram in the current theme',
       icon: 'graph',
-      onSelect: () => download('svg', exportErdSvg(inventory, getThemePalette(), filter), 'svg', 'image/svg+xml'),
+      // Exports are DMO relationships in every mode; in DLO-only mode the
+      // certainty/cardinality groups are hidden, so export unfiltered there.
+      onSelect: () => download('svg', exportErdSvg(inventory, getThemePalette(), objectType === 'dlo' ? 'all' : filter), 'svg', 'image/svg+xml'),
     },
     {
       id: 'mermaid',
       label: 'Mermaid',
       description: 'Portable .mmd text for docs and review',
       icon: 'book',
-      onSelect: () => download('mermaid', exportErdMermaid(inventory, filter, direction), 'mmd', 'text/plain'),
+      onSelect: () => download('mermaid', exportErdMermaid(inventory, objectType === 'dlo' ? 'all' : filter, direction), 'mmd', 'text/plain'),
     },
     {
       id: 'json',
