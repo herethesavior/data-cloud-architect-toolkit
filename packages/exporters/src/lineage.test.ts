@@ -124,6 +124,7 @@ describe('lineage graph model', () => {
   it('labels unresolved transform outputs as OBJECT instead of guessing DLO or DMO', () => {
     const inventory = cloneDemo();
     inventory.dataTransforms[0]!.outputs = ['Missing_Output__dlm'];
+    inventory.dataTransforms[0]!.inputs = ['Missing_Input__dlm'];
     const graph = buildLineageGraph(inventory);
     const external = graph.nodes.find((node) => node.apiName === 'Missing_Output__dlm');
 
@@ -131,7 +132,18 @@ describe('lineage graph model', () => {
     expect(external?.expectedKind).toBeNull();
     expect(external?.id).toBe('external:object:Missing_Output__dlm');
     expect(external?.subtitle).toContain('Referenced object not in this snapshot');
-    expect(graph.gaps.some((gap) => gap.label.includes('OBJECT'))).toBe(true);
+    // Gap labels name the missing object itself, for both missing outputs
+    // (target side) and missing inputs (source side), with no id prefix echo.
+    expect(graph.gaps).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        label: 'Unresolved OBJECT: Missing_Output__dlm',
+        focusNodeId: 'external:object:Missing_Output__dlm',
+      }),
+      expect.objectContaining({
+        label: 'Unresolved OBJECT: Missing_Input__dlm',
+        focusNodeId: 'external:object:Missing_Input__dlm',
+      }),
+    ]));
   });
 
   it('does not echo the source join field as a target field when none was supplied', () => {

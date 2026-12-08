@@ -460,15 +460,18 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   for (const edge of edges) {
     if (edge.confidence !== 'missing') continue;
-    const target = nodeById.get(edge.target);
-    const expected = target?.expectedKind?.toUpperCase() ?? 'OBJECT';
+    // Name the missing endpoint itself (it may be the source, e.g. a
+    // transform input), not whichever node the edge points at.
+    const missing = [nodeById.get(edge.source), nodeById.get(edge.target)]
+      .find((node) => node?.kind === 'external');
+    const expected = missing?.expectedKind?.toUpperCase() ?? 'OBJECT';
     gaps.push({
       id: `gap:${edge.id}`,
       kind: 'missing-reference',
       severity: 'warning',
-      label: `Unresolved ${expected}: ${edge.target.split(':').slice(1).join(':')}`,
+      label: `Unresolved ${expected}: ${missing?.apiName ?? edge.target}`,
       detail: edge.detail,
-      focusNodeId: edge.target,
+      focusNodeId: missing?.id ?? edge.target,
     });
   }
   for (const node of nodes) {
