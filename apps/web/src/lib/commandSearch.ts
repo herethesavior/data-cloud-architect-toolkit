@@ -3,7 +3,7 @@ import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
 import { streamSearchValues } from './streamDetail.ts';
 
-export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target' | 'identity-resolution';
+export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target' | 'identity-resolution' | 'data-graph';
 
 export interface CommandResult {
   id: string;
@@ -143,6 +143,16 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
         raw: ruleset,
       };
     }),
+    ...(inventory.dataGraphs ?? []).map<CommandResult>((graph) => ({
+      id: `data-graph:${graph.developerName}`,
+      kind: 'data-graph' as const,
+      typeLabel: 'Data Graph',
+      label: graph.developerName,
+      apiName: graph.developerName,
+      dataSpace: graph.dataspaceName ?? null,
+      icon: 'graph' as const,
+      raw: graph,
+    })),
   ];
 }
 
@@ -259,6 +269,16 @@ export function commandResultDetails(result: CommandResult): CommandResultDetail
       .filter(Boolean)
       .join(', ');
     if (unified) details.push({ label: 'Unified DMO', value: unified });
+  } else if (result.kind === 'data-graph') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Primary object', 'primaryObjectName'],
+      ['Member DMO', 'memberDmoName'],
+      ['Data Space', 'dataspaceName'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
   } else if (result.kind === 'transform') {
     for (const [label, key] of [
       ['Transform type', 'type'],

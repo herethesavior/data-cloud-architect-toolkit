@@ -5,6 +5,7 @@ import type {
   ApiCapability,
   ApiVersionSelection,
   CalculatedInsight,
+  DataGraph,
   DataMapping,
   IdentityResolution,
   InventorySnapshot,
@@ -30,6 +31,7 @@ import {
   buildActivationPath,
   buildActivationTargetPath,
   buildData360Path,
+  buildDataGraphMetadataPath,
   buildDmoRelationshipsPath,
   buildIdentityResolutionPath,
   buildSegmentPath,
@@ -40,6 +42,7 @@ import {
   ACTIVATION_PAGE_LADDER,
   ACTIVATION_TARGET_PAGE_LADDER,
   CALCULATED_INSIGHT_PAGE_LADDER,
+  DATA_GRAPH_MAX_OUTPUT_BYTES,
   DATA_SPACE_PAGE_LADDER,
   DATA_STREAM_PAGE_LADDER,
   DATA_TRANSFORM_COMPACT_FILTER_GROUP,
@@ -64,6 +67,7 @@ import {
   normalizeActivationTargets,
   normalizeActivations,
   normalizeCalculatedInsights,
+  normalizeDataGraphs,
   normalizeIdentityResolutions,
   normalizeSegments,
   normalizeDmoRelationships,
@@ -1106,6 +1110,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
       activations: [],
       activationTargets: [],
       identityResolutions: [],
+      dataGraphs: [],
       relationships: [],
       warnings,
     });
@@ -1166,6 +1171,15 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
         normalizer: normalizeIdentityResolutions,
         outputLimitMessage: 'Identity resolution metadata is larger than one response can carry; some rulesets were not read.',
       }, maxPages);
+  const dataGraphs = options.includeOptionalFamilies === false
+    ? turnedOffFamily<DataGraph>('data-graphs', version)
+    : await retrieveOptionalChains(cli, alias, version, base, {
+        family: 'data-graphs',
+        chainPaths: (spaceNames.length > 0 ? spaceNames : [null]).map((space) => buildDataGraphMetadataPath(version, space)),
+        normalizer: normalizeDataGraphs,
+        maxOutputBytes: DATA_GRAPH_MAX_OUTPUT_BYTES,
+        outputLimitMessage: 'Data graph metadata is larger than 8 MB; some graphs were not read.',
+      }, maxPages);
   const activationTargets = options.includeOptionalFamilies === false
     ? turnedOffFamily<ActivationTarget>('activation-targets', version)
     : await retrieveOptionalChains(cli, alias, version, base, {
@@ -1215,6 +1229,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     activations.capability,
     activationTargets.capability,
     identityResolutions.capability,
+    dataGraphs.capability,
   );
   warnings.push(
     ...enrichedStreams.warnings,
@@ -1230,6 +1245,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     ...activations.warnings,
     ...activationTargets.warnings,
     ...identityResolutions.warnings,
+    ...dataGraphs.warnings,
     ...(cli.drainWarnings?.() ?? []),
   );
 
@@ -1261,6 +1277,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     activations: activations.result.items,
     activationTargets: activationTargets.result.items,
     identityResolutions: identityResolutions.result.items,
+    dataGraphs: dataGraphs.result.items,
     relationships,
     warnings,
   });

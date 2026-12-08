@@ -2,6 +2,7 @@ import type {
   Activation,
   ActivationTarget,
   CalculatedInsight,
+  DataGraph,
   Segment,
   DataField,
   DataLakeObject,
@@ -883,6 +884,66 @@ export function normalizeIdentityResolutions(
       isCaseSensitive: firstBoolean(entry, ['isCaseSensitive', 'caseSensitive']),
       matchRules,
       reconciliationRules,
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/**
+ * Data Graph definitions only. The bulky `fields[]`, criteria, and extended
+ * properties are discarded immediately; only participating object names
+ * survive. `relatedObjects[]` shape is unverified, so names are read
+ * defensively from the documented name keys and everything else ignored.
+ */
+export function normalizeDataGraphs(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<DataGraph> {
+  const entries = extractCollection(raw, 'Data Graphs');
+  const items: DataGraph[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const developerName = firstString(entry, ['developerName', 'apiName', 'name']);
+    if (!developerName) {
+      skipped += 1;
+      continue;
+    }
+    const dgObject = isRecord(entry.dgObject) ? entry.dgObject : null;
+    const relatedObjectNames: string[] = [];
+    const seenRelated = new Set<string>();
+    const related = dgObject?.relatedObjects;
+    if (Array.isArray(related)) {
+      for (const item of related) {
+        const name = isRecord(item)
+          ? firstString(item, ['developerName', 'name', 'objectName', 'memberDmoName'])
+          : asString(item);
+        if (!name || seenRelated.has(name)) continue;
+        seenRelated.add(name);
+        relatedObjectNames.push(name);
+      }
+    }
+    items.push({
+      developerName,
+      description: firstString(entry, ['description', 'desc']),
+      dataspaceName: firstString(entry, ['dataspaceName', 'dataSpaceName', 'dataSpace']),
+      status: firstString(entry, ['status']),
+      version: firstString(entry, ['version']),
+      primaryObjectName: firstString(entry, ['primaryObjectName']),
+      primaryObjectType: firstString(entry, ['primaryObjectType']),
+      memberDmoName: (dgObject ? firstString(dgObject, ['memberDmoName']) : null)
+        ?? firstString(entry, ['memberDmoName']),
+      relatedObjectNames,
+      idDmoName: firstString(entry, ['idDmoName'])
+        ?? (dgObject ? firstString(dgObject, ['idDmoName']) : null),
+      valuesDmoName: firstString(entry, ['valuesDmoName'])
+        ?? (dgObject ? firstString(dgObject, ['valuesDmoName']) : null),
       provenance: makeProvenance(context),
     });
   }

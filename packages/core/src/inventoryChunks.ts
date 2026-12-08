@@ -30,6 +30,7 @@ type ArrayField =
   | 'activations'
   | 'activationTargets'
   | 'identityResolutions'
+  | 'dataGraphs'
   | 'relationships';
 
 const ARRAY_FIELDS: readonly ArrayField[] = [
@@ -44,6 +45,7 @@ const ARRAY_FIELDS: readonly ArrayField[] = [
   'activations',
   'activationTargets',
   'identityResolutions',
+  'dataGraphs',
   'relationships',
 ];
 
@@ -59,12 +61,13 @@ const FAMILY_BY_FIELD: Record<ArrayField, string> = {
   activations: 'activations',
   activationTargets: 'activation-targets',
   identityResolutions: 'identity-resolutions',
+  dataGraphs: 'data-graphs',
   relationships: 'relationships',
 };
 
 /** Fields newer bridges may not know yet; an older snapshot may omit them entirely. */
 const LATE_ARRAY_FIELDS: ReadonlySet<ArrayField> = new Set<ArrayField>([
-  'calculatedInsights', 'segments', 'activations', 'activationTargets', 'identityResolutions',
+  'calculatedInsights', 'segments', 'activations', 'activationTargets', 'identityResolutions', 'dataGraphs',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

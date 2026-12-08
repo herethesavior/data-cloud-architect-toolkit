@@ -82,8 +82,8 @@ describe('HelpPage', () => {
     expect(screen.getByText('Data Lineage Explorer')).toBeInTheDocument();
     expect(screen.queryByText('Discovery Health')).not.toBeInTheDocument();
     // 'mapping' matches Mapping, ERD Explorer, Data Lineage Explorer, and
-    // Flow vs relationship (term + definition); 22 terms after Segment/Activation/Identity additions.
-    expect(screen.getByText(/Showing 4 of 22 terms/)).toBeInTheDocument();
+    // Flow vs relationship (term + definition); 23 terms after the deferred-family additions.
+    expect(screen.getByText(/Showing 4 of 23 terms/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Status & privacy' }));
     expect(await screen.findByText(/Read metadata with allowlisted, read-only Salesforce CLI commands/)).toBeInTheDocument();

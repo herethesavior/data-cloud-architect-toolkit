@@ -5,6 +5,7 @@ import {
   calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
+  dataGraphsJson,
   dataSpacesJson,
   dataStreamsJson,
   dataTransformsJson,
@@ -31,6 +32,7 @@ import {
   buildFamilyPath,
   buildActivationPath,
   buildActivationTargetPath,
+  buildDataGraphMetadataPath,
   buildIdentityResolutionPath,
   buildMappingPath,
   buildSegmentPath,
@@ -145,6 +147,8 @@ function fakeCli(
     [buildActivationTargetPath('65.0')]: activationTargetsJson,
     [buildIdentityResolutionPath('65.0', null)]: identityResolutionsJson,
     [buildIdentityResolutionPath('65.0', 'sales_space')]: identityResolutionsJson,
+    [buildDataGraphMetadataPath('65.0', 'default')]: dataGraphsJson,
+    [buildDataGraphMetadataPath('65.0', 'sales_space')]: JSON.stringify({ dataGraphMetadata: [] }),
     ...countPaths,
     ...Object.fromEntries(dmoNames.map((name) => [
       buildMappingPath(name, '65.0', dmoSpaces[name]), mappingsJson,
@@ -897,6 +901,62 @@ describe('progressive discovery', () => {
     });
     expect(JSON.stringify(snapshot.identityResolutions)).not.toContain('SENTINEL');
     expect(JSON.stringify(snapshot.identityResolutions)).not.toContain('987654');
+  });
+
+  it('reads data graphs per space with the raised output cap, and degrades oversized metadata to partial', async () => {
+    const baseCli = fakeCli();
+    const seenCaps: Array<number | undefined> = [];
+    const cli = {
+      calls: baseCli.calls,
+      restGet: async (alias: string, path: string, options?: { maxOutputBytes?: number }) => {
+        if (path.includes('/data-graphs/')) seenCaps.push(options?.maxOutputBytes);
+        return baseCli.restGet(alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dataGraphs).toHaveLength(1);
+    expect(snapshot.dataGraphs[0]).toMatchObject({
+      developerName: 'Account_Engagement_Graph',
+      memberDmoName: 'Account_DMO__dlm',
+      relatedObjectNames: ['Contact_DMO__dlm'],
+    });
+    expect(seenCaps.length).toBeGreaterThan(0);
+    expect(seenCaps.every((cap) => cap === 8_000_000)).toBe(true);
+  });
+
+  it('ends oversized data graph metadata as partial with an explicit message, no crash', async () => {
+    const cli = fakeCli({}, {}, {}, {
+      [buildDataGraphMetadataPath('65.0', 'default')]: new CliError(
+        'COMMAND_FAILED',
+        'Salesforce CLI output exceeded the safe size limit',
+      ),
+      [buildDataGraphMetadataPath('65.0', 'sales_space')]: new CliError(
+        'COMMAND_FAILED',
+        'Salesforce CLI output exceeded the safe size limit',
+      ),
+    });
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dataGraphs).toEqual([]);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'data-graphs'))
+      .toMatchObject({ status: 'partial' });
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        family: 'data-graphs',
+        code: 'OUTPUT_LIMIT',
+        message: 'Data graph metadata is larger than 8 MB; some graphs were not read.',
+      }),
+    ]));
+    expect(snapshot.progress?.state).toBe('complete');
   });
 
   it('issues zero optional requests when optional families are turned off', async () => {

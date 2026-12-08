@@ -3,6 +3,7 @@ import { demoInventory } from '@dcat/test-fixtures';
 import {
   normalizeActivationTargets,
   normalizeActivations,
+  normalizeDataGraphs,
   normalizeIdentityResolutions,
   normalizeCalculatedInsights,
   normalizeSegments,
@@ -195,6 +196,59 @@ describe('normalizer allowlist projection', () => {
     expect(serialized).not.toContain('SENTINEL');
     expect(serialized).not.toContain('987654');
     expect(serialized).not.toContain('876543');
+    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
+  });
+
+  it('data-graphs: discards fields, criteria, and extended properties immediately', () => {
+    const raw = {
+      dataGraphMetadata: [{
+        developerName: 'Sentinel_Graph',
+        description: 'Sentinel graph',
+        dataspaceName: 'default',
+        status: 'Active',
+        version: 2,
+        primaryObjectName: 'Account_DMO__dlm',
+        primaryObjectType: 'DataModelObject',
+        idDmoName: 'Sentinel_Ids__dll',
+        valuesDmoName: 'Sentinel_Values__dll',
+        filterCriteria: 'SENTINEL_FILTER',
+        recencyCriteria: 'SENTINEL_RECENCY',
+        extendedProperties: { note: 'SENTINEL_EXTENDED' },
+        dgObject: {
+          memberDmoName: 'Account_DMO__dlm',
+          relatedObjects: [
+            { developerName: 'Contact_DMO__dlm' },
+            { objectName: 'Order_DMO__dlm' },
+            'Case_DMO__dlm',
+            { unrelated: 'SENTINEL_RELATED' },
+          ],
+          fields: [{ name: 'SENTINEL_FIELD' }],
+        },
+        idsDmo: { fields: [{ name: 'SENTINEL_ID_FIELD' }] },
+        valuesDmo: { fields: [{ name: 'SENTINEL_VALUE_FIELD' }] },
+      }],
+    };
+
+    const normalized = normalizeDataGraphs(raw, context);
+
+    expect(normalized.items).toHaveLength(1);
+    expect(normalized.items[0]).toMatchObject({
+      developerName: 'Sentinel_Graph',
+      version: '2',
+      primaryObjectName: 'Account_DMO__dlm',
+      memberDmoName: 'Account_DMO__dlm',
+      relatedObjectNames: ['Contact_DMO__dlm', 'Order_DMO__dlm', 'Case_DMO__dlm'],
+      idDmoName: 'Sentinel_Ids__dll',
+      valuesDmoName: 'Sentinel_Values__dll',
+    });
+    const serialized = JSON.stringify(normalized);
+    expect(serialized).not.toContain('SENTINEL_FILTER');
+    expect(serialized).not.toContain('SENTINEL_RECENCY');
+    expect(serialized).not.toContain('SENTINEL_EXTENDED');
+    expect(serialized).not.toContain('SENTINEL_FIELD');
+    expect(serialized).not.toContain('SENTINEL_ID_FIELD');
+    expect(serialized).not.toContain('SENTINEL_VALUE_FIELD');
+    expect(serialized).not.toContain('SENTINEL_RELATED');
     expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 });

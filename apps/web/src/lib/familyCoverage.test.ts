@@ -36,6 +36,7 @@ const FAMILY_FIELDS = {
   activations: 'activations',
   'activation-targets': 'activationTargets',
   'identity-resolutions': 'identityResolutions',
+  'data-graphs': 'dataGraphs',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 const COMMAND_KINDS = {
@@ -50,6 +51,7 @@ const COMMAND_KINDS = {
   activations: 'activation',
   'activation-targets': 'activation-target',
   'identity-resolutions': 'identity-resolution',
+  'data-graphs': 'data-graph',
 } as const satisfies Record<ResourceFamily, CommandResultKind>;
 
 const GLOSSARY_TERMS = {
@@ -64,6 +66,7 @@ const GLOSSARY_TERMS = {
   activations: 'Activation',
   'activation-targets': 'Activation Target',
   'identity-resolutions': 'Identity Resolution',
+  'data-graphs': 'Data Graph',
 } as const satisfies Record<ResourceFamily, string>;
 
 afterEach(() => {
@@ -89,7 +92,7 @@ describe('family coverage guard', () => {
       const otherFamily = RESOURCE_FAMILIES.find((entry) => entry !== family)!;
 
       const endpoint = DATA360_ENDPOINT_REGISTRY[family];
-      check(family, 'endpoint registry (DATA360_ENDPOINT_REGISTRY)', typeof endpoint === 'string' && /^\/ssot\/[a-z-]+$/.test(endpoint));
+      check(family, 'endpoint registry (DATA360_ENDPOINT_REGISTRY)', typeof endpoint === 'string' && /^\/ssot\/[a-z-]+(\/[a-z-]+)?$/.test(endpoint));
 
       const relayParsed = relayOperationSchema.safeParse({
         operation: 'inventory.start',

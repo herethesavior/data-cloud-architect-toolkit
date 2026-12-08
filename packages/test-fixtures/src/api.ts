@@ -306,6 +306,34 @@ export const identityResolutionsJson = JSON.stringify({
   ],
 });
 
+// Live-shaped Data Graph metadata (no paging). Bulky field lists and
+// criteria are included on purpose: the normalizer must discard them.
+export const dataGraphsJson = JSON.stringify({
+  dataGraphMetadata: [
+    {
+      developerName: 'Account_Engagement_Graph',
+      description: 'Accounts with their contacts and orders',
+      dataspaceName: 'default',
+      status: 'Active',
+      version: '1',
+      primaryObjectName: 'Account_DMO__dlm',
+      primaryObjectType: 'DataModelObject',
+      idDmoName: 'Account_Engagement_Graph_Ids__dll',
+      valuesDmoName: 'Account_Engagement_Graph_Values__dll',
+      filterCriteria: 'SENTINEL_FILTER',
+      recencyCriteria: 'SENTINEL_RECENCY',
+      extendedProperties: { note: 'SENTINEL_EXTENDED' },
+      dgObject: {
+        memberDmoName: 'Account_DMO__dlm',
+        relatedObjects: [{ developerName: 'Contact_DMO__dlm' }],
+        fields: [{ name: 'SENTINEL_FIELD' }],
+      },
+      idsDmo: { fields: [{ name: 'SENTINEL_ID_FIELD' }] },
+      valuesDmo: { fields: [{ name: 'SENTINEL_VALUE_FIELD' }] },
+    },
+  ],
+});
+
 export const transformDetailJson = JSON.stringify({
   result: {
     id: '0TfTEST000000001AAA',

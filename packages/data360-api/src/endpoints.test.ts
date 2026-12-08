@@ -4,6 +4,7 @@ import { relayOperationSchema, RESOURCE_FAMILIES } from '@dcat/core';
 import {
   buildActivationPath,
   buildActivationTargetPath,
+  buildDataGraphMetadataPath,
   buildIdentityResolutionPath,
   buildConnectorCatalogPath,
   buildConnectorConnectionsPath,
@@ -135,6 +136,19 @@ describe('allowlisted transform paths', () => {
     );
     expect(() => buildIdentityResolutionPath('65.0', 'bad space')).toThrow(CliError);
     expect(offsetPageSizeFor('identity-resolutions')).toBeNull();
+  });
+
+  it('builds per-space data-graph metadata paths and never a data subresource', () => {
+    expect(buildFamilyPath('data-graphs', '65.0')).toBe(
+      'services/data/v65.0/ssot/data-graphs/metadata',
+    );
+    expect(buildDataGraphMetadataPath('65.0', 'sales_space')).toBe(
+      'services/data/v65.0/ssot/data-graphs/metadata?dataspace=sales_space',
+    );
+    expect(buildDataGraphMetadataPath('65.0')).toBe(
+      'services/data/v65.0/ssot/data-graphs/metadata',
+    );
+    expect(() => buildDataGraphMetadataPath('65.0', 'bad space')).toThrow(CliError);
   });
 
   it('builds the three documented GET paths from the registry', () => {
@@ -288,13 +302,14 @@ describe('never-call allowlist', () => {
     activations: '/ssot/activations',
     'activation-targets': '/ssot/activation-targets',
     'identity-resolutions': '/ssot/identity-resolutions',
+    'data-graphs': '/ssot/data-graphs/metadata',
   };
 
   it('registers exactly the definition-list endpoints, one per family', () => {
     expect(DATA360_ENDPOINT_REGISTRY).toEqual(EXPECTED_REGISTRY);
     expect(Object.keys(DATA360_ENDPOINT_REGISTRY).sort()).toEqual([...RESOURCE_FAMILIES].sort());
     for (const endpoint of Object.values(DATA360_ENDPOINT_REGISTRY)) {
-      expect(endpoint).toMatch(/^\/ssot\/[a-z-]+$/);
+      expect(endpoint).toMatch(/^\/ssot\/[a-z-]+(\/[a-z-]+)?$/);
       expect(endpoint).not.toContain('/members');
       expect(endpoint).not.toContain('/data/');
     }

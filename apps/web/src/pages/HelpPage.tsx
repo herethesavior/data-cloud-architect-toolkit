@@ -363,6 +363,10 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
         definition: 'Rules that match records from source objects into one unified profile (the unified DMO), sometimes through a link DMO. DCAT stores the rules and object names only — never profile counts or the profiles themselves.',
       },
       {
+        term: 'Data Graph',
+        definition: 'A graph of related objects anchored on a primary object, used to traverse relationships. DCAT stores only the participating object names — never the graph data, field lists, or filter criteria.',
+      },
+      {
         term: 'Cardinality',
         definition: 'How many rows relate to how many: 1:1 one-to-one · 1:N one-to-many · N:1 many-to-one · M:N many-to-many · Not provided means Salesforce did not state it, so DCAT shows none. Salesforce currently documents ManyToOne and OneToOne; DCAT also reads 1:N and M:N spellings if a source supplies them. N:1 reads source → target — an observation from live data, not a documented guarantee.',
       },

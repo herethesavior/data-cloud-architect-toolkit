@@ -433,6 +433,7 @@ export const demoInventory: InventorySnapshot = {
     { family: 'activations', status: 'available', endpoint: '/ssot/activations', apiVersion: DEMO_API_VERSION, message: '3 activations with named segments and targets', durationMs: 29, itemCount: 3 },
     { family: 'activation-targets', status: 'available', endpoint: '/ssot/activation-targets', apiVersion: DEMO_API_VERSION, message: '2 activation destinations', durationMs: 18, itemCount: 2 },
     { family: 'identity-resolutions', status: 'available', endpoint: '/ssot/identity-resolutions', apiVersion: DEMO_API_VERSION, message: '1 identity ruleset with named sources and one missing unified DMO', durationMs: 22, itemCount: 1 },
+    { family: 'data-graphs', status: 'available', endpoint: '/ssot/data-graphs/metadata', apiVersion: DEMO_API_VERSION, message: '1 data graph across buyer objects', durationMs: 44, itemCount: 1 },
   ],
   dataSpaces: [
     { id: 'space-default', apiName: 'default', label: 'Default Space', description: 'Demo default data space', isDefault: true, provenance: provenance('/ssot/data-spaces') },
@@ -1035,6 +1036,22 @@ export const demoInventory: InventorySnapshot = {
         },
       ],
       provenance: provenance('/ssot/identity-resolutions'),
+    },
+  ],
+  dataGraphs: [
+    {
+      developerName: 'Account_Engagement_Graph',
+      description: 'Accounts with their contacts and orders',
+      dataspaceName: 'default',
+      status: 'Active',
+      version: '1',
+      primaryObjectName: 'Account_DMO__dlm',
+      primaryObjectType: 'DataModelObject',
+      memberDmoName: 'Account_DMO__dlm',
+      relatedObjectNames: ['Contact_DMO__dlm'],
+      idDmoName: 'Account_Engagement_Graph_Ids__dll',
+      valuesDmoName: 'Account_Engagement_Graph_Values__dll',
+      provenance: provenance('/ssot/data-graphs/metadata'),
     },
   ],
   relationships: [

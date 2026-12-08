@@ -13,6 +13,7 @@ export const RESOURCE_FAMILIES = [
   'activations',
   'activation-targets',
   'identity-resolutions',
+  'data-graphs',
 ] as const;
 
 export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
@@ -418,6 +419,29 @@ export const identityResolutionSchema = z.object({
 
 export type IdentityResolution = z.infer<typeof identityResolutionSchema>;
 
+/**
+ * A Data Graph's definition only: which DMOs participate and which object
+ * anchors the graph. Field lists, filter/recency criteria, and extended
+ * properties are deliberately absent — only relationship names are kept.
+ * `idDmoName`/`valuesDmoName` name generated tables and are plain text.
+ */
+export const dataGraphSchema = z.object({
+  developerName: z.string(),
+  description: z.string().nullish(),
+  dataspaceName: z.string().nullish(),
+  status: z.string().nullish(),
+  version: z.string().nullish(),
+  primaryObjectName: z.string().nullish(),
+  primaryObjectType: z.string().nullish(),
+  memberDmoName: z.string().nullish(),
+  relatedObjectNames: z.array(z.string()).default([]),
+  idDmoName: z.string().nullish(),
+  valuesDmoName: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type DataGraph = z.infer<typeof dataGraphSchema>;
+
 export const transformRunSchema = z.object({
   id: z.string(),
   status: z.string().nullish(),
@@ -572,6 +596,7 @@ export const inventorySnapshotSchema = z.object({
   activations: z.array(activationSchema).default([]),
   activationTargets: z.array(activationTargetSchema).default([]),
   identityResolutions: z.array(identityResolutionSchema).default([]),
+  dataGraphs: z.array(dataGraphSchema).default([]),
   relationships: z.array(relationshipEdgeSchema),
   warnings: z.array(retrievalWarningSchema),
   progress: discoveryProgressSchema.optional(),

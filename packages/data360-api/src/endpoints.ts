@@ -15,6 +15,7 @@ export const DATA360_ENDPOINT_REGISTRY: Record<ResourceFamily, string> = {
   activations: '/ssot/activations',
   'activation-targets': '/ssot/activation-targets',
   'identity-resolutions': '/ssot/identity-resolutions',
+  'data-graphs': '/ssot/data-graphs/metadata',
 };
 
 /**
@@ -305,6 +306,23 @@ export function buildIdentityResolutionPath(
     throw new CliError('INVALID_ARGUMENT', 'The data space contains unsupported characters.');
   }
   const base = buildData360Path('identity-resolutions', apiVersion);
+  return trimmedSpace ? `${base}?dataspace=${encodeURIComponent(trimmedSpace)}` : base;
+}
+
+/**
+ * Data Graph metadata has no paging and no names-only list: one call per
+ * data space with the raised output cap (DATA_GRAPH_MAX_OUTPUT_BYTES). An
+ * unscoped call returns only the default space.
+ */
+export function buildDataGraphMetadataPath(
+  apiVersion: string,
+  dataspace?: string | null,
+): string {
+  const trimmedSpace = dataspace?.trim();
+  if (trimmedSpace && !isValidDataspace(trimmedSpace)) {
+    throw new CliError('INVALID_ARGUMENT', 'The data space contains unsupported characters.');
+  }
+  const base = buildData360Path('data-graphs', apiVersion);
   return trimmedSpace ? `${base}?dataspace=${encodeURIComponent(trimmedSpace)}` : base;
 }
 

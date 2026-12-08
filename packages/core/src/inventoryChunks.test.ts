@@ -52,6 +52,7 @@ function inventoryWithRows(count: number): InventorySnapshot {
     activations: [],
     activationTargets: [],
     identityResolutions: [],
+    dataGraphs: [],
     relationships: [],
     warnings: [],
     progress: {

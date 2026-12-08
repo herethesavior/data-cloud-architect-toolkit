@@ -39,6 +39,7 @@ import {
   buildActivationPath,
   buildActivationTargetPath,
   buildData360Path,
+  buildDataGraphMetadataPath,
   buildDmoRelationshipsPath,
   buildExpectedCountPath,
   buildFamilyPath,
@@ -48,6 +49,7 @@ import {
   buildVersionsPath,
   CALCULATED_INSIGHT_PAGE_LADDER,
   DATA360_ENDPOINT_REGISTRY,
+  DATA_GRAPH_MAX_OUTPUT_BYTES,
   DATA_SPACE_PAGE_LADDER,
   DATA_STREAM_PAGE_LADDER,
   DATA_TRANSFORM_COMPACT_FILTER_GROUP,
@@ -72,6 +74,7 @@ import {
   normalizeDmoRelationships,
   normalizeActivationTargets,
   normalizeActivations,
+  normalizeDataGraphs,
   normalizeDataSpaces,
   normalizeDataStreams,
   normalizeCalculatedInsights,
@@ -451,6 +454,13 @@ const OPTIONAL_FAMILY_CONFIG: Partial<Record<OptionalFamily, OptionalFamilyConfi
     initialPath: (apiVersion, dataspace) => buildIdentityResolutionPath(apiVersion, dataspace),
     taskSpaces: (spaces) => [null, ...extraDataSpaceNames(spaces)],
     outputLimitMessage: 'Identity resolution metadata is larger than one response can carry; some rulesets were not read.',
+  },
+  'data-graphs': {
+    normalizer: normalizeDataGraphs as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
+    initialPath: (apiVersion, dataspace) => buildDataGraphMetadataPath(apiVersion, dataspace),
+    taskSpaces: (spaces) => (spaces.length > 0 ? spaces.map((space) => space.apiName) : [null]),
+    maxOutputBytes: DATA_GRAPH_MAX_OUTPUT_BYTES,
+    outputLimitMessage: 'Data graph metadata is larger than 8 MB; some graphs were not read.',
   },
 };
 
@@ -932,6 +942,7 @@ function pageLadderFor(family: AnyFamily): readonly number[] | null {
     case 'activations': return ACTIVATION_PAGE_LADDER;
     case 'activation-targets': return ACTIVATION_TARGET_PAGE_LADDER;
     case 'identity-resolutions': return null;
+    case 'data-graphs': return null;
     case 'mappings': return null;
   }
   return null;
@@ -1770,6 +1781,7 @@ export function progressiveSnapshot(state: ProgressiveDiscoveryState): Inventory
     activations: state.optionalFamilies.activations.items as InventorySnapshot['activations'],
     activationTargets: state.optionalFamilies['activation-targets'].items as InventorySnapshot['activationTargets'],
     identityResolutions: state.optionalFamilies['identity-resolutions'].items as InventorySnapshot['identityResolutions'],
+    dataGraphs: state.optionalFamilies['data-graphs'].items as InventorySnapshot['dataGraphs'],
     relationships: state.relationships,
     warnings: state.warnings,
     progress: discoveryProgress(state),
