@@ -40,9 +40,10 @@ import { LineageNodeComponent } from '../components/lineage/LineageNode.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { EmptyState } from '../components/DataStates.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, DataTable, PaginatedList, Panel, SectionHeading } from '../components/ui/index.ts';
+import { Badge, Button, DataTable, PaginatedList, Panel, SectionHeading } from '../components/ui/index.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
 import {
   applyLineagePositions,
@@ -508,7 +509,7 @@ function DataLineageExplorerView({
       <ExportNotice mode={context?.mode ?? 'demo'} />
       <PageIntro
         title="Data Lineage Explorer"
-        description="Trace data from source systems through streams, DLOs, mappings and transforms to the DMOs that teams consume. Links come from snapshot metadata; missing references stay visible as gaps."
+        description="Trace data from source systems through streams, Data Lake Objects (DLOs), mappings and transforms to the Data Model Objects (DMOs) that teams consume. Links come from snapshot metadata; missing references stay visible as gaps."
         actions={
           <>
             <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">
@@ -666,12 +667,13 @@ function DataLineageExplorerView({
       <section ref={canvasRef} aria-label="Data lineage canvas" className="panel lineage-canvas-shell relative overflow-hidden">
         <div className="lineage-stage">
           {visibleGraph.nodes.length === 0 ? (
-            <div className="grid h-full place-items-center px-6 text-center">
-              <div>
-                <p className="text-sm font-medium text-ink">No lineage steps match these filters</p>
-                <p className="mt-1 text-xs text-ink-soft">Reset the view to show every object in the current snapshot.</p>
-                <button type="button" className="btn-secondary mt-3 px-3 text-xs" onClick={handleReset}>Reset view</button>
-              </div>
+            <div className="grid h-full place-items-center px-6 py-8">
+              <EmptyState
+                title="No lineage steps match these filters"
+                description="Reset the view to show every object in the current snapshot."
+                icon="route"
+                action={<Button variant="secondary" onClick={handleReset}>Reset view</Button>}
+              />
             </div>
           ) : (
             <ReactFlow

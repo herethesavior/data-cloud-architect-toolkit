@@ -152,7 +152,11 @@ function ErdExplorerView({
     applyErdPositions(initialGraph.nodes, initial.positions),
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(
-    filterErdEdges(initialGraph.edges, initial.filter, initial.cardinality),
+    filterErdEdges(
+      initialGraph.edges,
+      initial.objectType === 'dlo' ? 'all' : initial.filter,
+      initial.objectType === 'dlo' ? 'all' : initial.cardinality,
+    ),
   );
 
   // The first graph seeds React Flow state, but progressive snapshots keep
@@ -195,7 +199,12 @@ function ErdExplorerView({
         };
       });
     });
-    setEdges(filterErdEdges(filteredGraph.edges, filter, cardinalityFilter));
+    // In DLO-only mode every edge is flow: certainty/cardinality filters do not apply.
+    setEdges(filterErdEdges(
+      filteredGraph.edges,
+      objectType === 'dlo' ? 'all' : filter,
+      objectType === 'dlo' ? 'all' : cardinalityFilter,
+    ));
   }, [filteredGraph, filter, cardinalityFilter, direction, sortMode, setNodes, setEdges]);
 
   useEffect(() => {
@@ -482,6 +491,9 @@ function ErdExplorerView({
         description="Explore the Data 360 model as an interactive graph. Drag objects, zoom and pan, auto-arrange the view, or focus one object's relationships."
         actions={
           <>
+            {/* Certainty/cardinality filters describe relationships only; in
+                DLO-only mode every edge is flow, so both groups are hidden. */}
+            {objectType !== 'dlo' ? (
             <div className="inline-flex rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
               {filters.map((option) => (
                 <button
@@ -497,6 +509,7 @@ function ErdExplorerView({
                 </button>
               ))}
             </div>
+            ) : null}
             <div className="inline-flex items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
               <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
               {objectTypeOptions.map((option) => (
@@ -513,6 +526,7 @@ function ErdExplorerView({
                 </button>
               ))}
             </div>
+            {objectType !== 'dlo' ? (
             <div className="inline-flex rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
               {cardinalityFilters.map((option) => (
                 <button
@@ -528,6 +542,7 @@ function ErdExplorerView({
                 </button>
               ))}
             </div>
+            ) : null}
             {freshness}
             <ExportMenu items={exportItems} />
           </>
@@ -637,6 +652,19 @@ function ErdExplorerView({
           {searchMatches === 0
             ? `No objects or fields match “${search}”.`
             : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`}
+        </p>
+      ) : null}
+
+      {guardActive && guardDataSpace !== 'all' && !showGuardPanel ? (
+        <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+          Showing {filteredGraph.nodes.length} of {graph.nodes.length} objects in {guardDataSpace}.
+          <button
+            type="button"
+            className="btn-quiet px-2 py-1 text-xs"
+            onClick={() => setGuardDataSpace('all')}
+          >
+            Show all Data Spaces
+          </button>
         </p>
       ) : null}
 

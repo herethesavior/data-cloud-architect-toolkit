@@ -11,6 +11,7 @@ import {
 import type { ImpactAnalysis, ImpactDirection, ImpactDepth, ImpactItem, ImpactTarget } from '@dcat/exporters';
 import { cardinalityLabel } from '@dcat/core';
 import type { InventorySnapshot } from '@dcat/core';
+import { EmptyState } from '../components/DataStates.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
@@ -254,7 +255,7 @@ function AnalyzerView({
     <>
       <PageIntro
         title="Change Impact Analyzer"
-        description="Select a DLO, DMO, field, or relationship and see its upstream and downstream dependencies. Results are grounded in the current snapshot: direct and all-path counts are separate, inferred links stay labelled, and missing references appear as gaps."
+        description="Select a Data Lake Object (DLO), Data Model Object (DMO), field, or relationship and see its upstream and downstream dependencies. Results are grounded in the current snapshot: direct and all-path counts are separate, inferred links stay labelled, and missing references appear as gaps."
         actions={freshness}
         meta={selected && analysis ? (
           <>
@@ -381,9 +382,11 @@ function AnalyzerView({
               </Panel>
 
               {groups.length === 0 ? (
-                <Panel>
-                  <p className="text-sm text-ink-soft">No grounded dependencies were found in the current snapshot for this selection and scope. This can mean the object is isolated, the direction/depth excludes relevant paths, or the snapshot does not record the linkage.</p>
-                </Panel>
+                <EmptyState
+                  title="No grounded dependencies found"
+                  description="No grounded dependencies were found in the current snapshot for this selection and scope. This can mean the object is isolated, the direction/depth excludes relevant paths, or the snapshot does not record the linkage."
+                  icon="route"
+                />
               ) : groups.map((group) => (
                 <Panel key={group.group}>
                   <SectionHeading title={group.label} description={`${group.items.length} item${group.items.length === 1 ? '' : 's'} to review`} />

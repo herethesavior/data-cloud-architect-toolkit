@@ -1348,6 +1348,9 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
 
   await page.getByRole('button', { name: 'DLO only' }).click();
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(9);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+  // Certainty/cardinality filters describe relationships only; hidden in DLO-only mode.
+  await expect(page.getByRole('button', { name: 'Confirmed', exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'DMO only' }).click();
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
@@ -1421,6 +1424,9 @@ test('ERD large-org guard asks to narrow the view instead of drawing everything'
   // Narrowing by Data Space draws just that space's objects.
   await page.getByLabel('Data Space').selectOption('sales_space');
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(20);
+  await expect(page.getByRole('button', { name: 'Show all Data Spaces' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show all Data Spaces' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
 
   // Switching object type resets the narrowing; drawing everything is opt-in.
   await page.getByRole('button', { name: 'DMO only' }).click();
