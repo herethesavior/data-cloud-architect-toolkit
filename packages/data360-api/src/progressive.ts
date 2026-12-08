@@ -39,6 +39,7 @@ import {
   buildExpectedCountPath,
   buildFamilyPath,
   buildMappingPath,
+  buildSegmentPath,
   buildVersionsPath,
   CALCULATED_INSIGHT_PAGE_LADDER,
   DATA360_ENDPOINT_REGISTRY,
@@ -56,6 +57,7 @@ import {
   pageSizeForPath,
   RELATIONSHIP_PAGE_LADDER,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
+  SEGMENT_PAGE_LADDER,
 } from './endpoints.ts';
 import {
   deriveInferredRelationships,
@@ -65,6 +67,7 @@ import {
   normalizeDataSpaces,
   normalizeDataStreams,
   normalizeCalculatedInsights,
+  normalizeSegments,
   normalizeDataTransforms,
   normalizeDlos,
   normalizeDmos,
@@ -415,6 +418,13 @@ const OPTIONAL_FAMILY_CONFIG: Partial<Record<OptionalFamily, OptionalFamilyConfi
     initialPath: (apiVersion) => buildFamilyPath('calculated-insights', apiVersion),
     taskSpaces: () => [null],
   },
+  segments: {
+    normalizer: normalizeSegments as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
+    initialPath: (apiVersion, dataspace) => buildSegmentPath(apiVersion, dataspace),
+    // Always name the space (including default); fall back to unscoped only
+    // when the data-spaces family returned no names.
+    taskSpaces: (spaces) => (spaces.length > 0 ? [...spaces] : [null]),
+  },
 };
 
 function makeRelationshipQueries(apiVersion: string): RelationshipQueryState {
@@ -494,10 +504,17 @@ function syncOptionalTasks(state: ProgressiveDiscoveryState): void {
     const config = OPTIONAL_FAMILY_CONFIG[family];
     const optional = state.optionalFamilies[family];
     if (!config || optional.started || optional.abandoned) continue;
-    optional.tasks = config.taskSpaces(spaces).map((dataspace) => ({
-      ...makeCursor(config.initialPath(state.apiVersion!, dataspace)),
-      dataspace,
-    }));
+    const tasks: OptionalTask[] = [];
+    for (const dataspace of config.taskSpaces(spaces)) {
+      try {
+        tasks.push({ ...makeCursor(config.initialPath(state.apiVersion!, dataspace)), dataspace });
+      } catch {
+        pushWarning(state, family, 'OPTIONAL_TASK_SKIPPED',
+          `Skipped a ${family} read for data space ${dataspace ?? '(unscoped)'} because its name cannot be used safely in a REST path.`,
+          'warning');
+      }
+    }
+    optional.tasks = tasks;
     optional.started = true;
   }
 }
@@ -879,6 +896,7 @@ function pageLadderFor(family: AnyFamily): readonly number[] | null {
     case 'data-streams': return DATA_STREAM_PAGE_LADDER;
     case 'data-transforms': return DATA_TRANSFORM_PAGE_LADDER;
     case 'calculated-insights': return CALCULATED_INSIGHT_PAGE_LADDER;
+    case 'segments': return SEGMENT_PAGE_LADDER;
     case 'mappings': return null;
   }
   return null;
@@ -1713,6 +1731,7 @@ export function progressiveSnapshot(state: ProgressiveDiscoveryState): Inventory
     dataStreams: state.families['data-streams'].items as InventorySnapshot['dataStreams'],
     dataTransforms: state.families['data-transforms'].items as InventorySnapshot['dataTransforms'],
     calculatedInsights: state.optionalFamilies['calculated-insights'].items as InventorySnapshot['calculatedInsights'],
+    segments: state.optionalFamilies.segments.items as InventorySnapshot['segments'],
     relationships: state.relationships,
     warnings: state.warnings,
     progress: discoveryProgress(state),

@@ -20,6 +20,7 @@ import type {
   SessionInfo,
   TransformBundle,
 } from '@dcat/core';
+import { withFamilyDefaults } from './inventory.ts';
 import { getLoadOptionalFamilies } from './preferences.ts';
 import { isHosted } from './hosted.ts';
 import { isFullRefresh, scopeInventorySnapshot } from './refreshScope.ts';
@@ -372,7 +373,7 @@ async function relayCall<T>(operation: RelayOperation, signal?: AbortSignal, onC
 }
 
 function snapshotWithOrg(snapshot: InventorySnapshot): InventorySnapshot {
-  return { ...snapshot, org: normalizeOrg(snapshot.org) };
+  return { ...withFamilyDefaults(snapshot), org: normalizeOrg(snapshot.org) };
 }
 
 async function startInventorySession(

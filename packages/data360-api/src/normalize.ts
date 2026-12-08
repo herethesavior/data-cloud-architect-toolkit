@@ -1,5 +1,6 @@
 import type {
   CalculatedInsight,
+  Segment,
   DataField,
   DataLakeObject,
   DataMapping,
@@ -44,7 +45,7 @@ export function parseJsonResponse(raw: string, label: string): unknown {
   }
 }
 
-const ENVELOPE_KEYS = ['records', 'items', 'results', 'entities', 'values', 'dataSpaces', 'spaces', 'dlos', 'dataLakeObjects', 'dmos', 'dataModelObject', 'dataModelObjects', 'relationships', 'mappings', 'dataModelObjectMappings', 'objectSourceTargetMaps', 'dataStreams', 'streams', 'dataTransforms', 'transforms', 'runs', 'runHistory', 'transformRuns', 'executions', 'connectorInfoList', 'connections'];
+const ENVELOPE_KEYS = ['records', 'items', 'results', 'entities', 'values', 'dataSpaces', 'spaces', 'dlos', 'dataLakeObjects', 'dmos', 'dataModelObject', 'dataModelObjects', 'relationships', 'mappings', 'dataModelObjectMappings', 'objectSourceTargetMaps', 'dataStreams', 'streams', 'dataTransforms', 'transforms', 'runs', 'runHistory', 'transformRuns', 'executions', 'segments', 'activations', 'activationTargets', 'identityResolutions', 'dataGraphMetadata', 'dataActions', 'dataActionTargets', 'connectorInfoList', 'connections'];
 const CONTAINER_KEYS = ['result', 'data', 'response', 'payload', 'collection'];
 
 /**
@@ -654,6 +655,50 @@ export function normalizeCalculatedInsights(
       lastRunStatus: firstString(entry, ['lastRunStatus', 'lastRunState']),
       lastRunAt: firstString(entry, ['lastRunDateTime', 'lastRunAt']),
       sources: insightSources(entry),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/**
+ * Segment definitions only, projected field by field: filter logic
+ * (`includeCriteria`, `parameters`), member counts, and creator/modifier
+ * identities are never copied into an inventory row.
+ */
+export function normalizeSegments(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<Segment> {
+  const entries = extractCollection(raw, 'Segments');
+  const items: Segment[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const apiName = firstString(entry, ['apiName', 'name', 'developerName']);
+    if (!apiName) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      apiName,
+      displayName: firstString(entry, ['displayName', 'label']),
+      description: firstString(entry, ['description', 'desc']),
+      dataSpace: firstString(entry, ['dataSpace', 'dataSpaceName']),
+      segmentOnApiName: firstString(entry, ['segmentOnApiName', 'segmentOn']),
+      segmentStatus: firstString(entry, ['segmentStatus', 'status']),
+      segmentType: firstString(entry, ['segmentType', 'type']),
+      publishStatus: firstString(entry, ['publishStatus']),
+      publishInterval: firstString(entry, ['publishInterval']),
+      lookbackPeriod: firstString(entry, ['lookbackPeriod']),
+      lastPublishedEndDateTime: firstString(entry, ['lastPublishedEndDateTime']),
+      segmentMembershipTable: firstString(entry, ['segmentMembershipTable']),
+      marketSegmentId: firstString(entry, ['marketSegmentId']),
       provenance: makeProvenance(context),
     });
   }

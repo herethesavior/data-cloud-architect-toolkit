@@ -56,6 +56,7 @@ const FAMILY_FIELDS = {
   'data-streams': 'dataStreams',
   'data-transforms': 'dataTransforms',
   'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 /**

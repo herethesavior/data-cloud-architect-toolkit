@@ -21,6 +21,7 @@ import { enrichStreamConnectors } from './connectors.ts';
 import {
   buildData360Path,
   buildDmoRelationshipsPath,
+  buildSegmentPath,
   buildFamilyPath,
   buildMappingPath,
   buildVersionsPath,
@@ -39,6 +40,7 @@ import {
   isValidDataspace,
   isValidDmoDeveloperName,
   offsetPageSizeFor,
+  SEGMENT_PAGE_SIZE,
   RELATIONSHIP_PAGE_LADDER,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
   SEGMENT_PAGE_LADDER,
@@ -46,7 +48,9 @@ import {
 import {
   deriveInferredRelationships,
   extractCollection,
+  isRecord,
   normalizeCalculatedInsights,
+  normalizeSegments,
   normalizeDmoRelationships,
   normalizeDataSpaces,
   normalizeDataStreams,
@@ -493,6 +497,155 @@ async function retrieveFamily<T, N extends NormalizedCollection<T>>(
   }
 }
 
+/** Stable dedupe key for optional-family rows merged across data-space chains. */
+export function optionalIdentity(item: unknown): string {
+  if (isRecord(item)) {
+    for (const key of ['apiName', 'developerName', 'id', 'rulesetId']) {
+      const value = item[key];
+      if (typeof value === 'string' && value) return `${key}:${value}`;
+    }
+  }
+  return JSON.stringify(item);
+}
+
+interface OptionalChainSpec<T> {
+  family: ResourceFamily;
+  /** First request path of each chain (one per data space, unscoped where applicable). */
+  chainPaths: string[];
+  normalizer: (raw: unknown, context: NormalizeContext) => NormalizedCollection<T>;
+  offsetPageSize?: number;
+  maxOutputBytes?: number;
+  /** No-paging families: an output-limit failure degrades to partial with this message. */
+  outputLimitMessage?: string;
+}
+
+/**
+ * Retrieve an optional family as one or more independent chains (usually one
+ * per data space), dedupe rows by identity, and report one capability.
+ * Optional failures are quiet: unsupported/forbidden chains never produce
+ * warning-or-worse severities.
+ */
+async function retrieveOptionalChains<T>(
+  cli: RestClient,
+  alias: string,
+  apiVersion: string,
+  base: Omit<NormalizeContext, 'apiVersion' | 'endpoint'>,
+  spec: OptionalChainSpec<T>,
+  maxPages: number,
+): Promise<FamilyResult<NormalizedCollection<T>>> {
+  const started = Date.now();
+  const { family } = spec;
+  const endpoint = buildData360Path(family, apiVersion);
+  const items: T[] = [];
+  const seen = new Set<string>();
+  const warnings: RetrievalWarning[] = [];
+  const failures: { status: 'unsupported' | 'forbidden' | 'error'; message: string }[] = [];
+  let skipped = 0;
+  let outputLimited = false;
+  let retried = false;
+
+  for (const path of spec.chainPaths) {
+    const context: NormalizeContext = { ...base, apiVersion, endpoint: path };
+    try {
+      const attempt = await withBoundedRetry(() => fetchCollection(
+        cli,
+        alias,
+        path,
+        family,
+        maxPages,
+        spec.offsetPageSize,
+        false,
+        [],
+        spec.maxOutputBytes,
+      ));
+      retried ||= attempt.retried;
+      const normalized = spec.normalizer(attempt.value.entries, context);
+      skipped += normalized.skipped;
+      for (const item of normalized.items) {
+        const key = optionalIdentity(item);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(item);
+      }
+      for (const message of attempt.value.warnings) {
+        warnings.push({
+          family,
+          code: fetchWarningCode(message),
+          message,
+          severity: fetchWarningSeverity(message),
+        });
+      }
+    } catch (error) {
+      const message = safeErrorMessage(error);
+      if (isOptionalFamily(family) && isUnsupportedBridgeOperationMessage(message)) {
+        const tooOld = bridgeTooOldMessage(family);
+        failures.push({ status: 'unsupported', message: tooOld });
+        warnings.push({ family, code: 'UNSUPPORTED', message: tooOld, severity: 'info' });
+        continue;
+      }
+      if (spec.outputLimitMessage && isOutputLimitMessage(message)) {
+        outputLimited = true;
+        warnings.push({ family, code: 'OUTPUT_LIMIT', message: spec.outputLimitMessage, severity: 'warning' });
+        continue;
+      }
+      const classified = classifyRestFailure(extractHttpStatus(message), message);
+      failures.push({ status: classified.status, message: classified.message });
+      const quiet = classified.status === 'unsupported' || classified.status === 'forbidden';
+      warnings.push({
+        family,
+        code: isOutputLimitMessage(message) ? 'OUTPUT_LIMIT' : classified.status.toUpperCase(),
+        message: classified.message,
+        severity: quiet ? 'info' : 'error',
+      });
+    }
+  }
+
+  if (retried) {
+    warnings.unshift({
+      family,
+      code: 'RETRY_SUCCEEDED',
+      message: `Retrieved after a transient failure retry.`,
+      severity: 'info',
+    });
+  }
+  if (skipped > 0) {
+    warnings.push({
+      family,
+      code: 'ITEMS_SKIPPED',
+      message: `${skipped} item(s) were skipped because required identifying fields were missing.`,
+      severity: 'warning',
+    });
+  }
+
+  const allChainsFailed = failures.length > 0 && failures.length === spec.chainPaths.length && !outputLimited;
+  const status: ApiCapability['status'] = allChainsFailed
+    ? failures.every((failure) => failure.status === 'unsupported') ? 'unsupported'
+      : failures.every((failure) => failure.status === 'forbidden') ? 'forbidden'
+        : 'error'
+    : outputLimited || failures.length > 0 || warnings.some((warning) => warning.severity !== 'info')
+      ? 'partial'
+      : 'available';
+  const failedWithoutRows = (status === 'unsupported' || status === 'forbidden' || status === 'error') && items.length === 0;
+
+  return {
+    result: { items, skipped },
+    capability: {
+      family,
+      status,
+      endpoint,
+      apiVersion,
+      message: allChainsFailed
+        ? (failures[0]?.message ?? 'Retrieval failed for this family.')
+        : status === 'partial'
+          ? 'Retrieved with warnings.'
+          : 'Retrieved successfully.',
+      durationMs: Date.now() - started,
+      itemCount: failedWithoutRows ? null : items.length,
+    },
+    warnings,
+  };
+}
+
 function mappingIdentity(mapping: DataMapping): string {
   const fields = mapping.fieldMappings
     .map((field) => `${field.sourceField}->${field.targetField}`)
@@ -914,6 +1067,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
       dataStreams: [],
       dataTransforms: [],
       calculatedInsights: [],
+      segments: [],
       relationships: [],
       warnings,
     });
@@ -955,6 +1109,30 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
       }
     : await retrieveFamily(cli, alias, 'calculated-insights', version, base, normalizeCalculatedInsights, maxPages);
 
+  const spaceNames = spaces.result.items
+    .map((space) => space.apiName.trim())
+    .filter(Boolean);
+  const segments = options.includeOptionalFamilies === false
+    ? {
+        result: { items: [] as ReturnType<typeof normalizeSegments>['items'], skipped: 0 },
+        capability: {
+          family: 'segments' as const,
+          status: 'not-started' as const,
+          endpoint: DATA360_ENDPOINT_REGISTRY.segments,
+          apiVersion: version,
+          message: 'Turned off in Settings',
+          durationMs: 0,
+          itemCount: 0,
+        },
+        warnings: [] as RetrievalWarning[],
+      }
+    : await retrieveOptionalChains(cli, alias, version, base, {
+        family: 'segments',
+        chainPaths: (spaceNames.length > 0 ? spaceNames : [null]).map((space) => buildSegmentPath(version, space)),
+        normalizer: normalizeSegments,
+        offsetPageSize: SEGMENT_PAGE_SIZE,
+      }, maxPages);
+
   // Mapping metadata needs a DMO developer name. Query only DMOs the source
   // marks as usable; unused standard DMOs answer NOT_FOUND and would otherwise
   // fill Needs attention with false failures.
@@ -991,6 +1169,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     streams.capability,
     transforms.capability,
     insights.capability,
+    segments.capability,
   );
   warnings.push(
     ...enrichedStreams.warnings,
@@ -1002,6 +1181,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     ...streams.warnings,
     ...transforms.warnings,
     ...insights.warnings,
+    ...segments.warnings,
     ...(cli.drainWarnings?.() ?? []),
   );
 
@@ -1029,6 +1209,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     dataStreams: enrichedStreams.streams,
     dataTransforms: transforms.result.items,
     calculatedInsights: insights.result.items,
+    segments: segments.result.items,
     relationships,
     warnings,
   });

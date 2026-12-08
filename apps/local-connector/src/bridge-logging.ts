@@ -162,6 +162,7 @@ const FAMILY_LABELS: Record<ResourceFamily, string> = {
   'data-streams': 'data streams',
   'data-transforms': 'data transforms',
   'calculated-insights': 'calculated insights',
+  segments: 'segments',
 };
 
 export function familyScope(families: readonly ResourceFamily[] | undefined): string {

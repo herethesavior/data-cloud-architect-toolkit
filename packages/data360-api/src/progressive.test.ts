@@ -12,6 +12,7 @@ import {
   dmosOffsetPage2Json,
   mappingNotFoundOutput,
   mappingsJson,
+  segmentsJson,
   versionsJson,
 } from '@dcat/test-fixtures';
 import type { DiscoveryProgress } from '@dcat/core';
@@ -26,6 +27,7 @@ import {
   buildExpectedCountPath,
   buildFamilyPath,
   buildMappingPath,
+  buildSegmentPath,
 } from './endpoints.ts';
 import {
   advanceProgressiveDiscovery,
@@ -130,6 +132,8 @@ function fakeCli(
     [buildConnectorConnectionsPath('65.0', 'SalesforceDotCom')]: connectorConnectionsJson,
     [transformPath]: dataTransformsJson,
     [`${base}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
+    [buildSegmentPath('65.0', 'default')]: segmentsJson,
+    [buildSegmentPath('65.0', 'sales_space')]: JSON.stringify({ segments: [], totalSize: 0, batchSize: 50, offset: 0 }),
     ...countPaths,
     ...Object.fromEntries(dmoNames.map((name) => [
       buildMappingPath(name, '65.0', dmoSpaces[name]), mappingsJson,
@@ -823,6 +827,25 @@ describe('progressive discovery', () => {
     expect(snapshot.progress?.state).toBe('complete');
   });
 
+  it('reads segments once per data space and dedupes them into one family', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.filter((path) => path === buildSegmentPath('65.0', 'default'))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildSegmentPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(snapshot.segments).toHaveLength(1);
+    expect(snapshot.segments[0]).toMatchObject({
+      apiName: 'Engaged_Accounts_Segment',
+      segmentOnApiName: 'Account_DMO__dlm',
+    });
+    const segments = snapshot.capabilities.find((capability) => capability.family === 'segments');
+    expect(segments).toMatchObject({ status: 'available', itemCount: 1 });
+  });
+
   it('issues zero optional requests when optional families are turned off', async () => {
     const cli = fakeCli();
     const state = await createProgressiveDiscovery({
@@ -833,9 +856,13 @@ describe('progressive discovery', () => {
     const snapshot = progressiveSnapshot(state);
 
     expect(cli.calls.some((path) => path.includes('/calculated-insights'))).toBe(false);
+    expect(cli.calls.some((path) => path.includes('/segments'))).toBe(false);
     expect(snapshot.calculatedInsights).toEqual([]);
+    expect(snapshot.segments).toEqual([]);
     const insights = snapshot.capabilities.find((capability) => capability.family === 'calculated-insights');
     expect(insights).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    const segments = snapshot.capabilities.find((capability) => capability.family === 'segments');
+    expect(segments).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
     expect(snapshot.progress?.state).toBe('complete');
   });
 

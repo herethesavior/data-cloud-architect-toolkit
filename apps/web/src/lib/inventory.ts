@@ -32,6 +32,34 @@ const statusWeights: Record<string, number> = {
 };
 
 const STALE_AFTER_MS = 15 * 60_000;
+
+/** Snapshot array field per family; exhaustive so a new family cannot be forgotten. */
+export const FAMILY_ARRAY_FIELDS = {
+  'data-spaces': 'dataSpaces',
+  dlos: 'dlos',
+  dmos: 'dmos',
+  mappings: 'mappings',
+  'data-streams': 'dataStreams',
+  'data-transforms': 'dataTransforms',
+  'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
+} as const satisfies Record<string, keyof InventorySnapshot>;
+
+/**
+ * Hydrated snapshots are not re-validated, and snapshots written before a
+ * family existed simply lack its array. Fill every missing family array with
+ * an empty list at the app boundary so consumers never need `?? []`.
+ * Identity-preserving when the snapshot is already complete.
+ */
+export function withFamilyDefaults(snapshot: InventorySnapshot): InventorySnapshot {
+  const record = snapshot as unknown as Record<string, unknown>;
+  const missing = (Object.values(FAMILY_ARRAY_FIELDS) as string[])
+    .filter((field) => !Array.isArray(record[field]));
+  if (missing.length === 0) return snapshot;
+  const filled: Record<string, unknown> = { ...record };
+  for (const field of missing) filled[field] = [];
+  return filled as unknown as InventorySnapshot;
+}
 const RESOURCE_FAMILY_NAMES: ReadonlySet<string> = new Set<string>(RESOURCE_FAMILIES);
 
 function isResourceFamily(family: string): boolean {

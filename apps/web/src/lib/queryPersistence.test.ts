@@ -4,8 +4,8 @@ import { orgsQueryKey } from './workspace.ts';
 import { orgsQueryOptions, PERSISTED_CACHE_KEY, shouldPersistQuery } from './queryPersistence.ts';
 
 describe('inventory cache persistence', () => {
-  it('uses the v2 cache key so pre-insights snapshots are discarded', () => {
-    expect(PERSISTED_CACHE_KEY).toBe('dcat.inventory-cache.v2');
+  it('uses the v3 cache key so pre-segments snapshots are discarded', () => {
+    expect(PERSISTED_CACHE_KEY).toBe('dcat.inventory-cache.v3');
   });
 
   it('persists only successful org and inventory snapshots', () => {

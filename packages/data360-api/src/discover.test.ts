@@ -18,6 +18,7 @@ import {
   mappingsJson,
   paginatedDlosPage1Json,
   paginatedDlosPage2Json,
+  segmentsJson,
   unsupportedRestOutput,
   versionsJson,
 } from '@dcat/test-fixtures';
@@ -31,11 +32,13 @@ import {
   buildDmoRelationshipsPath,
   buildFamilyPath,
   buildMappingPath,
+  buildSegmentPath,
   DATA_SPACE_PAGE_SIZE,
   DATA_STREAM_PAGE_SIZE,
   DLO_PAGE_SIZE,
   DMO_PAGE_SIZE,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
+  SEGMENT_PAGE_SIZE,
 } from './endpoints.ts';
 
 const org = demoOrgs[0]!;
@@ -71,6 +74,8 @@ function fakeCliAtVersion(
     ])),
     [`${versionBase}/data-streams?limit=10`]: dataStreamsJson,
     [`${versionBase}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
+    [buildSegmentPath(version, 'default')]: segmentsJson,
+    [buildSegmentPath(version, 'sales_space')]: JSON.stringify({ segments: [], totalSize: 0, batchSize: 50, offset: 0 }),
     [buildConnectorCatalogPath(version)]: connectorCatalogJson,
     [buildConnectorConnectionsPath(version, 'SalesforceDotCom')]: connectorConnectionsJson,
     [buildFamilyPath('data-transforms', version)]: dataTransformsJson,
@@ -146,7 +151,9 @@ describe('live Data 360 discovery', () => {
     expect(inventory.dataTransforms).toHaveLength(1);
     expect(inventory.calculatedInsights).toHaveLength(1);
     expect(inventory.calculatedInsights[0]?.sources).toEqual(['Account_DMO__dlm', 'Contact_DMO__dlm']);
-    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(8).fill('available'));
+    expect(inventory.segments).toHaveLength(1);
+    expect(inventory.segments[0]).toMatchObject({ apiName: 'Engaged_Accounts_Segment', segmentOnApiName: 'Account_DMO__dlm' });
+    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(9).fill('available'));
     expect(inventory.warnings).toHaveLength(0);
     expect(pathCalls(cli, `${base}/data-model-object-mappings`)).toBe(0);
     for (const path of mappingPaths) expect(pathCalls(cli, path)).toBe(1);
@@ -453,7 +460,7 @@ describe('live Data 360 discovery', () => {
       sourceConnectorLabel: null,
       sourceConnectionLabel: null,
     });
-    expect(inventory.capabilities).toHaveLength(8);
+    expect(inventory.capabilities).toHaveLength(9);
     expect(inventory.warnings.filter((warning) => warning.family === 'stream-enrichment')).toHaveLength(2);
   });
 
@@ -485,12 +492,15 @@ describe('live Data 360 discovery', () => {
       [`${base}/data-streams?limit=10`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [buildFamilyPath('data-transforms', '65.0')]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [`${base}/calculated-insights?batchSize=50&offset=0`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      // Data Spaces failed too, so segments falls back to one unscoped chain.
+      [buildSegmentPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
 
     expect(inventory.capabilities.slice(1).every((capability) => capability.status === 'unsupported')).toBe(true);
     expect(inventory.capabilities[1]?.message).toMatch(/Data 360 is not enabled for this user or org/);
-    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(7);
+    // 6 core families + insights + the single unscoped segment chain.
+    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(8);
     expect(inventory.warnings.every((warning) => warning.severity !== 'error')).toBe(true);
     expect(pathCalls(cli, `${base}/data-spaces?limit=100`)).toBe(1);
   });
@@ -745,6 +755,50 @@ describe('measured page sizes: request-count table (Phase A6.1)', () => {
     expect(fetched.entries).toHaveLength(total);
     expect(cli.calls).toHaveLength(Math.max(1, Math.ceil(total / RELATIONSHIP_REQUEST_PAGE_SIZE)));
     expect(fetched.warnings).toEqual([]);
+  });
+
+  function syntheticSegmentCli(rowsBySpace: Record<string, number>): { calls: string[]; restGet: RestClient['restGet'] } {
+    const calls: string[] = [];
+    return {
+      calls,
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const space = url.searchParams.get('dataspace') ?? 'default';
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? SEGMENT_PAGE_SIZE);
+        const total = rowsBySpace[space] ?? 0;
+        const records = Array.from(
+          { length: Math.max(0, Math.min(batchSize, total - offset)) },
+          (_, index) => ({ apiName: `Segment_${space}_${offset + index}`, dataSpace: space }),
+        );
+        return JSON.stringify({ segments: records, totalSize: total, batchSize, offset });
+      },
+    };
+  }
+
+  it.each([0, 10, 50, 100, 500, 1000, 10000])('segments: %i rows in one space uses max(1, ceil(N/50)) requests', async (total) => {
+    const cli = syntheticSegmentCli({ default: total });
+    const fetched = await fetchCollection(
+      cli, org.alias, buildSegmentPath('65.0', 'default'), 'segments', 1000, SEGMENT_PAGE_SIZE,
+    );
+    expect(fetched.entries).toHaveLength(total);
+    expect(cli.calls).toHaveLength(Math.max(1, Math.ceil(total / SEGMENT_PAGE_SIZE)));
+    expect(fetched.warnings).toEqual([]);
+  });
+
+  it('segments: a two-space org walks each space once and merges every row', async () => {
+    const cli = syntheticSegmentCli({ default: 30, sales_space: 70 });
+    const merged: unknown[] = [];
+    for (const space of ['default', 'sales_space']) {
+      const fetched = await fetchCollection(
+        cli, org.alias, buildSegmentPath('65.0', space), 'segments', 1000, SEGMENT_PAGE_SIZE,
+      );
+      merged.push(...fetched.entries);
+    }
+    expect(merged).toHaveLength(100);
+    // 30 rows fit one page; 70 rows need two. No chain is replayed.
+    expect(cli.calls).toHaveLength(3);
   });
 
   it('completes a 10,000-row family past the old 1,000-page cap when the page size shrank', async () => {

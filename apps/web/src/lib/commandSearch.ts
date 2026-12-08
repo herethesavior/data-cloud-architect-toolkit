@@ -3,7 +3,7 @@ import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
 import { streamSearchValues } from './streamDetail.ts';
 
-export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight';
+export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment';
 
 export interface CommandResult {
   id: string;
@@ -94,6 +94,16 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
       icon: 'sparkles',
       raw: insight,
     })),
+    ...(inventory.segments ?? []).map<CommandResult>((segment) => ({
+      id: `segment:${segment.apiName}`,
+      kind: 'segment',
+      typeLabel: 'Segment',
+      label: segment.displayName ?? segment.apiName,
+      apiName: segment.apiName,
+      dataSpace: segment.dataSpace ?? null,
+      icon: 'layers',
+      raw: segment,
+    })),
   ];
 }
 
@@ -163,6 +173,16 @@ export function commandResultDetails(result: CommandResult): CommandResultDetail
       const value = raw[key];
       const textValue = Array.isArray(value) ? value.map((entry) => text(entry)).filter(Boolean).join(', ') : text(value);
       if (textValue) details.push({ label, value: textValue });
+    }
+  } else if (result.kind === 'segment') {
+    for (const [label, key] of [
+      ['Status', 'segmentStatus'],
+      ['Publish status', 'publishStatus'],
+      ['Built on', 'segmentOnApiName'],
+      ['Description', 'description'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
     }
   } else if (result.kind === 'transform') {
     for (const [label, key] of [

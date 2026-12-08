@@ -10,6 +10,7 @@ import {
   buildExpectedCountPath,
   buildFamilyPath,
   buildMappingPath,
+  buildSegmentPath,
   buildTransformDetailPath,
   CALCULATED_INSIGHT_PAGE_LADDER,
   CALCULATED_INSIGHT_PAGE_SIZE,
@@ -82,6 +83,24 @@ describe('measured page sizes and shrink ladders (Phase A)', () => {
 });
 
 describe('allowlisted transform paths', () => {
+  it('builds per-data-space segment offset paths and rejects unsafe input', () => {
+    expect(buildFamilyPath('segments', '65.0')).toBe(
+      'services/data/v65.0/ssot/segments?batchSize=50&offset=0',
+    );
+    expect(buildSegmentPath('65.0', 'default')).toBe(
+      'services/data/v65.0/ssot/segments?batchSize=50&offset=0&dataspace=default',
+    );
+    expect(buildSegmentPath('65.0', 'sales_space', 100, 25)).toBe(
+      'services/data/v65.0/ssot/segments?batchSize=25&offset=100&dataspace=sales_space',
+    );
+    expect(buildSegmentPath('65.0')).toBe('services/data/v65.0/ssot/segments?batchSize=50&offset=0');
+    expect(() => buildSegmentPath('65.0', 'bad space')).toThrow(CliError);
+    expect(() => buildSegmentPath('65.0', 'default', -1)).toThrow(CliError);
+    expect(() => buildSegmentPath('65.0', 'default', 0, 0)).toThrow(CliError);
+    expect(() => buildSegmentPath('65.0', 'default', 0, 201)).toThrow(CliError);
+    expect(() => buildSegmentPath('latest', 'default')).toThrow(CliError);
+  });
+
   it('builds the three documented GET paths from the registry', () => {
     expect(buildTransformDetailPath('Normalize_Contacts', '65.0')).toBe(`${base}/Normalize_Contacts?filterGroup=Big`);
     expect(buildTransformDetailPath('Normalize_Contacts', '65.0', true)).toBe(`${base}/Normalize_Contacts?filterGroup=Small`);
@@ -229,6 +248,7 @@ describe('never-call allowlist', () => {
     'data-streams': '/ssot/data-streams',
     'data-transforms': '/ssot/data-transforms',
     'calculated-insights': '/ssot/calculated-insights',
+    segments: '/ssot/segments',
   };
 
   it('registers exactly the definition-list endpoints, one per family', () => {

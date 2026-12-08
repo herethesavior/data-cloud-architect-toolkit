@@ -9,6 +9,7 @@ import {
   type RetrievalWarning,
 } from '@dcat/core';
 import { demoInventory } from '@dcat/test-fixtures';
+import { withFamilyDefaults } from './inventory.ts';
 import { mergeInventorySnapshot } from './inventoryMerge.ts';
 
 type FamilyOverrides = Partial<Record<ResourceFamily, Partial<FamilyProgress>>>;
@@ -25,6 +26,7 @@ const FAMILY_FIELDS = {
   'data-streams': 'dataStreams',
   'data-transforms': 'dataTransforms',
   'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 function progress(state: DiscoveryProgress['state'], overrides: FamilyOverrides = {}): DiscoveryProgress {
@@ -98,6 +100,21 @@ describe('mergeInventorySnapshot', () => {
   it('returns the incoming snapshot when nothing was cached', () => {
     const incoming = snapshot();
     expect(mergeInventorySnapshot(undefined, incoming)).toBe(incoming);
+  });
+
+  it('fills missing family arrays on pre-segments snapshots without copying complete ones', () => {
+    const legacy = { ...snapshot() } as Record<string, unknown>;
+    delete legacy.segments;
+    delete legacy.calculatedInsights;
+
+    const filled = withFamilyDefaults(legacy as unknown as InventorySnapshot);
+    expect(filled.segments).toEqual([]);
+    expect(filled.calculatedInsights).toEqual([]);
+    expect(filled).not.toBe(legacy);
+
+    const complete = snapshot();
+    expect(withFamilyDefaults(complete)).toBe(complete);
+    expect(mergeInventorySnapshot(undefined, legacy as unknown as InventorySnapshot).segments).toEqual([]);
   });
 
   it('keeps all loaded rows while a refresh reports only the first one', () => {

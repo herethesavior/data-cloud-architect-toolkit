@@ -178,6 +178,36 @@ export const calculatedInsightsJson = JSON.stringify({
   },
 });
 
+// Live-shaped Segments page. Forbidden fields are included on purpose: the
+// normalizer must project them away (see projection.test.ts).
+export const segmentsJson = JSON.stringify({
+  segments: [
+    {
+      apiName: 'Engaged_Accounts_Segment',
+      displayName: 'Engaged Accounts',
+      description: 'Accounts with recent engagement',
+      dataSpace: 'default',
+      segmentOnApiName: 'Account_DMO__dlm',
+      segmentStatus: 'Active',
+      segmentType: 'Calculated',
+      publishStatus: 'Published',
+      publishInterval: 'DAILY',
+      lookbackPeriod: '90 days',
+      lastPublishedEndDateTime: '2026-11-17T02:00:00.000Z',
+      segmentMembershipTable: 'Engaged_Accounts_Segment__dll',
+      marketSegmentId: 'ms-001',
+      includeCriteria: { combinator: 'AND', conditions: [{ field: 'Id' }] },
+      parameters: { limit: 100 },
+      createdBy: { id: '005DEMO000000001AAA' },
+      lastModifiedBy: { id: '005DEMO000000002AAA' },
+      lastSegmentMemberCount: 12345,
+    },
+  ],
+  totalSize: 1,
+  batchSize: 50,
+  offset: 0,
+});
+
 export const transformDetailJson = JSON.stringify({
   result: {
     id: '0TfTEST000000001AAA',

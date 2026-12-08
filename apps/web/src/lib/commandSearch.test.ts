@@ -18,7 +18,8 @@ describe('global command search', () => {
       + demoInventory.dataStreams.length
       + demoInventory.mappings.length
       + demoInventory.dataTransforms.length
-      + demoInventory.calculatedInsights.length,
+      + demoInventory.calculatedInsights.length
+      + demoInventory.segments.length,
     );
     expect([...new Set(results.map((result) => result.kind))]).toEqual([
       'data-space',
@@ -28,6 +29,7 @@ describe('global command search', () => {
       'mapping',
       'transform',
       'insight',
+      'segment',
     ]);
 
     const account = results.find((result) => result.apiName === 'Account_DLO__dll');

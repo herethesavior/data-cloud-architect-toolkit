@@ -48,6 +48,7 @@ function inventoryWithRows(count: number): InventorySnapshot {
     dataStreams: [],
     dataTransforms: [],
     calculatedInsights: [],
+    segments: [],
     relationships: [],
     warnings: [],
     progress: {

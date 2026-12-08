@@ -11,6 +11,7 @@ export const DATA360_ENDPOINT_REGISTRY: Record<ResourceFamily, string> = {
   'data-streams': '/ssot/data-streams',
   'data-transforms': '/ssot/data-transforms',
   'calculated-insights': '/ssot/calculated-insights',
+  segments: '/ssot/segments',
 };
 
 /**
@@ -114,6 +115,9 @@ export function buildData360Path(family: ResourceFamily, apiVersion: string): st
 export function offsetPageSizeFor(family: ResourceFamily | OptionalFamily): number | null {
   if (family === 'dmos') return DMO_PAGE_SIZE;
   if (family === 'data-transforms') return DATA_TRANSFORM_PAGE_SIZE;
+  if (family === 'segments') return SEGMENT_PAGE_SIZE;
+  if (family === 'activations') return ACTIVATION_PAGE_SIZE;
+  if (family === 'activation-targets') return ACTIVATION_TARGET_PAGE_SIZE;
   return null;
 }
 
@@ -151,6 +155,9 @@ export function buildFamilyPath(family: ResourceFamily, apiVersion: string): str
   if (family === 'calculated-insights') {
     return `${buildData360Path(family, apiVersion)}?batchSize=${CALCULATED_INSIGHT_PAGE_SIZE}&offset=0`;
   }
+  if (family === 'segments') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=${SEGMENT_PAGE_SIZE}&offset=0`;
+  }
   const firstPageSize = FIRST_PAGE_SIZE[family];
   const base = buildData360Path(family, apiVersion);
   return firstPageSize === undefined ? base : `${base}?limit=${firstPageSize}`;
@@ -164,6 +171,9 @@ export function buildFamilyPath(family: ResourceFamily, apiVersion: string): str
 export function buildExpectedCountPath(family: ResourceFamily, apiVersion: string): string | null {
   if (family === 'dmos' || family === 'mappings') return null;
   if (family === 'calculated-insights') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=1&offset=0`;
+  }
+  if (family === 'segments') {
     return `${buildData360Path(family, apiVersion)}?batchSize=1&offset=0`;
   }
   // A count probe contains no rows, but a Medium transform can still be large
@@ -194,6 +204,30 @@ export function buildDataTransformPath(apiVersion: string, offset = 0, compact =
   const limit = compact ? DATA_TRANSFORM_COMPACT_PAGE_SIZE : DATA_TRANSFORM_PAGE_SIZE;
   return `${buildData360Path('data-transforms', apiVersion)}`
     + `?filterGroup=${filterGroup}&limit=${limit}&offset=${offset}`;
+}
+
+/**
+ * Segment definitions are scoped per data space: an unscoped call returns
+ * only the default space, so every named space gets its own offset walk.
+ */
+export function buildSegmentPath(
+  apiVersion: string,
+  dataspace?: string | null,
+  offset = 0,
+  batchSize = SEGMENT_PAGE_SIZE,
+): string {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new CliError('INVALID_ARGUMENT', 'An invalid segment offset was supplied.');
+  }
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 200) {
+    throw new CliError('INVALID_ARGUMENT', 'An invalid segment batch size was supplied.');
+  }
+  const trimmedSpace = dataspace?.trim();
+  if (trimmedSpace && !isValidDataspace(trimmedSpace)) {
+    throw new CliError('INVALID_ARGUMENT', 'The data space contains unsupported characters.');
+  }
+  const base = `${buildData360Path('segments', apiVersion)}?batchSize=${batchSize}&offset=${offset}`;
+  return trimmedSpace ? `${base}&dataspace=${encodeURIComponent(trimmedSpace)}` : base;
 }
 
 /** Salesforce rejects unfiltered mapping lookups, so an empty name is never sent. */

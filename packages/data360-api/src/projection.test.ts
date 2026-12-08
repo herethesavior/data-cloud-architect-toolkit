@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { demoInventory } from '@dcat/test-fixtures';
-import { normalizeCalculatedInsights, type NormalizeContext } from './normalize.ts';
+import { normalizeCalculatedInsights, normalizeSegments, type NormalizeContext } from './normalize.ts';
 
 /**
  * Allowlist projection guard, one test per family: feed a raw row carrying
@@ -41,6 +41,50 @@ describe('normalizer allowlist projection', () => {
     expect(normalized.items).toHaveLength(1);
     expect(normalized.items[0]).toMatchObject({ apiName: 'Sentinel_Insight', sources: ['Account_DMO__dlm'] });
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
+    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
+  });
+
+  it('segments: never stores criteria, parameters, counts, or creator identities', () => {
+    const raw = {
+      segments: [{
+        apiName: 'Sentinel_Segment',
+        displayName: 'Sentinel Segment',
+        description: 'Demo segment',
+        dataSpace: 'default',
+        segmentOnApiName: 'Account_DMO__dlm',
+        segmentStatus: 'Active',
+        segmentType: 'Calculated',
+        publishStatus: 'Published',
+        publishInterval: 'DAILY',
+        lookbackPeriod: '90 days',
+        lastPublishedEndDateTime: '2026-11-17T02:00:00.000Z',
+        segmentMembershipTable: 'Sentinel_Segment__dll',
+        marketSegmentId: 'ms-001',
+        includeCriteria: 'SENTINEL_CRITERIA',
+        parameters: { token: 'SENTINEL_PARAM' },
+        createdBy: { id: 'SENTINEL_USER' },
+        lastModifiedBy: 'SENTINEL_MODIFIER',
+        lastSegmentMemberCount: 987654,
+      }],
+      totalSize: 1,
+    };
+
+    const normalized = normalizeSegments(raw, context);
+
+    expect(normalized.items).toHaveLength(1);
+    expect(normalized.items[0]).toMatchObject({
+      apiName: 'Sentinel_Segment',
+      segmentOnApiName: 'Account_DMO__dlm',
+      dataSpace: 'default',
+      segmentMembershipTable: 'Sentinel_Segment__dll',
+    });
+    expect(Object.keys(normalized.items[0]!).sort()).toEqual([
+      'apiName', 'dataSpace', 'description', 'displayName', 'lastPublishedEndDateTime',
+      'lookbackPeriod', 'marketSegmentId', 'provenance', 'publishInterval', 'publishStatus',
+      'segmentMembershipTable', 'segmentOnApiName', 'segmentStatus', 'segmentType',
+    ]);
+    expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
+    expect(JSON.stringify(normalized)).not.toContain('987654');
     expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 });

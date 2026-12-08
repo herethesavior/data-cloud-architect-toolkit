@@ -10,6 +10,7 @@ import {
   MORE_ITEMS_AVAILABLE_WARNING,
   RESPONSE_CHUNKED_WARNING,
 } from '@dcat/core';
+import { withFamilyDefaults } from './inventory.ts';
 import { streamRowKey } from './streamDetail.ts';
 
 type MergeFamily = ResourceFamily | 'relationships';
@@ -22,6 +23,7 @@ const FAMILY_FIELDS = {
   'data-streams': 'dataStreams',
   'data-transforms': 'dataTransforms',
   'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 /**
@@ -232,7 +234,10 @@ function reconcileCapabilities(
  * newest capability would contradict rows the browser is still displaying.
  */
 export function mergeInventorySnapshot(previous: InventorySnapshot | undefined, incoming: InventorySnapshot): InventorySnapshot {
-  if (!previous) return incoming;
+  const filledIncoming = withFamilyDefaults(incoming);
+  if (!previous) return filledIncoming;
+  previous = withFamilyDefaults(previous);
+  incoming = filledIncoming;
   const warnings = incoming.warnings ?? [];
   const merged: Record<string, unknown> = { ...incoming };
   const visibleCounts = new Map<ResourceFamily, number>();

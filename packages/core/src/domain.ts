@@ -9,6 +9,7 @@ export const RESOURCE_FAMILIES = [
   'data-streams',
   'data-transforms',
   'calculated-insights',
+  'segments',
 ] as const;
 
 export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
@@ -307,6 +308,30 @@ export const calculatedInsightSchema = z.object({
 
 export type CalculatedInsight = z.infer<typeof calculatedInsightSchema>;
 
+/**
+ * A Segment's definition only. Filter logic (`includeCriteria`,
+ * `parameters`), member counts, and creator/modifier identities are
+ * deliberately absent: audience definitions are lineage, not people data.
+ */
+export const segmentSchema = z.object({
+  apiName: z.string(),
+  displayName: z.string().nullish(),
+  description: z.string().nullish(),
+  dataSpace: z.string().nullish(),
+  segmentOnApiName: z.string().nullish(),
+  segmentStatus: z.string().nullish(),
+  segmentType: z.string().nullish(),
+  publishStatus: z.string().nullish(),
+  publishInterval: z.string().nullish(),
+  lookbackPeriod: z.string().nullish(),
+  lastPublishedEndDateTime: z.string().nullish(),
+  segmentMembershipTable: z.string().nullish(),
+  marketSegmentId: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type Segment = z.infer<typeof segmentSchema>;
+
 export const transformRunSchema = z.object({
   id: z.string(),
   status: z.string().nullish(),
@@ -457,6 +482,7 @@ export const inventorySnapshotSchema = z.object({
   dataStreams: z.array(dataStreamSchema),
   dataTransforms: z.array(dataTransformSchema),
   calculatedInsights: z.array(calculatedInsightSchema).default([]),
+  segments: z.array(segmentSchema).default([]),
   relationships: z.array(relationshipEdgeSchema),
   warnings: z.array(retrievalWarningSchema),
   progress: discoveryProgressSchema.optional(),
