@@ -1762,7 +1762,10 @@ function familyProgress(state: ProgressiveDiscoveryState, family: ResourceFamily
 export function discoveryProgress(state: ProgressiveDiscoveryState): DiscoveryProgress {
   const families = RESOURCE_FAMILIES.map((family) => familyProgress(state, family));
   const active = anyActive(state);
-  const failed = families.some((entry) => entry.status === 'failed' || Boolean(entry.error));
+  // Optional families never fail the session: an old bridge or an org without
+  // them must not make a healthy core inventory look failed.
+  const failed = families.some((entry) =>
+    !isOptionalFamily(entry.family) && (entry.status === 'failed' || Boolean(entry.error)));
   const degraded = families.some((entry) => entry.status === 'partial');
   // A partial family with no active cursor is terminal: the browser must stop
   // polling even though the capability truthfully reports missing results.

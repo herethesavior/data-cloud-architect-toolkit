@@ -73,6 +73,13 @@ const FAMILY_FIELDS = {
   'data-streams': 'dataStreams',
   'data-transforms': 'dataTransforms',
   'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
+  activations: 'activations',
+  'activation-targets': 'activationTargets',
+  'identity-resolutions': 'identityResolutions',
+  'data-graphs': 'dataGraphs',
+  'data-actions': 'dataActions',
+  'data-action-targets': 'dataActionTargets',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 function liveInventory(org: OrgSummary, label: string): InventorySnapshot {
@@ -578,35 +585,42 @@ async function startFakeBridge(page: Page, pairingCode: string): Promise<void> {
 
     const loop = async () => {
       while (!bridge.__dcatBridgeStop) {
-        const poll = await fetch('/api/relay/poll', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            agentToken: token,
-            version: '0.1.4',
-            cli: { installed: true, version: '2.116.6', error: null },
-          }),
-        });
-        if (!poll.ok) {
-          bridge.__dcatBridgeStopped = true;
-          return;
-        }
-        const payload = (await poll.json()) as { tasks?: Array<{ id: string; operation?: RelayOperation }> };
-        for (const task of payload.tasks ?? []) {
-          while (bridge.__dcatBridgeHold) {
-            await new Promise((resolve) => window.setTimeout(resolve, 50));
-          }
-          const result = task.operation?.operation === 'bridge.update'
-            ? { updated: true, restarting: true, message: 'Bridge updated and restarting.' }
-            : {};
-          await fetch('/api/relay/respond', {
+        try {
+          const poll = await fetch('/api/relay/poll', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
               agentToken: token,
-              response: { id: task.id, ok: true, result },
+              version: '0.1.4',
+              cli: { installed: true, version: '2.116.6', error: null },
             }),
           });
+          if (!poll.ok) {
+            if (poll.status === 401) break; // pairing reset: the real agent stops
+            // Like the real agent, back off and keep polling instead of dying on
+            // one transient failure.
+            await new Promise((resolve) => window.setTimeout(resolve, 250));
+            continue;
+          }
+          const payload = (await poll.json()) as { tasks?: Array<{ id: string; operation?: RelayOperation }> };
+          for (const task of payload.tasks ?? []) {
+            while (bridge.__dcatBridgeHold) {
+              await new Promise((resolve) => window.setTimeout(resolve, 50));
+            }
+            const result = task.operation?.operation === 'bridge.update'
+              ? { updated: true, restarting: true, message: 'Bridge updated and restarting.' }
+              : {};
+            await fetch('/api/relay/respond', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                agentToken: token,
+                response: { id: task.id, ok: true, result },
+              }),
+            });
+          }
+        } catch {
+          // Transient fetch failures must not kill the stand-in agent.
         }
         await new Promise((resolve) => window.setTimeout(resolve, 100));
       }
@@ -617,6 +631,8 @@ async function startFakeBridge(page: Page, pairingCode: string): Promise<void> {
 }
 
 test('hosted bridge pairs, connects an org, waits for every inventory family, and ends cleanly', async ({ page }) => {
+  // Fourteen progressive steps at the poll cadence exceed the default 30 s.
+  test.setTimeout(120_000);
   const state = createState('live');
   state.inventorySequence = progressiveInventorySnapshots(prodOrgFixture(), 'Production Account');
   const pageErrors = watchPageErrors(page);
@@ -646,7 +662,7 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Dashboard' }).click();
   await expect(page.getByText('Live org metadata')).toBeVisible();
   await expect(page.getByTestId('inventory-progress')).toContainText('Loading inventory in batches');
-  await expect(page.getByTestId('inventory-progress')).toContainText('Inventory complete', { timeout: 20_000 });
+  await expect(page.getByTestId('inventory-progress')).toContainText('Inventory complete', { timeout: 45_000 });
   await expect(page.getByRole('img', { name: 'Inventory still loading' })).toHaveCount(0);
   await expect(page.getByTestId('inventory-progress')).not.toContainText('more to load');
   await expect(page.getByTestId('inventory-progress')).not.toContainText('stopped');
@@ -701,6 +717,38 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 
+  await page.evaluate(() => {
+    (window as Window & { __dcatBridgeStop?: boolean }).__dcatBridgeStop = true;
+  });
+});
+
+test('hosted older bridge still loads core families and keeps optional families quiet', async ({ page }) => {
+  const state = createState('live');
+  state.agentVersion = '0.2.0';
+  state.latestVersion = '0.4.0';
+  const pageErrors = watchPageErrors(page);
+  await seedPreference(page, 'live');
+  await mockHostedWorker(page, state);
+  await page.goto('/');
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Org Connections' }).click();
+  await page.getByRole('button', { name: 'Create pairing code' }).click();
+  await startFakeBridge(page, 'PAIR12345678');
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await page.getByLabel('Org alias').fill('prod-org');
+  await page.getByRole('button', { name: 'Connect org' }).click();
+
+  await expect(page.locator('h1')).toHaveText('Dashboard');
+  // The update prompt still shows for the older bridge.
+  await expect(page.getByText(/update available|Update/i).first()).toBeVisible();
+  // Core families loaded from the snapshot despite the old bridge.
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'DLO Explorer' }).click();
+  await expect(page.getByRole('table', { name: 'DLO Explorer results' })).toBeVisible();
+
+  state.request = null;
+  await expect.poll(() => state.request?.status ?? 'completed').not.toBe('running');
+  expect(pageErrors).toEqual([]);
   await page.evaluate(() => {
     (window as Window & { __dcatBridgeStop?: boolean }).__dcatBridgeStop = true;
   });

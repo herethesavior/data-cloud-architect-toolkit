@@ -4,14 +4,28 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CliStatus, DiscoveryActivity, DiscoveryProgress, InventorySnapshot, OrgSummary, RelayTask, TransformBundle } from '@dcat/core';
 import { RESOURCE_FAMILIES } from '@dcat/core';
-import { buildFamilyPath } from '@dcat/data360-api';
+import {
+  buildActivationPath,
+  buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
+  buildDataGraphMetadataPath,
+  buildFamilyPath,
+  buildIdentityResolutionPath,
+  buildSegmentPath,
+} from '@dcat/data360-api';
 import type { ProcessRunner, RunOptions } from '@dcat/salesforce-cli';
 import { CliError } from '@dcat/salesforce-cli';
 import {
+  activationsJson,
+  activationTargetsJson,
   calculatedInsightsJson,
   cliVersionOutput,
   connectorCatalogJson,
   connectorConnectionsJson,
+  dataActionsJson,
+  dataActionTargetsJson,
+  dataGraphsJson,
   dataSpacesJson,
   dataStreamsJson,
   dataTransformsJson,
@@ -19,8 +33,10 @@ import {
   demoOrgs,
   dlosJson,
   dmosJson,
+  identityResolutionsJson,
   mappingsJson,
   orgListJson,
+  segmentsJson,
   transformDetailJson,
   transformRunHistoryJson,
   transformScheduleJson,
@@ -54,6 +70,18 @@ for (const version of ['65.0', '67.0']) {
     [`${base}/connections?connectorType=SalesforceDotCom`]: connectorConnectionsJson,
     [`/${buildFamilyPath('data-transforms', version)}`]: dataTransformsJson,
     [`/${buildFamilyPath('calculated-insights', version)}`]: calculatedInsightsJson,
+    [`/${buildSegmentPath(version, 'default')}`]: segmentsJson,
+    [`/${buildSegmentPath(version, 'sales_space')}`]: JSON.stringify({ segments: [], totalSize: 0, batchSize: 50, offset: 0 }),
+    [`/${buildActivationPath(version, null)}`]: activationsJson,
+    [`/${buildActivationPath(version, 'sales_space')}`]: activationsJson,
+    [`/${buildActivationTargetPath(version)}`]: activationTargetsJson,
+    [`/${buildIdentityResolutionPath(version, null)}`]: identityResolutionsJson,
+    [`/${buildIdentityResolutionPath(version, 'sales_space')}`]: identityResolutionsJson,
+    [`/${buildDataGraphMetadataPath(version, 'default')}`]: dataGraphsJson,
+    [`/${buildDataGraphMetadataPath(version, 'sales_space')}`]: JSON.stringify({ dataGraphMetadata: [] }),
+    [`/${buildDataActionPath(version, 'default')}`]: dataActionsJson,
+    [`/${buildDataActionPath(version, 'sales_space')}`]: JSON.stringify({ dataActions: [] }),
+    [`/${buildDataActionTargetPath(version)}`]: dataActionTargetsJson,
     [`${base}/data-transforms/Account_Transform`]: transformDetailJson,
     [`${base}/data-transforms/Account_Transform?filterGroup=Big`]: transformDetailJson,
     [`${base}/data-transforms/Account_Transform/run-history`]: transformRunHistoryJson,

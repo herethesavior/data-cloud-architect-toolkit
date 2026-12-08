@@ -1092,6 +1092,52 @@ describe('progressive discovery', () => {
     ]));
   });
 
+  it('degrades every deferred family quietly on an older bridge while core families load', async () => {
+    const segmentsPath = buildSegmentPath('65.0', 'default');
+    const activationsPath = buildActivationPath('65.0', null);
+    const targetsPath = buildActivationTargetPath('65.0');
+    const identityPath = buildIdentityResolutionPath('65.0', null);
+    const graphsPath = buildDataGraphMetadataPath('65.0', 'default');
+    const actionsPath = buildDataActionPath('65.0', 'default');
+    const actionTargetsPath = buildDataActionTargetPath('65.0');
+    const tooOld = (family: string) => new CliError('COMMAND_FAILED', `Unsupported bridge operation: ${family}`);
+    const cli = fakeCli({}, {}, {}, {
+      [segmentsPath]: tooOld('segments'),
+      [buildSegmentPath('65.0', 'sales_space')]: tooOld('segments'),
+      [activationsPath]: tooOld('activations'),
+      [buildActivationPath('65.0', 'sales_space')]: tooOld('activations'),
+      [targetsPath]: tooOld('activation-targets'),
+      [identityPath]: tooOld('identity-resolutions'),
+      [buildIdentityResolutionPath('65.0', 'sales_space')]: tooOld('identity-resolutions'),
+      [graphsPath]: tooOld('data-graphs'),
+      [buildDataGraphMetadataPath('65.0', 'sales_space')]: tooOld('data-graphs'),
+      [actionsPath]: tooOld('data-actions'),
+      [buildDataActionPath('65.0', 'sales_space')]: tooOld('data-actions'),
+      [actionTargetsPath]: tooOld('data-action-targets'),
+    });
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    // Core families still loaded.
+    expect(snapshot.dlos.length).toBeGreaterThan(0);
+    expect(snapshot.dmos.length).toBeGreaterThan(0);
+    expect(snapshot.progress?.state).toBe('complete');
+    for (const family of [
+      'segments', 'activations', 'activation-targets', 'identity-resolutions',
+      'data-graphs', 'data-actions', 'data-action-targets',
+    ] as const) {
+      const capability = snapshot.capabilities.find((entry) => entry.family === family);
+      expect(capability?.status, family).toBe('unsupported');
+      expect(capability?.message ?? '', family).toMatch(/bridge is too old/i);
+      const warnings = snapshot.warnings.filter((warning) => warning.family === family);
+      expect(warnings.length, family).toBeGreaterThan(0);
+      expect(warnings.every((warning) => warning.severity === 'info'), family).toBe(true);
+    }
+  });
+
   it('issues zero optional requests when optional families are turned off', async () => {
     const cli = fakeCli();
     const state = await createProgressiveDiscovery({
