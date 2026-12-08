@@ -11,6 +11,7 @@ import { PageIntro } from '../components/PageIntro.tsx';
 import { TransformDefinitionViewer } from '../components/transform/TransformDefinitionViewer.tsx';
 import { Badge, Button, CopyButton, DataTable, DetailDrawer, PaginatedList, SearchField, Tabs } from '../components/ui/index.ts';
 import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
+import { focusHref, pageForFocus } from '../lib/focusLink.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, safeDateText } from '../lib/inventory.ts';
 import { statusTone } from '../lib/statusTone.ts';
@@ -25,6 +26,7 @@ interface DataTransformExplorerProps {
   context: WorkspaceContext | null;
   focusObject?: FocusObject | null;
   onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
 function transformId(transform: DataTransform): string {
@@ -65,10 +67,18 @@ function OverviewField({ label, value, mono = false }: { label: string; value: s
   );
 }
 
-function ObjectRefList({ values, objects, empty }: {
+interface KnownObject {
+  apiName: string;
+  label?: string | null;
+  dataSpace?: string | null;
+  kind: 'dlo' | 'dmo';
+}
+
+function ObjectRefList({ values, objects, empty, onFocusObject }: {
   values: string[] | null | undefined;
-  objects: Array<{ apiName: string; label?: string | null; dataSpace?: string | null }>;
+  objects: KnownObject[];
   empty: string;
+  onFocusObject?: (target: FocusObject) => void;
 }) {
   if (!values || values.length === 0) return <p className="text-sm text-ink-soft">{empty}</p>;
   return (
@@ -79,9 +89,25 @@ function ObjectRefList({ values, objects, empty }: {
       container={(children) => <ul className="space-y-2">{children}</ul>}
       render={(value) => {
         const match = objects.find((object) => object.apiName === value);
+        const focus: FocusObject | null = match ? { kind: match.kind, apiName: match.apiName } : null;
         return (
           <li className="rounded-lg border border-line bg-surface-alt px-3 py-2.5">
-            <p className="mono text-sm text-ink">{value}</p>
+            {focus && onFocusObject ? (
+              <a
+                href={focusHref(pageForFocus(focus), focus)}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                  event.preventDefault();
+                  onFocusObject(focus);
+                }}
+                className="mono break-all text-sm text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+                title={`Open ${value}`}
+              >
+                {value}
+              </a>
+            ) : (
+              <p className="mono text-sm text-ink">{value}</p>
+            )}
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
               <Badge tone={match ? 'success' : 'neutral'} dot>
                 {match ? 'Known in inventory' : 'Referenced by transform metadata only'}
@@ -140,9 +166,10 @@ interface TransformDetailProps {
   transform: DataTransform;
   inventory: InventorySnapshot;
   onClose: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
-function TransformDetail({ context, transform, inventory, onClose }: TransformDetailProps) {
+function TransformDetail({ context, transform, inventory, onClose, onFocusObject }: TransformDetailProps) {
   const id = transformId(transform);
   const bundleQuery = useTransformBundle(context, id, transform, inventory.apiVersion);
   const preview = bundleQuery.isPlaceholderData;
@@ -157,9 +184,19 @@ function TransformDetail({ context, transform, inventory, onClose }: TransformDe
     schedule: 'not-started' as RetrievalStatus,
   };
   const messages = bundle?.messages ?? { detail: null, runHistory: null, schedule: null };
-  const knownObjects: InventorySnapshot['dlos'] | InventorySnapshot['dmos'] = [
-    ...inventory.dlos,
-    ...inventory.dmos,
+  const knownObjects: KnownObject[] = [
+    ...inventory.dlos.map((object) => ({
+      apiName: object.apiName,
+      label: object.label,
+      dataSpace: object.dataSpace,
+      kind: 'dlo' as const,
+    })),
+    ...inventory.dmos.map((object) => ({
+      apiName: object.apiName,
+      label: object.label,
+      dataSpace: object.dataSpace,
+      kind: 'dmo' as const,
+    })),
   ];
   const rawMetadata = detail.raw ?? detail;
 
@@ -251,6 +288,7 @@ function TransformDetail({ context, transform, inventory, onClose }: TransformDe
               values={detail.inputs}
               objects={knownObjects}
               empty="No input objects were returned by the source metadata."
+              onFocusObject={onFocusObject}
             />
           </div>
           <div>
@@ -259,6 +297,7 @@ function TransformDetail({ context, transform, inventory, onClose }: TransformDe
               values={detail.outputs}
               objects={knownObjects}
               empty="No output objects were returned by the source metadata."
+              onFocusObject={onFocusObject}
             />
           </div>
           <p className="text-xs text-ink-soft md:col-span-2">
@@ -377,7 +416,7 @@ function TransformDetail({ context, transform, inventory, onClose }: TransformDe
   );
 }
 
-export function DataTransformExplorer({ context, focusObject, onFocusHandled }: DataTransformExplorerProps) {
+export function DataTransformExplorer({ context, focusObject, onFocusHandled, onFocusObject }: DataTransformExplorerProps) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
@@ -615,6 +654,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
                 transform={selected}
                 inventory={inventory}
                 onClose={() => setSelectedApiName(null)}
+                onFocusObject={onFocusObject}
               />
             ) : null}
           </>

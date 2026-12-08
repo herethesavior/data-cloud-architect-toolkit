@@ -6,6 +6,7 @@ import {
   exportInventoryJson,
   exportInventoryMarkdown,
 } from '@dcat/exporters';
+import { mappingFocusKey } from '../lib/focusLink.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
 import { objectCategory, objectLinks, objectMarkdown } from '../lib/objectDetail.ts';
@@ -396,6 +397,15 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                           <ObjectLink targetKind="dmo" apiName={objectTarget('dmo', mapping.targetObject)} />
                         </div>
                         <p className="mt-1 text-xs text-ink-soft">{mapping.fieldMappings.length} field mappings</p>
+                        {onFocusObject ? (
+                          <button
+                            type="button"
+                            onClick={() => onFocusObject({ kind: 'mapping', apiName: mappingFocusKey(mapping) })}
+                            className="mt-1 text-xs font-semibold text-brand underline underline-offset-2"
+                          >
+                            Open mapping
+                          </button>
+                        ) : null}
                       </li>
                     )}
                   />

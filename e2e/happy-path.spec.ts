@@ -985,7 +985,7 @@ test('a data space chip opens the linked object in its family', async ({ page })
 
   await chip.click();
 
-  await expect(page).toHaveURL(/\/(dlos|dmos)$/);
+  await expect(page).toHaveURL(/\/(dlos|dmos)\?focus=/);
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(target);
@@ -1447,6 +1447,22 @@ test('Change Impact Analyzer shows grounded impact for a deep-linked target and 
   await expect(page.getByRole('button', { name: 'All paths' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(/depth=all/);
   await expect(page.getByRole('link', { name: /Open in Data Lineage Explorer/i }).first()).toBeVisible();
+});
+
+test('Change Impact cross-links open the exact item in its family', async ({ page }) => {
+  await openDemo(page);
+  await page.goto('/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct');
+
+  await expect(page.getByText('Direct dependencies')).toBeVisible();
+  await page.getByRole('link', { name: 'Open in Mapping Explorer' }).first().click();
+
+  await expect(page).toHaveURL(/\/mappings\?focus=/);
+  await expect(page.getByText('Opened from link')).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Field mappings' })).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/change-impact\?target=dlo/);
+  await expect(page.getByText('Direct dependencies')).toBeVisible();
 });
 
 test('contextual Analyze impact link opens Change Impact Analyzer for a field', async ({ page }) => {

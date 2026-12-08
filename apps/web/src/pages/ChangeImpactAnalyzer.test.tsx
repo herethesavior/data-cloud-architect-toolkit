@@ -16,7 +16,11 @@ const context = createWorkspaceContext('live', {
   orgId: '00DXX0000001PROD',
 })!;
 
-function renderAnalyzer(inventory: InventorySnapshot = structuredClone(demoInventory), onNavigate = vi.fn()) {
+function renderAnalyzer(
+  inventory: InventorySnapshot = structuredClone(demoInventory),
+  onNavigate = vi.fn(),
+  onFocusObject = vi.fn(),
+) {
   vi.spyOn(api, 'inventory').mockResolvedValue(inventory);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -33,11 +37,11 @@ function renderAnalyzer(inventory: InventorySnapshot = structuredClone(demoInven
         isRefreshingInventory: false,
         refreshError: '',
       }}>
-        <ChangeImpactAnalyzer context={context} onNavigate={onNavigate} />
+        <ChangeImpactAnalyzer context={context} onNavigate={onNavigate} onFocusObject={onFocusObject} />
       </InventoryActionsProvider>
     </QueryClientProvider>,
   );
-  return { onNavigate };
+  return { onNavigate, onFocusObject };
 }
 
 afterEach(() => {
@@ -67,6 +71,23 @@ describe('ChangeImpactAnalyzer', () => {
     expect(screen.getByRole('button', { name: '1 hop' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByRole('link', { name: /Open in Data Lineage Explorer/i }).length).toBeGreaterThan(0);
     expect(screen.getByText(/computed from the current inventory snapshot in this browser/i)).toBeInTheDocument();
+  });
+
+  it('links each result to the exact item behind it', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct');
+    const { onFocusObject } = renderAnalyzer();
+
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    const focusLink = screen.getAllByRole('link', { name: /Open in/i })
+      .find((link) => link.getAttribute('href')?.includes('focus='));
+    if (!focusLink) throw new Error('Item-level cross-link not found');
+    expect(focusLink.getAttribute('href')).toMatch(/^\/[a-z-]+\?focus=[a-z-]+%3A/);
+
+    fireEvent.click(focusLink);
+    expect(onFocusObject).toHaveBeenCalledWith(expect.objectContaining({
+      kind: expect.stringMatching(/^(dlo|dmo|stream|transform|mapping|relationship|lineage-node|lineage-edge)$/),
+      apiName: expect.any(String),
+    }));
   });
 
   it('honors a deep-linked field target and switches direction and depth', async () => {

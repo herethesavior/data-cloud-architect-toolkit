@@ -51,6 +51,14 @@ import {
 } from '../lib/lineageGraph.ts';
 import type { LineageFlowEdge, LineageFlowNode } from '../lib/lineageGraph.ts';
 import {
+  focusForLineageEdge,
+  focusForLineageNode,
+  focusHref,
+  pageForFocus,
+  sameFocusKey,
+} from '../lib/focusLink.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
+import {
   clearLineageViewState,
   loadLineageViewState,
   saveLineageViewState,
@@ -124,9 +132,20 @@ interface LineageViewProps {
   inventory: InventorySnapshot;
   freshness: ReactNode;
   onNavigate: (page: Page) => void;
+  focusObject?: FocusObject | null;
+  onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
-function DataLineageExplorerView({ context, inventory, freshness, onNavigate }: LineageViewProps) {
+function DataLineageExplorerView({
+  context,
+  inventory,
+  freshness,
+  onNavigate,
+  focusObject,
+  onFocusHandled,
+  onFocusObject,
+}: LineageViewProps) {
   const contextId = context?.contextId ?? 'none';
   const [initial] = useState(() => loadLineageViewState(contextId));
   const [kinds, setKinds] = useState<LineageNodeKind[]>(initial.kinds);
@@ -263,6 +282,41 @@ function DataLineageExplorerView({ context, inventory, freshness, onNavigate }: 
     setEdges((current) => current.map((candidate) => ({ ...candidate, selected: candidate.id === id })));
     setNodes((current) => current.map((node) => ({ ...node, selected: node.id === edge.source })));
   }, [edges, setEdges, setNodes]);
+
+  const pendingFocusRef = useRef<{ kind: 'lineage-node' | 'lineage-edge'; id: string } | null>(null);
+  const focusHandledRef = useRef(onFocusHandled);
+  focusHandledRef.current = onFocusHandled;
+
+  // A cross-family link must reach its step even when local filters would hide
+  // it. Reset the filters, then focus once the rebuilt graph contains the id.
+  useEffect(() => {
+    if (!focusObject || (focusObject.kind !== 'lineage-node' && focusObject.kind !== 'lineage-edge')) return;
+    const targetId = focusObject.kind === 'lineage-node'
+      ? fullGraph.nodes.find((node) => sameFocusKey(node.id, focusObject.apiName))?.id
+      : fullGraph.edges.find((edge) => sameFocusKey(edge.id, focusObject.apiName))?.id;
+    if (targetId) {
+      pendingFocusRef.current = { kind: focusObject.kind, id: targetId };
+      setKinds([...ALL_LINEAGE_NODE_KINDS]);
+      setConfidences([...ALL_LINEAGE_CONFIDENCES]);
+      setDataSpace(null);
+      setSearch('');
+    }
+    focusHandledRef.current?.();
+  }, [focusObject, fullGraph]);
+
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    if (pending.kind === 'lineage-node') {
+      if (!nodes.some((node) => node.id === pending.id)) return;
+      pendingFocusRef.current = null;
+      focusNode(pending.id);
+    } else {
+      if (!edges.some((edge) => edge.id === pending.id)) return;
+      pendingFocusRef.current = null;
+      focusEdge(pending.id);
+    }
+  }, [nodes, edges, focusNode, focusEdge]);
 
   const handleSelectionChange = useCallback(({ nodes: selectedNodes, edges: selectedEdges }: OnSelectionChangeParams<LineageFlowNode, LineageFlowEdge>) => {
     if (selectedNodes[0]) setSelectedNodeId(selectedNodes[0].id);
@@ -428,7 +482,16 @@ function DataLineageExplorerView({ context, inventory, freshness, onNavigate }: 
     ? visibleGraph.edges.find((edge) => edge.id === selectedEdgeId) ?? null
     : null;
   const selectedNodeFlow = selectedNodeId ? nodeById.get(selectedNodeId) : null;
-  const selectedPage = selectedGraphNode ? explorerFor(selectedGraphNode) : null;
+  const selectedFocus = selectedGraphNode
+    ? focusForLineageNode(selectedGraphNode)
+    : selectedGraphEdge
+      ? focusForLineageEdge(selectedGraphEdge)
+      : null;
+  const selectedPage = selectedGraphNode
+    ? explorerFor(selectedGraphNode)
+    : selectedFocus
+      ? pageForFocus(selectedFocus)
+      : null;
   const gaps = visibleGraph.gaps;
   const warningGaps = gaps.filter((gap) => gap.severity === 'warning').length;
 
@@ -747,8 +810,16 @@ function DataLineageExplorerView({ context, inventory, freshness, onNavigate }: 
                 ) : null}
                 {selectedPage ? (
                   <a
-                    href={pageHref(selectedPage)}
-                    onClick={(event) => navigateFromLink(event, selectedPage, onNavigate)}
+                    href={selectedFocus ? focusHref(selectedPage, selectedFocus) : pageHref(selectedPage)}
+                    onClick={(event) => {
+                      if (!selectedFocus || !onFocusObject) {
+                        navigateFromLink(event, selectedPage, onNavigate);
+                        return;
+                      }
+                      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      onFocusObject(selectedFocus);
+                    }}
                     className="text-xs font-semibold text-brand underline underline-offset-2"
                   >
                     Open in {PAGE_TITLES[selectedPage]} →
@@ -796,6 +867,23 @@ function DataLineageExplorerView({ context, inventory, freshness, onNavigate }: 
                   <p className="text-[11px] text-ink-faint">
                     {selectedGraphEdge.provenance.sourceEndpoint} · {selectedGraphEdge.provenance.retrievedAt}
                   </p>
+                ) : null}
+                {selectedPage && selectedFocus ? (
+                  <a
+                    href={focusHref(selectedPage, selectedFocus)}
+                    onClick={(event) => {
+                      if (!onFocusObject) {
+                        navigateFromLink(event, selectedPage, onNavigate);
+                        return;
+                      }
+                      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      onFocusObject(selectedFocus);
+                    }}
+                    className="text-xs font-semibold text-brand underline underline-offset-2"
+                  >
+                    Open in {PAGE_TITLES[selectedPage]} →
+                  </a>
                 ) : null}
               </div>
             ) : (
@@ -846,9 +934,15 @@ function DataLineageExplorerView({ context, inventory, freshness, onNavigate }: 
 export function DataLineageExplorer({
   context,
   onNavigate,
+  focusObject,
+  onFocusHandled,
+  onFocusObject,
 }: {
   context: WorkspaceContext | null;
   onNavigate: (page: Page) => void;
+  focusObject?: FocusObject | null;
+  onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }) {
   const query = useInventory(context);
   return (
@@ -860,6 +954,9 @@ export function DataLineageExplorer({
             inventory={inventory}
             freshness={freshness}
             onNavigate={onNavigate}
+            focusObject={focusObject}
+            onFocusHandled={onFocusHandled}
+            onFocusObject={onFocusObject}
           />
         </ReactFlowProvider>
       )}

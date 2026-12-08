@@ -4,7 +4,12 @@ import { useEffect, useState } from 'react';
  * Client-side paging shared by tables and card lists. The page is clamped while
  * rendering so a filter that shrinks the result set never flashes an empty page.
  */
-export function usePagination(itemCount: number, pageSize?: number, resetSignal?: unknown) {
+export function usePagination(
+  itemCount: number,
+  pageSize?: number,
+  resetSignal?: unknown,
+  jumpToPage?: number | null,
+) {
   const [page, setPage] = useState(1);
   const totalPages = pageSize && pageSize > 0
     ? Math.max(1, Math.ceil(itemCount / pageSize))
@@ -15,6 +20,11 @@ export function usePagination(itemCount: number, pageSize?: number, resetSignal?
   useEffect(() => {
     setPage(1);
   }, [resetSignal]);
+
+  // A cross-link can target a row beyond the first page.
+  useEffect(() => {
+    if (jumpToPage && jumpToPage >= 1) setPage(jumpToPage);
+  }, [jumpToPage]);
 
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage);

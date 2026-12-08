@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import {
   analyzeImpact,
   buildImpactTargets,
@@ -10,14 +10,15 @@ import {
 } from '@dcat/exporters';
 import type { ImpactAnalysis, ImpactDirection, ImpactDepth, ImpactItem, ImpactTarget } from '@dcat/exporters';
 import type { InventorySnapshot } from '@dcat/core';
-import { navigateFromLink } from '../components/AppShell.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
+import { focusForImpactItem, focusHref, lineageFocusForImpactItem } from '../lib/focusLink.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
-import { PAGE_TITLES, pageHref, pagePath } from '../navigation.ts';
+import { PAGE_TITLES, pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 
 interface ImpactParams {
@@ -55,6 +56,7 @@ function writeImpactParams(patch: Partial<ImpactParams>, mode: 'push' | 'replace
 interface ChangeImpactAnalyzerProps {
   context: WorkspaceContext | null;
   onNavigate: (page: Page) => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
 const directionOptions: { value: ImpactDirection; label: string }[] = [
@@ -114,12 +116,26 @@ function groupItems(items: ImpactItem[]): { group: ImpactItem['group']; label: s
 function ResultCard({
   item,
   onNavigate,
+  onFocusObject,
 }: {
   item: ImpactItem;
   onNavigate: (page: Page) => void;
+  onFocusObject?: (target: FocusObject) => void;
 }) {
   const certainty = certaintyLabel(item);
   const explorerPage = item.explorer === 'dictionary' ? 'dictionary' : (item.explorer as Page);
+  const explorerFocus = focusForImpactItem(item);
+  const lineageFocus = lineageFocusForImpactItem(item);
+  const openFocus = (
+    event: MouseEvent<HTMLAnchorElement>,
+    page: Page,
+    focus: FocusObject | null,
+  ) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    if (focus && onFocusObject) onFocusObject(focus);
+    else onNavigate(page);
+  };
   return (
     <li className="rounded-lg border border-line bg-surface-alt p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -148,20 +164,24 @@ function ResultCard({
         </ol>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-3">
-        <a
-          href={pageHref(explorerPage)}
-          onClick={(event) => navigateFromLink(event, explorerPage, onNavigate)}
-          className="text-xs font-semibold text-brand underline underline-offset-2"
-        >
-          Open in {PAGE_TITLES[explorerPage]}
-        </a>
-        <a
-          href={pageHref('lineage')}
-          onClick={(event) => navigateFromLink(event, 'lineage', onNavigate)}
-          className="text-xs font-semibold text-brand underline underline-offset-2"
-        >
-          Open in Data Lineage Explorer
-        </a>
+        {item.explorer !== 'lineage' && (explorerFocus || item.explorer === 'dictionary') ? (
+          <a
+            href={explorerFocus ? focusHref(explorerPage, explorerFocus) : pagePath(explorerPage)}
+            onClick={(event) => openFocus(event, explorerPage, explorerFocus)}
+            className="text-xs font-semibold text-brand underline underline-offset-2"
+          >
+            Open in {PAGE_TITLES[explorerPage]}
+          </a>
+        ) : null}
+        {lineageFocus ? (
+          <a
+            href={focusHref('lineage', lineageFocus)}
+            onClick={(event) => openFocus(event, 'lineage', lineageFocus)}
+            className="text-xs font-semibold text-brand underline underline-offset-2"
+          >
+            Open in Data Lineage Explorer
+          </a>
+        ) : null}
       </div>
     </li>
   );
@@ -171,10 +191,12 @@ function AnalyzerView({
   inventory,
   freshness,
   onNavigate,
+  onFocusObject,
 }: {
   inventory: InventorySnapshot;
   freshness: ReactNode;
   onNavigate: (page: Page) => void;
+  onFocusObject?: (target: FocusObject) => void;
 }) {
   const [params, setParams] = useState<ImpactParams>(readImpactParams);
   const [search, setSearch] = useState('');
@@ -359,7 +381,7 @@ function AnalyzerView({
                     getKey={(item) => `${item.group}:${item.id}:${item.direction}`}
                     container={(children) => <ul className="space-y-3">{children}</ul>}
                     render={(item) => (
-                      <ResultCard item={item} onNavigate={onNavigate} />
+                      <ResultCard item={item} onNavigate={onNavigate} onFocusObject={onFocusObject} />
                     )}
                   />
                 </Panel>
@@ -376,12 +398,17 @@ function AnalyzerView({
   );
 }
 
-export function ChangeImpactAnalyzer({ context, onNavigate }: ChangeImpactAnalyzerProps) {
+export function ChangeImpactAnalyzer({ context, onNavigate, onFocusObject }: ChangeImpactAnalyzerProps) {
   const query = useInventory(context);
   return (
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => (
-        <AnalyzerView inventory={inventory} freshness={freshness} onNavigate={onNavigate} />
+        <AnalyzerView
+          inventory={inventory}
+          freshness={freshness}
+          onNavigate={onNavigate}
+          onFocusObject={onFocusObject}
+        />
       )}
     </InventoryBoundary>
   );

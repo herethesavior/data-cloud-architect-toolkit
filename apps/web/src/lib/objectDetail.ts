@@ -4,9 +4,22 @@ import { sameName } from './inventory.ts';
 export type ExplorerObject = DataLakeObject | DataModelObject;
 export type ExplorerKind = 'dlo' | 'dmo';
 
-/** Request from global search to open a specific drawer after navigation. */
+/**
+ * Request from search or a cross-family link to open a specific item after
+ * navigation. `apiName` holds the native key for the target explorer: an object
+ * or stream API name, a mapping key, a relationship id, or a lineage node/edge id.
+ */
+export type FocusKind =
+  | ExplorerKind
+  | 'stream'
+  | 'transform'
+  | 'mapping'
+  | 'relationship'
+  | 'lineage-node'
+  | 'lineage-edge';
+
 export interface FocusObject {
-  kind: ExplorerKind | 'stream' | 'transform';
+  kind: FocusKind;
   apiName: string;
 }
 

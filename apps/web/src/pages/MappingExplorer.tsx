@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DataMapping } from '@dcat/core';
 import {
   downloadTextFile,
@@ -8,6 +8,7 @@ import {
 } from '@dcat/exporters';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, sameName } from '../lib/inventory.ts';
+import { mappingFocusKey, sameFocusKey } from '../lib/focusLink.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
@@ -46,13 +47,36 @@ const fieldColumns: DataTableColumn<FieldMapping>[] = [
   },
 ];
 
-export function MappingExplorer({ context, onFocusObject }: {
+export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusObject }: {
   context: WorkspaceContext | null;
+  focusObject?: FocusObject | null;
+  onFocusHandled?: () => void;
   onFocusObject?: (target: FocusObject) => void;
 }) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const focusHandledRef = useRef(onFocusHandled);
+  focusHandledRef.current = onFocusHandled;
+
+  useEffect(() => {
+    if (!focusObject || focusObject.kind !== 'mapping' || !query.isSuccess) return;
+    const mapping = query.data?.mappings.find((entry) => sameFocusKey(mappingFocusKey(entry), focusObject.apiName));
+    if (mapping) {
+      const key = mappingFocusKey(mapping);
+      setFocusedKey(key);
+      setExpanded((current) => new Set(current).add(key));
+      setSearch('');
+    }
+    focusHandledRef.current?.();
+  }, [focusObject, query.isSuccess, query.data]);
+
+  useEffect(() => {
+    if (!focusedKey) return;
+    document.querySelector('[data-focused="true"]')?.scrollIntoView?.({ block: 'center' });
+  }, [focusedKey]);
 
   return (
     <InventoryBoundary query={query} context={context}>
@@ -161,46 +185,70 @@ export function MappingExplorer({ context, onFocusObject }: {
               <PaginatedList
                 items={mappings}
                 pageSize={50}
-                getKey={(mapping, index) => mapping.apiName ?? `${mapping.sourceObject}-${mapping.targetObject}-${index}`}
+                getKey={(mapping) => mappingFocusKey(mapping)}
+                focusKey={focusedKey}
                 container={(children) => <div className="grid gap-4 xl:grid-cols-2">{children}</div>}
-                render={(mapping) => (
-                  <Panel padded={false}>
-                    <div className="p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Badge tone="neutral">Mapping</Badge>
-                        <span className="mono truncate text-ink-faint">{mapping.apiName ?? 'unnamed mapping'}</span>
-                      </div>
+                render={(mapping) => {
+                  const key = mappingFocusKey(mapping);
+                  const isFocused = sameFocusKey(key, focusedKey);
+                  return (
+                    <Panel
+                      padded={false}
+                      className={isFocused ? 'border-brand ring-1 ring-brand/30' : ''}
+                      data-focused={isFocused ? 'true' : undefined}
+                    >
+                      <div className="p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Badge tone="neutral">Mapping</Badge>
+                            {isFocused ? <Badge tone="brand">Opened from link</Badge> : null}
+                          </div>
+                          <span className="mono truncate text-ink-faint">{mapping.apiName ?? 'unnamed mapping'}</span>
+                        </div>
 
-                      <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-                        <div className="rounded-lg bg-surface-alt px-3 py-2.5">
-                          <p className="label-xs">Source</p>
-                          <ObjectName kind="dlo" value={mapping.sourceObject} />
+                        <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+                          <div className="rounded-lg bg-surface-alt px-3 py-2.5">
+                            <p className="label-xs">Source</p>
+                            <ObjectName kind="dlo" value={mapping.sourceObject} />
+                          </div>
+                          <Icon name="arrowRight" size={18} className="mx-auto rotate-90 text-brand sm:rotate-0" />
+                          <div className="rounded-lg bg-surface-alt px-3 py-2.5">
+                            <p className="label-xs">Target</p>
+                            <ObjectName kind="dmo" value={mapping.targetObject} />
+                          </div>
                         </div>
-                        <Icon name="arrowRight" size={18} className="mx-auto rotate-90 text-brand sm:rotate-0" />
-                        <div className="rounded-lg bg-surface-alt px-3 py-2.5">
-                          <p className="label-xs">Target</p>
-                          <ObjectName kind="dmo" value={mapping.targetObject} />
-                        </div>
-                      </div>
 
-                      <details className="group mt-4">
-                        <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg border border-line-strong px-3 py-2 text-sm font-medium text-ink hover:bg-surface-alt [&::-webkit-details-marker]:hidden">
-                          <span>{mapping.fieldMappings.length} field mappings</span>
-                          <Icon name="chevronDown" size={16} className="text-ink-soft transition-transform group-open:rotate-180" />
-                        </summary>
-                        <div className="mt-3 overflow-x-auto rounded-lg border border-line">
-                          <DataTable
-                            columns={fieldColumns}
-                            rows={mapping.fieldMappings}
-                            getRowKey={(field) => `${field.sourceField}-${field.targetField}`}
-                            ariaLabel="Field mappings"
-                            pageSize={50}
-                          />
-                        </div>
-                      </details>
-                    </div>
-                  </Panel>
-                )}
+                        <details
+                          className="group mt-4"
+                          open={expanded.has(key)}
+                          onToggle={(event) => {
+                            const isOpen = event.currentTarget.open;
+                            setExpanded((current) => {
+                              const next = new Set(current);
+                              if (isOpen) next.add(key);
+                              else next.delete(key);
+                              return next;
+                            });
+                          }}
+                        >
+                          <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg border border-line-strong px-3 py-2 text-sm font-medium text-ink hover:bg-surface-alt [&::-webkit-details-marker]:hidden">
+                            <span>{mapping.fieldMappings.length} field mappings</span>
+                            <Icon name="chevronDown" size={16} className="text-ink-soft transition-transform group-open:rotate-180" />
+                          </summary>
+                          <div className="mt-3 overflow-x-auto rounded-lg border border-line">
+                            <DataTable
+                              columns={fieldColumns}
+                              rows={mapping.fieldMappings}
+                              getRowKey={(field) => `${field.sourceField}-${field.targetField}`}
+                              ariaLabel="Field mappings"
+                              pageSize={50}
+                            />
+                          </div>
+                        </details>
+                      </div>
+                    </Panel>
+                  );
+                }}
               />
             )}
           </>
