@@ -13,11 +13,11 @@ const stageLabels: Record<LineageNodeKind, string> = {
   dmo: 'DMO',
   graph: 'GRAPH',
   dataaction: 'ACTION',
-  actiontarget: 'TARGET',
+  actiontarget: 'ACTION TARGET',
   insight: 'INSIGHT',
   segment: 'SEGMENT',
   activation: 'ACTIVATION',
-  target: 'TARGET',
+  target: 'ACT. TARGET',
   external: 'GAP',
 };
 

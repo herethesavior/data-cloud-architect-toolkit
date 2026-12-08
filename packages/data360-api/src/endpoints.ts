@@ -191,6 +191,12 @@ export function buildExpectedCountPath(family: ResourceFamily, apiVersion: strin
   if (family === 'activations' || family === 'activation-targets') {
     return `${buildData360Path(family, apiVersion)}?batchSize=1&offset=0`;
   }
+  // No-paging families have no safe count probe: sending limit/batchSize
+  // would send a parameter their contract must never receive.
+  if (family === 'identity-resolutions' || family === 'data-graphs'
+    || family === 'data-actions' || family === 'data-action-targets') {
+    return null;
+  }
   // A count probe contains no rows, but a Medium transform can still be large
   // enough to trip the CLI output cap. Small is sufficient for `totalSize`.
   if (family === 'data-transforms') return buildDataTransformPath(apiVersion, 0, true);

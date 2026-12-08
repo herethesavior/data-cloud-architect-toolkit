@@ -1147,14 +1147,27 @@ describe('progressive discovery', () => {
     await drain(state);
     const snapshot = progressiveSnapshot(state);
 
-    expect(cli.calls.some((path) => path.includes('/calculated-insights'))).toBe(false);
-    expect(cli.calls.some((path) => path.includes('/segments'))).toBe(false);
+    for (const marker of [
+      '/calculated-insights', '/segments', '/activations', '/activation-targets',
+      '/identity-resolutions', '/data-graphs', '/data-actions', '/data-action-targets',
+    ]) {
+      expect(cli.calls.some((path) => path.includes(marker)), marker).toBe(false);
+    }
     expect(snapshot.calculatedInsights).toEqual([]);
     expect(snapshot.segments).toEqual([]);
-    const insights = snapshot.capabilities.find((capability) => capability.family === 'calculated-insights');
-    expect(insights).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
-    const segments = snapshot.capabilities.find((capability) => capability.family === 'segments');
-    expect(segments).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    expect(snapshot.activations).toEqual([]);
+    expect(snapshot.activationTargets).toEqual([]);
+    expect(snapshot.identityResolutions).toEqual([]);
+    expect(snapshot.dataGraphs).toEqual([]);
+    expect(snapshot.dataActions).toEqual([]);
+    expect(snapshot.dataActionTargets).toEqual([]);
+    for (const family of [
+      'calculated-insights', 'segments', 'activations', 'activation-targets',
+      'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+    ] as const) {
+      const capability = snapshot.capabilities.find((entry) => entry.family === family);
+      expect(capability, family).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    }
     expect(snapshot.progress?.state).toBe('complete');
   });
 

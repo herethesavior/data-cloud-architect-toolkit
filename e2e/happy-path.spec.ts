@@ -612,7 +612,7 @@ test('switching live to demo clears live org setup state and disables live contr
   await expect(page.locator('header').getByText('DEMO DATA', { exact: true })).toBeVisible();
   await expect(page.getByText(/Demo mode runs on labelled sample data/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect org' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Re-check CLI' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Refresh status' })).toBeDisabled();
   await expect(alias).toHaveValue('my-data360-org');
   await expect(page.getByText('live-org-alias')).toHaveCount(0);
   await expect(page.getByText(/Finish setup to view live inventory/)).toHaveCount(0);
@@ -620,6 +620,8 @@ test('switching live to demo clears live org setup state and disables live contr
 
 test('settings re-check CLI applies the refreshed status over a stale health read', async ({ page }) => {
   const state = createConnectorState();
+  state.mode = 'live';
+  await seedLiveMode(page);
   await mockConnector(page, state);
   const refreshed = { installed: true, version: '2.117.0', error: null };
   // The passive health read keeps reporting the previous CLI, as an in-flight
@@ -631,7 +633,7 @@ test('settings re-check CLI applies the refreshed status over a stale health rea
   await page.goto('/');
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
 
-  expect(await page.getByText('v2.116.6', { exact: true }).isVisible()).toBe(true);
+  await expect(page.getByText('v2.116.6', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Re-check CLI' }).click();
 
   await expect(page.getByText('v2.117.0', { exact: true })).toBeVisible();

@@ -122,41 +122,48 @@ function OverviewField({ label, value, hint, mono = false }: {
 function ObjectLink({ inventory, name, kind, label, onFocusObject }: {
   inventory: InventorySnapshot;
   name: string | null | undefined;
-  kind: 'dlo' | 'dmo' | 'segment' | 'activation' | 'graph' | 'dataaction' | 'actiontarget' | 'target' | 'identity' | 'insight';
+  kind: 'object' | 'segment' | 'activation' | 'graph' | 'dataaction' | 'actiontarget' | 'target' | 'identity' | 'insight';
   label?: string;
   onFocusObject?: (target: FocusObject) => void;
 }) {
   const trimmed = name?.trim();
   if (!trimmed) return <span className="text-ink-soft">Not named</span>;
-  const known = {
-    dlo: () => inventory.dlos.some((entry) => sameName(entry.apiName, trimmed)),
-    dmo: () => inventory.dmos.some((entry) => sameName(entry.apiName, trimmed)),
-    segment: () => (inventory.segments ?? []).some((entry) => sameName(entry.apiName, trimmed)),
-    activation: () => (inventory.activations ?? []).some((entry) =>
-      sameName(entry.developerName, trimmed) || sameName(entry.id, trimmed) || sameName(entry.name, trimmed)),
-    graph: () => (inventory.dataGraphs ?? []).some((entry) => sameName(entry.developerName, trimmed)),
-    dataaction: () => (inventory.dataActions ?? []).some((entry) => sameName(entry.developerName, trimmed)),
-    actiontarget: () => (inventory.dataActionTargets ?? []).some((entry) => sameName(entry.apiName, trimmed)),
-    target: () => (inventory.activationTargets ?? []).some((entry) =>
-      sameName(entry.id, trimmed) || sameName(entry.name, trimmed)),
-    identity: () => (inventory.identityResolutions ?? []).some((entry) =>
-      sameName(entry.rulesetId, trimmed) || sameName(entry.id, trimmed) || sameName(entry.label, trimmed)),
-    insight: () => (inventory.calculatedInsights ?? []).some((entry) => sameName(entry.apiName, trimmed)),
-  }[kind]();
 
-  const focusKind: FocusKind | null = kind === 'dlo' ? 'dlo'
-    : kind === 'dmo' ? 'dmo'
-      : kind === 'segment' ? 'segment'
-        : kind === 'activation' ? 'activation'
-          : kind === 'graph' ? 'data-graph'
-            : kind === 'dataaction' ? 'data-action'
-              : kind === 'actiontarget' ? 'data-action-target'
-                : kind === 'target' ? 'activation-target'
-                  : kind === 'identity' ? 'identity-resolution'
-                    : kind === 'insight' ? 'insight'
-                      : null;
+  // Generic object names resolve DLO then DMO, exactly like lineage does;
+  // family-specific kinds only match their own family.
+  const resolve = (): FocusKind | null => {
+    switch (kind) {
+      case 'object':
+        if (inventory.dlos.some((entry) => sameName(entry.apiName, trimmed))) return 'dlo';
+        if (inventory.dmos.some((entry) => sameName(entry.apiName, trimmed))) return 'dmo';
+        return null;
+      case 'segment':
+        return (inventory.segments ?? []).some((entry) => sameName(entry.apiName, trimmed)) ? 'segment' : null;
+      case 'activation':
+        return (inventory.activations ?? []).some((entry) =>
+          sameName(entry.developerName, trimmed) || sameName(entry.id, trimmed) || sameName(entry.name, trimmed))
+          ? 'activation' : null;
+      case 'graph':
+        return (inventory.dataGraphs ?? []).some((entry) => sameName(entry.developerName, trimmed)) ? 'data-graph' : null;
+      case 'dataaction':
+        return (inventory.dataActions ?? []).some((entry) => sameName(entry.developerName, trimmed)) ? 'data-action' : null;
+      case 'actiontarget':
+        return (inventory.dataActionTargets ?? []).some((entry) => sameName(entry.apiName, trimmed)) ? 'data-action-target' : null;
+      case 'target':
+        return (inventory.activationTargets ?? []).some((entry) =>
+          sameName(entry.id, trimmed) || sameName(entry.name, trimmed)) ? 'activation-target' : null;
+      case 'identity':
+        return (inventory.identityResolutions ?? []).some((entry) =>
+          sameName(entry.rulesetId, trimmed) || sameName(entry.id, trimmed) || sameName(entry.label, trimmed))
+          ? 'identity-resolution' : null;
+      case 'insight':
+        return (inventory.calculatedInsights ?? []).some((entry) => sameName(entry.apiName, trimmed)) ? 'insight' : null;
+    }
+  };
+
+  const focusKind = resolve();
   const display = label ?? trimmed;
-  if (known && focusKind && onFocusObject) {
+  if (focusKind && onFocusObject) {
     const page: Page = focusKind === 'dlo' ? 'dlos'
       : focusKind === 'dmo' ? 'dmos'
         : 'audiences';
@@ -252,7 +259,7 @@ function SummaryStrip({ items, spaces, statuses }: {
   items: number; spaces: string[]; statuses: string[];
 }) {
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-ink-soft" role="status">
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
       <Badge tone="brand">{items} loaded</Badge>
       <span>{spaces.length} data space{spaces.length === 1 ? '' : 's'}: {spaces.join(', ') || 'none recorded'}</span>
       {statuses.length > 0 ? <span>Statuses: {statuses.join(', ')}</span> : null}
@@ -620,7 +627,7 @@ function renderTab(
                 </button>
               ),
             },
-            { key: 'source', header: 'Built on', sortValue: (s) => s.segmentOnApiName ?? '', render: (s) => <ObjectLink inventory={inventory} name={s.segmentOnApiName} kind="dmo" onFocusObject={onFocusObject} /> },
+            { key: 'source', header: 'Built on', sortValue: (s) => s.segmentOnApiName ?? '', render: (s) => <ObjectLink inventory={inventory} name={s.segmentOnApiName} kind="object" onFocusObject={onFocusObject} /> },
             { key: 'status', header: 'Status', sortValue: (s) => s.segmentStatus ?? '', render: (s) => <Badge tone={statusTone(s.segmentStatus)}>{text(s.segmentStatus, 'Status unknown')}</Badge> },
             { key: 'space', header: 'Data space', hideBelow: 'md', sortValue: (s) => s.dataSpace ?? '', render: (s) => <span className="text-sm text-ink-soft">{text(s.dataSpace)}</span> },
           ]}
@@ -640,7 +647,7 @@ function renderTab(
                 <SectionHeading title="Links" />
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                   <span className="text-ink-soft">Built on</span>
-                  <ObjectLink inventory={inventory} name={segment.segmentOnApiName} kind="dmo" onFocusObject={onFocusObject} />
+                  <ObjectLink inventory={inventory} name={segment.segmentOnApiName} kind="object" onFocusObject={onFocusObject} />
                   <LineageLink inventory={inventory} nodeId={`segment:${segment.apiName}`} label="Open in Lineage" onFocusObject={onFocusObject} />
                 </div>
                 {segment.segmentMembershipTable ? (
@@ -816,7 +823,7 @@ function renderTab(
                 );
               },
             },
-            { key: 'object', header: 'Primary object', sortValue: (r) => r.objectApiName ?? '', render: (r) => <ObjectLink inventory={inventory} name={r.objectApiName} kind="dlo" onFocusObject={onFocusObject} /> },
+            { key: 'object', header: 'Primary object', sortValue: (r) => r.objectApiName ?? '', render: (r) => <ObjectLink inventory={inventory} name={r.objectApiName} kind="object" onFocusObject={onFocusObject} /> },
             { key: 'status', header: 'Status', sortValue: (r) => r.rulesetStatus ?? '', render: (r) => <Badge tone={statusTone(r.rulesetStatus)}>{text(r.rulesetStatus, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(ruleset, close) => {
@@ -835,13 +842,13 @@ function renderTab(
                 <div>
                   <SectionHeading title="Links" />
                   <div className="mt-3 space-y-2 text-sm">
-                    <p><span className="text-ink-soft">Primary object: </span><ObjectLink inventory={inventory} name={ruleset.objectApiName} kind="dlo" onFocusObject={onFocusObject} /></p>
-                    <p><span className="text-ink-soft">Secondary DMO: </span><ObjectLink inventory={inventory} name={ruleset.secondaryDmo} kind="dmo" onFocusObject={onFocusObject} /></p>
+                    <p><span className="text-ink-soft">Primary object: </span><ObjectLink inventory={inventory} name={ruleset.objectApiName} kind="object" onFocusObject={onFocusObject} /></p>
+                    <p><span className="text-ink-soft">Secondary DMO: </span><ObjectLink inventory={inventory} name={ruleset.secondaryDmo} kind="object" onFocusObject={onFocusObject} /></p>
                     {(ruleset.reconciliationRules ?? []).map((rule, index) => (
                       <p key={index}>
                         <span className="text-ink-soft">Unified DMO: </span>
-                        <ObjectLink inventory={inventory} name={rule.unifiedDmoName} kind="dmo" onFocusObject={onFocusObject} />
-                        {rule.linkDmoName ? (<><span className="text-ink-soft"> · Link DMO: </span><ObjectLink inventory={inventory} name={rule.linkDmoName} kind="dmo" onFocusObject={onFocusObject} /></>) : null}
+                        <ObjectLink inventory={inventory} name={rule.unifiedDmoName} kind="object" onFocusObject={onFocusObject} />
+                        {rule.linkDmoName ? (<><span className="text-ink-soft"> · Link DMO: </span><ObjectLink inventory={inventory} name={rule.linkDmoName} kind="object" onFocusObject={onFocusObject} /></>) : null}
                       </p>
                     ))}
                     <LineageLink inventory={inventory} nodeId={`identity:${identity}`} label="Open in Lineage" onFocusObject={onFocusObject} />
@@ -882,7 +889,7 @@ function renderTab(
                 </button>
               ),
             },
-            { key: 'primary', header: 'Primary object', sortValue: (g) => g.primaryObjectName ?? '', render: (g) => <ObjectLink inventory={inventory} name={g.primaryObjectName} kind="dmo" onFocusObject={onFocusObject} /> },
+            { key: 'primary', header: 'Primary object', sortValue: (g) => g.primaryObjectName ?? '', render: (g) => <ObjectLink inventory={inventory} name={g.primaryObjectName} kind="object" onFocusObject={onFocusObject} /> },
             { key: 'status', header: 'Status', sortValue: (g) => g.status ?? '', render: (g) => <Badge tone={statusTone(g.status)}>{text(g.status, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(graph, close) => (
@@ -899,10 +906,10 @@ function renderTab(
               <div>
                 <SectionHeading title="Links" />
                 <div className="mt-3 space-y-2 text-sm">
-                  <p><span className="text-ink-soft">Primary object: </span><ObjectLink inventory={inventory} name={graph.primaryObjectName} kind="dmo" onFocusObject={onFocusObject} /></p>
-                  <p><span className="text-ink-soft">Member DMO: </span><ObjectLink inventory={inventory} name={graph.memberDmoName} kind="dmo" onFocusObject={onFocusObject} /></p>
+                  <p><span className="text-ink-soft">Primary object: </span><ObjectLink inventory={inventory} name={graph.primaryObjectName} kind="object" onFocusObject={onFocusObject} /></p>
+                  <p><span className="text-ink-soft">Member DMO: </span><ObjectLink inventory={inventory} name={graph.memberDmoName} kind="object" onFocusObject={onFocusObject} /></p>
                   {(graph.relatedObjectNames ?? []).map((name) => (
-                    <p key={name}><span className="text-ink-soft">Related: </span><ObjectLink inventory={inventory} name={name} kind="dmo" onFocusObject={onFocusObject} /></p>
+                    <p key={name}><span className="text-ink-soft">Related: </span><ObjectLink inventory={inventory} name={name} kind="object" onFocusObject={onFocusObject} /></p>
                   ))}
                   <LineageLink inventory={inventory} nodeId={`graph:${graph.developerName}`} label="Open in Lineage" onFocusObject={onFocusObject} />
                 </div>
@@ -963,7 +970,7 @@ function renderTab(
                 <SectionHeading title="Links" />
                 <div className="mt-3 space-y-2 text-sm">
                   {(insight.sources ?? []).map((name) => (
-                    <p key={name}><span className="text-ink-soft">Source: </span><ObjectLink inventory={inventory} name={name} kind="dmo" onFocusObject={onFocusObject} /></p>
+                    <p key={name}><span className="text-ink-soft">Source: </span><ObjectLink inventory={inventory} name={name} kind="object" onFocusObject={onFocusObject} /></p>
                   ))}
                   <LineageLink inventory={inventory} nodeId={`insight:${insight.apiName}`} label="Open in Lineage" onFocusObject={onFocusObject} />
                 </div>
@@ -1021,7 +1028,7 @@ function renderTab(
                 <SectionHeading title="Links" />
                 <div className="mt-3 space-y-2 text-sm">
                   {(action.sources ?? []).map((source, index) => (
-                    <p key={`${source.objectName}-${index}`}><span className="text-ink-soft">Source: </span><ObjectLink inventory={inventory} name={source.objectName} kind="dmo" onFocusObject={onFocusObject} /></p>
+                    <p key={`${source.objectName}-${index}`}><span className="text-ink-soft">Source: </span><ObjectLink inventory={inventory} name={source.objectName} kind="object" onFocusObject={onFocusObject} /></p>
                   ))}
                   {(action.dataGraphNames ?? []).map((name) => (
                     <p key={name}><span className="text-ink-soft">Data graph: </span><ObjectLink inventory={inventory} name={name} kind="graph" onFocusObject={onFocusObject} /></p>

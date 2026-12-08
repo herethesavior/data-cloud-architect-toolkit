@@ -708,10 +708,12 @@ function identityFor(family: AnyFamily, item: unknown): string {
   }
   if (typeof item === 'object' && item !== null) {
     const record = item as Record<string, unknown>;
-    if (typeof record.apiName === 'string' && record.apiName) return record.apiName;
-    if (typeof record.developerName === 'string' && record.developerName) return record.developerName;
-    if (typeof record.id === 'string' && record.id) return record.id;
-    if (typeof record.rulesetId === 'string' && record.rulesetId) return record.rulesetId;
+    // Prefixed keys (like the batch path and the browser merge) so an id can
+    // never collide with another row's developer name across data spaces.
+    for (const keyField of ['apiName', 'developerName', 'id', 'rulesetId'] as const) {
+      const value = record[keyField];
+      if (typeof value === 'string' && value) return `${keyField}:${value}`;
+    }
   }
   return JSON.stringify(item);
 }
@@ -2457,6 +2459,31 @@ export function restartProgressiveDiscovery(
   if (scope.has('mappings')) delete state.phaseStartedAt['mapping-lookups'];
   if (scope.has('dmos')) delete state.phaseStartedAt['relationship-lookups'];
   recompute(state);
+}
+
+/**
+ * Apply a Settings opt-out change to a live session. Turning optional
+ * families off abandons pending chains (reported not-started); turning them
+ * back on reopens abandoned families so the next advance can start them.
+ */
+export function setIncludeOptionalFamilies(state: ProgressiveDiscoveryState, include: boolean | undefined): void {
+  if (include === undefined || state.options.includeOptionalFamilies === include) return;
+  state.options.includeOptionalFamilies = include;
+  if (include) {
+    for (const family of OPTIONAL_FAMILIES) {
+      const optional = state.optionalFamilies[family];
+      if (optional.abandoned) {
+        optional.abandoned = false;
+        optional.started = false;
+        optional.tasks = [];
+      }
+    }
+  } else {
+    for (const family of OPTIONAL_FAMILIES) {
+      const optional = state.optionalFamilies[family];
+      if (!optional.started) optional.abandoned = true;
+    }
+  }
 }
 
 export function isProgressiveDiscoveryActive(state: ProgressiveDiscoveryState): boolean {

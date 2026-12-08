@@ -182,7 +182,7 @@ function baseEdge(edge: Omit<LineageEdge, 'fieldLinks' | 'relationshipCertainty'
   return { ...edge, fieldLinks: [], relationshipCertainty: null, cardinality: null };
 }
 
-/** Derives one grounded flow graph from the seven metadata families in a snapshot. */
+/** Derives one grounded flow graph from the metadata families in a snapshot. */
 export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
   const index = buildObjectIndex(inventory);
   const nodes: LineageNode[] = [];

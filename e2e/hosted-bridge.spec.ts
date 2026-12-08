@@ -279,6 +279,30 @@ function bridgeStatus(state: HostedState, origin: string) {
   };
 }
 
+/** Bridges before the deferred families strip them from served snapshots entirely. */
+const OLD_BRIDGE_OPTIONAL_FAMILIES: readonly string[] = [
+  'calculated-insights', 'segments', 'activations', 'activation-targets',
+  'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+];
+
+function stripOptionalFamiliesForOldBridge(snapshot: InventorySnapshot, agentVersion: string | null): InventorySnapshot {
+  if (agentVersion && compareVersions(agentVersion, '0.4.0') >= 0) return snapshot;
+  const older = structuredClone(snapshot);
+  for (const field of OLD_BRIDGE_OPTIONAL_FAMILIES.map((family) => FAMILY_FIELDS[family as keyof typeof FAMILY_FIELDS])) {
+    (older[field] as unknown[]) = [];
+  }
+  older.capabilities = older.capabilities.filter((capability) =>
+    !OLD_BRIDGE_OPTIONAL_FAMILIES.includes(capability.family));
+  if (older.progress) {
+    older.progress = {
+      ...older.progress,
+      families: older.progress.families.filter((family) =>
+        !OLD_BRIDGE_OPTIONAL_FAMILIES.includes(family.family)),
+    };
+  }
+  return older;
+}
+
 function resultFor(state: HostedState, operation: RelayOperation): unknown {
   switch (operation.operation) {
     case 'cli.status':
@@ -305,11 +329,16 @@ function resultFor(state: HostedState, operation: RelayOperation): unknown {
       if (!state.orgs.some((entry) => entry.alias === org.alias)) state.orgs = [...state.orgs, org];
       return org;
     }
-    case 'inventory.get':
-      return state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
+    case 'inventory.get': {
+      const snapshot = state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
+      return stripOptionalFamiliesForOldBridge(snapshot, state.agentVersion);
+    }
     case 'inventory.start': {
       const scripted = state.inventorySequence?.[0];
-      const snapshot = scripted ?? state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
+      const snapshot = stripOptionalFamiliesForOldBridge(
+        scripted ?? state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO'),
+        state.agentVersion,
+      );
       state.inventories[operation.alias] = snapshot;
       return {
         sessionId: scripted?.progress?.sessionId ?? `e2e-${operation.alias}`,
@@ -320,7 +349,10 @@ function resultFor(state: HostedState, operation: RelayOperation): unknown {
       const lastIndex = (state.inventorySequence?.length ?? 1) - 1;
       state.inventoryStep = Math.min(state.inventoryStep + 1, lastIndex);
       const scripted = state.inventorySequence?.[state.inventoryStep];
-      const snapshot = scripted ?? state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
+      const snapshot = stripOptionalFamiliesForOldBridge(
+        scripted ?? state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO'),
+        state.agentVersion,
+      );
       state.inventories[operation.alias] = snapshot;
       return {
         sessionId: operation.sessionId ?? snapshot.progress?.sessionId ?? `e2e-${operation.alias}`,
@@ -703,6 +735,11 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
   });
   expect(state.request?.status).toBe('completed');
   expect(state.request?.error).toBeNull();
+  // The banner may settle on core completion while optional polls finish;
+  // wait until the mock has served the final snapshot.
+  await expect.poll(() => state.inventoryStep, { timeout: 30_000 }).toBe(
+    (state.inventorySequence?.length ?? 1) - 1,
+  );
   const finalResult = state.request?.result as { sessionId?: string; snapshot?: InventorySnapshot } | null | undefined;
   expect(finalResult?.sessionId).toBe('e2e-prod-org');
   expect(finalResult?.snapshot?.org.alias).toBe('prod-org');
@@ -745,6 +782,12 @@ test('hosted older bridge still loads core families and keeps optional families 
   // Core families loaded from the snapshot despite the old bridge.
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'DLO Explorer' }).click();
   await expect(page.getByRole('table', { name: 'DLO Explorer results' })).toBeVisible();
+
+  // The audiences page explains the older bridge instead of claiming empty families.
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Audiences & Profiles' }).click();
+  await expect(page.getByText('Segments are not available yet').first()).toBeVisible();
+  await expect(page.getByText(/bridge is too old/i).first()).toBeVisible();
+  await expect(page.getByText('None in this org')).toHaveCount(0);
 
   state.request = null;
   await expect.poll(() => state.request?.status ?? 'completed').not.toBe('running');
@@ -1156,7 +1199,7 @@ test('hosted demo stays fixture-backed, labelled, and gap-free', async ({ page }
   await page.goto('/orgs');
   await expect(page.getByText(/Demo mode runs on labelled sample data/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect org' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Re-check CLI' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Refresh status' })).toBeDisabled();
   await expect(page.getByText('SF CLI missing')).toHaveCount(0);
   await expect(page.getByText('Complete step 1 first')).toHaveCount(0);
   expect(state.pairCalls).toBe(0);

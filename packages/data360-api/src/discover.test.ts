@@ -588,10 +588,28 @@ describe('live Data 360 discovery', () => {
       includeOptionalFamilies: false,
     });
 
-    expect(pathCalls(cli, `${base}/calculated-insights?batchSize=50&offset=0`)).toBe(0);
+    const calls = vi.mocked(cli.restGet).mock.calls.map(([, path]) => path as string);
+    for (const marker of [
+      '/calculated-insights', '/segments', '/activations', '/activation-targets',
+      '/identity-resolutions', '/data-graphs', '/data-actions', '/data-action-targets',
+    ]) {
+      expect(calls.some((path) => path.includes(marker)), marker).toBe(false);
+    }
     expect(inventory.calculatedInsights).toEqual([]);
-    const insights = inventory.capabilities.find((entry) => entry.family === 'calculated-insights');
-    expect(insights).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    expect(inventory.segments).toEqual([]);
+    expect(inventory.activations).toEqual([]);
+    expect(inventory.activationTargets).toEqual([]);
+    expect(inventory.identityResolutions).toEqual([]);
+    expect(inventory.dataGraphs).toEqual([]);
+    expect(inventory.dataActions).toEqual([]);
+    expect(inventory.dataActionTargets).toEqual([]);
+    for (const family of [
+      'calculated-insights', 'segments', 'activations', 'activation-targets',
+      'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+    ] as const) {
+      const capability = inventory.capabilities.find((entry) => entry.family === family);
+      expect(capability, family).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    }
     expect(inventory.dmos.length).toBeGreaterThan(0);
   });
 

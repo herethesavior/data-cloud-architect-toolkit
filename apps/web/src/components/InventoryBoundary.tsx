@@ -1,7 +1,12 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
+import { isOptionalFamily } from '@dcat/core';
 import type { DiscoveryProgress as DiscoveryProgressData, InventorySnapshot } from '@dcat/core';
+
+function isOptionalFamilyName(family: string): boolean {
+  return isOptionalFamily(family);
+}
 import {
   activeDiscoveryActivity,
   activityDetailLabel,
@@ -55,10 +60,17 @@ function InventoryProgressBanner({
     family.status === 'partial' || family.status === 'failed');
   // A stopped session can still carry `hasMore` as resume work. Only a running
   // session is actively loading, so only that state may show a live spinner.
-  const spinning = !interrupted && progress.state === 'running';
+  // Optional families loading alone never spin the core banner: they report
+  // in their own tab/stage instead.
+  const coreSettled = progress.families
+    .filter((family) => !isOptionalFamilyName(family.family))
+    .every((family) => !family.hasMore);
+  const spinning = !interrupted && progress.state === 'running' && !coreSettled;
   // A terminal `partial` snapshot is a settled result with gapped families, so
-  // it must not be presented as still loading.
-  const finished = !spinning && (progress.state === 'complete' || progress.state === 'partial');
+  // it must not be presented as still loading. Core-settled with only optional
+  // families still loading is likewise presented as finished (quietly) even
+  // though the session keeps polling in the background.
+  const finished = !spinning && (progress.state === 'complete' || progress.state === 'partial' || coreSettled);
   const title = interrupted
     ? 'Inventory loading stopped'
     : stalled

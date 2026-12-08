@@ -216,9 +216,15 @@ export function familiesForFocusKind(kind: FocusKind): readonly ResourceFamily[]
   if (kind === 'data-graph') return ['data-graphs'];
   if (kind === 'data-action') return ['data-actions'];
   if (kind === 'data-action-target') return ['data-action-targets'];
-  // Relationships are derived from DMOs; lineage steps can come from any family.
+  // Relationships are derived from DMOs; lineage steps can come from any family,
+  // and optional families only start after the core settles — a lineage focus
+  // must stay pending until they have had their chance to arrive.
   if (kind === 'relationship' || kind === 'dmo') return ['dmos'];
-  return ['dlos', 'dmos', 'mappings', 'data-streams', 'data-transforms'];
+  return [
+    'dlos', 'dmos', 'mappings', 'data-streams', 'data-transforms',
+    'calculated-insights', 'segments', 'activations', 'activation-targets',
+    'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+  ];
 }
 
 /**

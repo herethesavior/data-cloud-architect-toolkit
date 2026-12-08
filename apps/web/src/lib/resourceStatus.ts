@@ -171,6 +171,9 @@ function aggregateState(capabilities: ApiCapability[], loading: boolean): Resour
   if (relevant.length > 0 && relevant.every((capability) =>
     capability.status === 'available' || capability.status === 'not-started')) return 'complete';
   if (relevant.some((capability) => capability.status === 'unsupported')) return 'partial';
+  // Every capability was filtered out as a quiet optional family: the stage
+  // settled (quietly), it is not pending forever.
+  if (capabilities.length > 0 && relevant.length === 0) return 'complete';
   return 'pending';
 }
 

@@ -11,6 +11,7 @@ import {
   progressiveSnapshot,
   restartProgressiveDiscovery,
   resumeProgressiveDiscovery,
+  setIncludeOptionalFamilies,
 } from '@dcat/data360-api';
 import { recordApiVersionResolution } from './state.ts';
 import type { AppState, DiscoverySessionRecord } from './state.ts';
@@ -227,6 +228,7 @@ async function startDiscoverySessionNow(
     const active = activeId ? state.discoverySessions.get(activeId) : undefined;
     if (active && active.alias === org.alias && !isExpired(active)
       && !active.controller.signal.aborted && active.state.apiVersion) {
+      setIncludeOptionalFamilies(active.state, options.includeOptionalFamilies);
       restartProgressiveDiscovery(active.state, scopedFamilies);
       active.generation = active.state.generation;
       publish(state, active);
@@ -242,6 +244,9 @@ async function startDiscoverySessionNow(
   if (reusedId && !options.refresh) {
     const existing = state.discoverySessions.get(reusedId);
     if (existing && existing.alias === org.alias && !isExpired(existing)) {
+      setIncludeOptionalFamilies(existing.state, options.includeOptionalFamilies);
+      publish(state, existing);
+      ensureRunner(state, existing);
       return resultOf(existing);
     }
   }
@@ -326,6 +331,7 @@ export async function getDiscoverySession(
     throw new CliError('SESSION_EXPIRED', 'This discovery session expired. Starting a fresh inventory load.');
   }
 
+  setIncludeOptionalFamilies(record.state, options.includeOptionalFamilies);
   if (options.resume) {
     resumeProgressiveDiscovery(record.state, options.family);
     publish(state, record);

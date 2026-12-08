@@ -131,9 +131,11 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           { label: 'Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), page: 'data-transforms', icon: 'sparkles' },
           { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), page: 'audiences', icon: 'layers' },
           { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), page: 'audiences', icon: 'stream' },
+          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), page: 'audiences', icon: 'plug' },
           { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), page: 'audiences', icon: 'graph' },
           { label: 'Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), page: 'audiences', icon: 'graph' },
           { label: 'Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), page: 'audiences', icon: 'sparkles' },
+          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), page: 'audiences', icon: 'plug' },
           { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), page: 'audiences', icon: 'sparkles' },
         ];
         const flowSteps: { label: string; value: string; icon: IconName }[] = [
@@ -249,7 +251,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 title="Inventory at a glance"
                 description="Select a metric to open the matching explorer."
               />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7">
                 {metrics.map((metric) => (
                   <button
                     key={metric.label}

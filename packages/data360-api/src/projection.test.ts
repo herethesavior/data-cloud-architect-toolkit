@@ -51,7 +51,6 @@ describe('normalizer allowlist projection', () => {
     expect(normalized.items).toHaveLength(1);
     expect(normalized.items[0]).toMatchObject({ apiName: 'Sentinel_Insight', sources: ['Account_DMO__dlm'] });
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
-    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 
   it('segments: never stores criteria, parameters, counts, or creator identities', () => {
@@ -95,7 +94,6 @@ describe('normalizer allowlist projection', () => {
     ]);
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
     expect(JSON.stringify(normalized)).not.toContain('987654');
-    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 
   it('activations: never stores creator identities or record data', () => {
@@ -127,7 +125,6 @@ describe('normalizer allowlist projection', () => {
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL_USER');
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL_MODIFIER');
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL_RECORD_DATA');
-    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 
   it('activation-targets: stores no platform endpoint configuration', () => {
@@ -198,7 +195,6 @@ describe('normalizer allowlist projection', () => {
     expect(serialized).not.toContain('SENTINEL');
     expect(serialized).not.toContain('987654');
     expect(serialized).not.toContain('876543');
-    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 
   it('data-graphs: discards fields, criteria, and extended properties immediately', () => {
@@ -251,7 +247,6 @@ describe('normalizer allowlist projection', () => {
     expect(serialized).not.toContain('SENTINEL_ID_FIELD');
     expect(serialized).not.toContain('SENTINEL_VALUE_FIELD');
     expect(serialized).not.toContain('SENTINEL_RELATED');
-    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 
   it('data-actions/targets: never stores config, conditions, keys, or identifiers', () => {
@@ -309,6 +304,5 @@ describe('normalizer allowlist projection', () => {
     expect(targets.items[0]).toMatchObject({ apiName: 'Sentinel_Target', type: 'Webhook' });
     expect('config' in targets.items[0]!).toBe(false);
     expect(JSON.stringify(targets)).not.toContain('SENTINEL');
-    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 });

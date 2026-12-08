@@ -1,4 +1,11 @@
-import { RESOURCE_FAMILIES, type DataField, type InventorySnapshot } from '@dcat/core';
+import {
+  OPTIONAL_FAMILIES,
+  RESOURCE_FAMILIES,
+  type ApiCapability,
+  type DataField,
+  type InventorySnapshot,
+  type ResourceFamily,
+} from '@dcat/core';
 import { data360NotEnabled, isUnsupportedWarning } from './resourceStatus.ts';
 
 export type DictionaryObjectType = 'DLO' | 'DMO';
@@ -57,14 +64,54 @@ export const FAMILY_ARRAY_FIELDS = {
  * an empty list at the app boundary so consumers never need `?? []`.
  * Identity-preserving when the snapshot is already complete.
  */
+/** Display labels for the optional families in bridge-too-old guidance. */
+const OPTIONAL_FAMILY_LABELS: Record<string, string> = {
+  'calculated-insights': 'Calculated Insights',
+  segments: 'Segments',
+  activations: 'Activations',
+  'activation-targets': 'Activation Targets',
+  'identity-resolutions': 'Identity Resolution',
+  'data-graphs': 'Data Graphs',
+  'data-actions': 'Data Actions',
+  'data-action-targets': 'Data Action Targets',
+};
+
+/**
+ * Optional families a live snapshot never mentions were never requested —
+ * in practice an older bridge that cannot read them. Synthesize an honest
+ * `unsupported` capability with update guidance instead of letting the UI
+ * claim "None in this org". Demo snapshots carry their own capabilities and
+ * are left untouched.
+ */
+function withMissingOptionalCapabilities(snapshot: InventorySnapshot): InventorySnapshot {
+  if (snapshot.mode !== 'live') return snapshot;
+  const present = new Set(snapshot.capabilities.map((capability) => capability.family as string));
+  const missing = OPTIONAL_FAMILIES.filter((family) => !present.has(family));
+  if (missing.length === 0) return snapshot;
+  const synthesized: ApiCapability[] = missing.map((family) => ({
+    family: family as ResourceFamily,
+    status: 'unsupported',
+    endpoint: `/ssot/${family}`,
+    apiVersion: snapshot.apiVersion ?? null,
+    message: `Your bridge is too old to read ${OPTIONAL_FAMILY_LABELS[family] ?? family}. Update the bridge to enable it.`,
+    durationMs: null,
+    itemCount: null,
+  }));
+  return { ...snapshot, capabilities: [...snapshot.capabilities, ...synthesized] };
+}
+
 export function withFamilyDefaults(snapshot: InventorySnapshot): InventorySnapshot {
   const record = snapshot as unknown as Record<string, unknown>;
   const missing = (Object.values(FAMILY_ARRAY_FIELDS) as string[])
     .filter((field) => !Array.isArray(record[field]));
-  if (missing.length === 0) return snapshot;
-  const filled: Record<string, unknown> = { ...record };
-  for (const field of missing) filled[field] = [];
-  return filled as unknown as InventorySnapshot;
+  const filled = missing.length === 0
+    ? snapshot
+    : (() => {
+        const next: Record<string, unknown> = { ...record };
+        for (const field of missing) next[field] = [];
+        return next as unknown as InventorySnapshot;
+      })();
+  return withMissingOptionalCapabilities(filled);
 }
 const RESOURCE_FAMILY_NAMES: ReadonlySet<string> = new Set<string>(RESOURCE_FAMILIES);
 

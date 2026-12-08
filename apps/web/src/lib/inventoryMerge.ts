@@ -110,6 +110,7 @@ function computeRowKey(family: MergeFamily, row: unknown): string {
   if (typeof record.developerName === 'string' && record.developerName) return `developerName|${record.developerName}`;
   if (typeof record.id === 'string' && record.id) return `id|${record.id}`;
   if (typeof record.rulesetId === 'string' && record.rulesetId) return `rulesetId|${record.rulesetId}`;
+  // (keys stay family-namespaced by the caller, so formats need not match the bridge)
   return `raw|${fingerprint(row)}`;
 }
 
