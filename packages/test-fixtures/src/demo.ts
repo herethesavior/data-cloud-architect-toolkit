@@ -848,6 +848,7 @@ export const demoInventory: InventorySnapshot = {
     { apiName: 'Cases_Stream', label: 'Cases Stream', sourceConnector: 'Salesforce CRM', sourceConnectorLabel: 'Salesforce CRM', sourceConnectionName: 'SalesforceDotCom_Home', sourceConnectionLabel: 'Demo Salesforce Org', sourceConnectionStatus: 'Connected', sourceDataSource: 'Salesforce_Home', targetDlo: 'Case_DLO__dll', status: 'Active', refreshMetadata: 'Hourly', provenance: provenance('/ssot/data-streams') },
   ],
   dataTransforms: demoTransforms,
+  calculatedInsights: [],
   relationships: [
     {
       id: 'order-account',

@@ -7,7 +7,8 @@ import { isWorkspaceContextId } from './workspace.ts';
 
 /** Persisted snapshots expire after a week; the UI's stale threshold is much shorter. */
 export const PERSISTED_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
-export const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v1';
+// v2: snapshots gained the calculatedInsights family (Phase 9); old caches are schema-stale.
+export const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v2';
 
 /** Options for the two data sets that are allowed to survive a reload. */
 export const persistedQueryOptions = {

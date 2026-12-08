@@ -10,6 +10,8 @@ import {
   buildFamilyPath,
   buildMappingPath,
   buildTransformDetailPath,
+  CALCULATED_INSIGHT_PAGE_LADDER,
+  CALCULATED_INSIGHT_PAGE_SIZE,
   DATA_SPACE_PAGE_LADDER,
   DATA_SPACE_PAGE_SIZE,
   DATA_STREAM_PAGE_LADDER,
@@ -37,6 +39,17 @@ describe('measured page sizes and shrink ladders (Phase A)', () => {
     expect(DMO_PAGE_SIZE).toBe(25);
     expect(DATA_STREAM_PAGE_SIZE).toBe(10);
     expect(RELATIONSHIP_REQUEST_PAGE_SIZE).toBe(200);
+  });
+
+  it('builds Calculated Insights batchSize paths and count probes', () => {
+    expect(buildFamilyPath('calculated-insights', '65.0')).toBe(
+      'services/data/v65.0/ssot/calculated-insights?batchSize=50&offset=0',
+    );
+    expect(buildExpectedCountPath('calculated-insights', '65.0')).toBe(
+      'services/data/v65.0/ssot/calculated-insights?batchSize=1&offset=0',
+    );
+    expect(CALCULATED_INSIGHT_PAGE_LADDER).toEqual([50, 25, 10, 1]);
+    expect(CALCULATED_INSIGHT_PAGE_SIZE).toBe(50);
   });
 
   it('defines the shrink ladders from the plan table', () => {

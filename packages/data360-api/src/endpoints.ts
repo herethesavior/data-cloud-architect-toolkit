@@ -10,6 +10,7 @@ export const DATA360_ENDPOINT_REGISTRY: Record<ResourceFamily, string> = {
   mappings: '/ssot/data-model-object-mappings',
   'data-streams': '/ssot/data-streams',
   'data-transforms': '/ssot/data-transforms',
+  'calculated-insights': '/ssot/calculated-insights',
 };
 
 /**
@@ -33,6 +34,10 @@ export const DMO_PAGE_LADDER = [25, 10, 5, 1] as const;
 export const DATA_STREAM_PAGE_LADDER = [10, 5, 2, 1] as const;
 export const DATA_TRANSFORM_PAGE_LADDER = [5, 2, 1] as const;
 export const RELATIONSHIP_PAGE_LADDER = [200, 100, 50, 25, 10] as const;
+
+/** Calculated Insights paginate by `batchSize` (spec max 200); 50 stays well under the output cap. */
+export const CALCULATED_INSIGHT_PAGE_SIZE = 50;
+export const CALCULATED_INSIGHT_PAGE_LADDER = [50, 25, 10, 1] as const;
 
 /**
  * The list endpoint defaults to the Big filter group, which includes full
@@ -118,6 +123,11 @@ export function buildFamilyPath(family: ResourceFamily, apiVersion: string): str
     return `${buildData360Path(family, apiVersion)}?limit=${DMO_PAGE_SIZE}&offset=0`;
   }
   if (family === 'data-transforms') return buildDataTransformPath(apiVersion, 0);
+  // The spec requires `offset`; later pages follow the server's nextPageUrl,
+  // which carries offset plus an opaque pageToken.
+  if (family === 'calculated-insights') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=${CALCULATED_INSIGHT_PAGE_SIZE}&offset=0`;
+  }
   const firstPageSize = FIRST_PAGE_SIZE[family];
   const base = buildData360Path(family, apiVersion);
   return firstPageSize === undefined ? base : `${base}?limit=${firstPageSize}`;
@@ -130,6 +140,9 @@ export function buildFamilyPath(family: ResourceFamily, apiVersion: string): str
  */
 export function buildExpectedCountPath(family: ResourceFamily, apiVersion: string): string | null {
   if (family === 'dmos' || family === 'mappings') return null;
+  if (family === 'calculated-insights') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=1&offset=0`;
+  }
   // A count probe contains no rows, but a Medium transform can still be large
   // enough to trip the CLI output cap. Small is sufficient for `totalSize`.
   if (family === 'data-transforms') return buildDataTransformPath(apiVersion, 0, true);

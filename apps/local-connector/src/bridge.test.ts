@@ -8,6 +8,7 @@ import { buildFamilyPath } from '@dcat/data360-api';
 import type { ProcessRunner, RunOptions } from '@dcat/salesforce-cli';
 import { CliError } from '@dcat/salesforce-cli';
 import {
+  calculatedInsightsJson,
   cliVersionOutput,
   connectorCatalogJson,
   connectorConnectionsJson,
@@ -52,6 +53,7 @@ for (const version of ['65.0', '67.0']) {
     [`${base}/connectors`]: connectorCatalogJson,
     [`${base}/connections?connectorType=SalesforceDotCom`]: connectorConnectionsJson,
     [`/${buildFamilyPath('data-transforms', version)}`]: dataTransformsJson,
+    [`/${buildFamilyPath('calculated-insights', version)}`]: calculatedInsightsJson,
     [`${base}/data-transforms/Account_Transform`]: transformDetailJson,
     [`${base}/data-transforms/Account_Transform?filterGroup=Big`]: transformDetailJson,
     [`${base}/data-transforms/Account_Transform/run-history`]: transformRunHistoryJson,

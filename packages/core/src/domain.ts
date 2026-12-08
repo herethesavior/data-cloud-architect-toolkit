@@ -8,6 +8,7 @@ export const RESOURCE_FAMILIES = [
   'mappings',
   'data-streams',
   'data-transforms',
+  'calculated-insights',
 ] as const;
 
 export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
@@ -263,6 +264,25 @@ export const dataTransformSchema = z.object({
 
 export type DataTransform = z.infer<typeof dataTransformSchema>;
 
+/**
+ * A Calculated Insight's metadata only. The SQL `expression` is deliberately
+ * not part of this schema: it is never stored or exported.
+ */
+export const calculatedInsightSchema = z.object({
+  apiName: z.string(),
+  label: z.string().nullish(),
+  dataSpace: z.string().nullish(),
+  status: z.string().nullish(),
+  calculatedInsightStatus: z.string().nullish(),
+  lastRunStatus: z.string().nullish(),
+  lastRunAt: z.string().nullish(),
+  /** De-duplicated source object names from dimensions and measures. */
+  sources: z.array(z.string()),
+  provenance: resourceProvenanceSchema,
+});
+
+export type CalculatedInsight = z.infer<typeof calculatedInsightSchema>;
+
 export const transformRunSchema = z.object({
   id: z.string(),
   status: z.string().nullish(),
@@ -412,6 +432,7 @@ export const inventorySnapshotSchema = z.object({
   mappings: z.array(dataMappingSchema),
   dataStreams: z.array(dataStreamSchema),
   dataTransforms: z.array(dataTransformSchema),
+  calculatedInsights: z.array(calculatedInsightSchema).default([]),
   relationships: z.array(relationshipEdgeSchema),
   warnings: z.array(retrievalWarningSchema),
   progress: discoveryProgressSchema.optional(),

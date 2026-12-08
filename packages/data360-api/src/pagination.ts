@@ -41,6 +41,7 @@ const TOKEN_KEYS = [
 ] as const;
 
 const NESTED_KEYS = [
+  'collection',
   'pagination',
   'pageInfo',
   'paging',

@@ -17,7 +17,12 @@ import type {
 } from '@dcat/core';
 import { DISCOVERY_ACTIVITY_PHASES, RESOURCE_FAMILIES } from '@dcat/core';
 import { safeErrorMessage } from '@dcat/salesforce-cli';
-import { classifyRestFailure, isOutputLimitMessage } from './capabilities.ts';
+import {
+  CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE,
+  classifyRestFailure,
+  isOutputLimitMessage,
+  isUnsupportedBridgeOperationMessage,
+} from './capabilities.ts';
 import { enrichStreamConnectors, STREAM_ENRICHMENT_WARNING_FAMILY } from './connectors.ts';
 import type { RestClient } from './discover.ts';
 import {
@@ -34,6 +39,7 @@ import {
   buildFamilyPath,
   buildMappingPath,
   buildVersionsPath,
+  CALCULATED_INSIGHT_PAGE_LADDER,
   DATA360_ENDPOINT_REGISTRY,
   DATA_SPACE_PAGE_LADDER,
   DATA_STREAM_PAGE_LADDER,
@@ -57,6 +63,7 @@ import {
   normalizeDmoRelationships,
   normalizeDataSpaces,
   normalizeDataStreams,
+  normalizeCalculatedInsights,
   normalizeDataTransforms,
   normalizeDlos,
   normalizeDmos,
@@ -85,6 +92,7 @@ const NON_MAPPING_FAMILIES = [
   'dmos',
   'data-streams',
   'data-transforms',
+  'calculated-insights',
 ] as const;
 type NonMappingFamily = (typeof NON_MAPPING_FAMILIES)[number];
 type WarningFamily = ResourceFamily | 'api-versions' | typeof STREAM_ENRICHMENT_WARNING_FAMILY;
@@ -106,7 +114,7 @@ const MAX_MAPPING_QUERY_BUDGET = 50_000;
 const MAX_EXPECTED_COUNT_RETRIES = 1;
 
 /** Families whose continuation comes from the server (never an empty-page loop). */
-const EMPTY_PAGE_STOP_FAMILIES = new Set<ResourceFamily>(['data-spaces', 'dlos', 'data-streams', 'data-transforms']);
+const EMPTY_PAGE_STOP_FAMILIES = new Set<ResourceFamily>(['data-spaces', 'dlos', 'data-streams', 'data-transforms', 'calculated-insights']);
 
 /** A reported-vs-loaded gap at or below this is Salesforce-side noise, not a replay trigger. */
 export function countGapTolerance(expected: number): number {
@@ -724,6 +732,7 @@ function pageLadderFor(family: ResourceFamily): readonly number[] | null {
     case 'dmos': return DMO_PAGE_LADDER;
     case 'data-streams': return DATA_STREAM_PAGE_LADDER;
     case 'data-transforms': return DATA_TRANSFORM_PAGE_LADDER;
+    case 'calculated-insights': return CALCULATED_INSIGHT_PAGE_LADDER;
     case 'mappings': return null;
   }
 }
@@ -874,6 +883,15 @@ async function requestPage<T>(
       return true;
     }
     const message = safeErrorMessage(error);
+    // An older bridge cannot read Calculated Insights yet: report that one
+    // family as unsupported with update guidance; everything else still loads.
+    if (family === 'calculated-insights' && isUnsupportedBridgeOperationMessage(message)) {
+      cursor.failed = true;
+      cursor.error = CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE;
+      cursor.errorStatus = 'unsupported';
+      pushWarning(state, family, 'UNSUPPORTED', CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE, 'warning');
+      return true;
+    }
     // The CLI size cap is a page-size problem, not a permanent gap: step the
     // ladder down and retry the same offset before reporting a failure.
     if (family === 'data-transforms' && isOutputLimitMessage(message)
@@ -896,6 +914,7 @@ function normalizerFor(family: NonMappingFamily) {
     case 'dmos': return normalizeDmos;
     case 'data-streams': return normalizeDataStreams;
     case 'data-transforms': return normalizeDataTransforms;
+    case 'calculated-insights': return normalizeCalculatedInsights;
   }
 }
 
@@ -1169,7 +1188,8 @@ function recompute(state: ProgressiveDiscoveryState): void {
         ? mappingGapMessage(state, loaded)
         : `${loaded} item(s) loaded; some results may be missing.`
       : null;
-    const sizeFailureMessage = cursorState.error && isOutputLimitMessage(cursorState.error)
+    const sizeFailureMessage = cursorState.error
+      && (isOutputLimitMessage(cursorState.error) || cursorState.error === CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE)
       ? cursorState.error
       : null;
     const capability: ApiCapability = {
@@ -1402,6 +1422,7 @@ export function progressiveSnapshot(state: ProgressiveDiscoveryState): Inventory
     mappings: state.mappings.items as InventorySnapshot['mappings'],
     dataStreams: state.families['data-streams'].items as InventorySnapshot['dataStreams'],
     dataTransforms: state.families['data-transforms'].items as InventorySnapshot['dataTransforms'],
+    calculatedInsights: state.families['calculated-insights'].items as InventorySnapshot['calculatedInsights'],
     relationships: state.relationships,
     warnings: state.warnings,
     progress: discoveryProgress(state),
@@ -1447,6 +1468,7 @@ function unavailableState(
       dmos: unavailableFamily('dmos'),
       'data-streams': unavailableFamily('data-streams'),
       'data-transforms': unavailableFamily('data-transforms'),
+      'calculated-insights': unavailableFamily('calculated-insights'),
     },
     streamEnrichment: { attempted: true },
     mappings: {
@@ -1620,6 +1642,7 @@ export async function initializeProgressiveDiscovery(
       dmos: makeFamily('dmos', apiVersion),
       'data-streams': makeFamily('data-streams', apiVersion),
       'data-transforms': makeFamily('data-transforms', apiVersion),
+      'calculated-insights': makeFamily('calculated-insights', apiVersion),
     },
     streamEnrichment: { attempted: false },
     mappings: {

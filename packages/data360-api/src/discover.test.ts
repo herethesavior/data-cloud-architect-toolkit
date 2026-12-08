@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CliError } from '@dcat/salesforce-cli';
 import {
+  calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
   dataSpacesJson,
@@ -69,6 +70,7 @@ function fakeCliAtVersion(
       buildMappingPath(name, version, dmoSpaces[name]), mappingsJson,
     ])),
     [`${versionBase}/data-streams?limit=10`]: dataStreamsJson,
+    [`${versionBase}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
     [buildConnectorCatalogPath(version)]: connectorCatalogJson,
     [buildConnectorConnectionsPath(version, 'SalesforceDotCom')]: connectorConnectionsJson,
     [buildFamilyPath('data-transforms', version)]: dataTransformsJson,
@@ -142,7 +144,9 @@ describe('live Data 360 discovery', () => {
       buildConnectorConnectionsPath('65.0', 'SalesforceDotCom'),
     ]);
     expect(inventory.dataTransforms).toHaveLength(1);
-    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(7).fill('available'));
+    expect(inventory.calculatedInsights).toHaveLength(1);
+    expect(inventory.calculatedInsights[0]?.sources).toEqual(['Account_DMO__dlm', 'Contact_DMO__dlm']);
+    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(8).fill('available'));
     expect(inventory.warnings).toHaveLength(0);
     expect(pathCalls(cli, `${base}/data-model-object-mappings`)).toBe(0);
     for (const path of mappingPaths) expect(pathCalls(cli, path)).toBe(1);
@@ -449,7 +453,7 @@ describe('live Data 360 discovery', () => {
       sourceConnectorLabel: null,
       sourceConnectionLabel: null,
     });
-    expect(inventory.capabilities).toHaveLength(7);
+    expect(inventory.capabilities).toHaveLength(8);
     expect(inventory.warnings.filter((warning) => warning.family === 'stream-enrichment')).toHaveLength(2);
   });
 
@@ -480,14 +484,36 @@ describe('live Data 360 discovery', () => {
       ])),
       [`${base}/data-streams?limit=10`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [buildFamilyPath('data-transforms', '65.0')]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [`${base}/calculated-insights?batchSize=50&offset=0`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
 
     expect(inventory.capabilities.slice(1).every((capability) => capability.status === 'unsupported')).toBe(true);
     expect(inventory.capabilities[1]?.message).toMatch(/Data 360 is not enabled for this user or org/);
-    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(6);
+    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(7);
     expect(inventory.warnings.every((warning) => warning.severity !== 'error')).toBe(true);
     expect(pathCalls(cli, `${base}/data-spaces?limit=100`)).toBe(1);
+  });
+
+  it('reports Calculated Insights as unsupported with update guidance on an older bridge', async () => {
+    const cli = fakeCli({
+      [`${base}/calculated-insights?batchSize=50&offset=0`]: new CliError(
+        'COMMAND_FAILED',
+        'Unsupported bridge operation: calculated-insights',
+      ),
+    });
+    const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
+
+    const insights = inventory.capabilities.find((entry) => entry.family === 'calculated-insights');
+    expect(insights).toMatchObject({ status: 'unsupported' });
+    expect(insights?.message).toMatch(/bridge is too old to read Calculated Insights/i);
+    expect(inventory.calculatedInsights).toEqual([]);
+    // Every other family still loads.
+    expect(inventory.dmos.length).toBeGreaterThan(0);
+    expect(inventory.dataTransforms.length).toBeGreaterThan(0);
+    expect(inventory.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'warning' }),
+    ]));
   });
 
   it('reports malformed responses as errors instead of inventing empty results', async () => {

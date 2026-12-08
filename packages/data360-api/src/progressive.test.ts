@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
   dataSpacesJson,
@@ -111,6 +112,7 @@ function fakeCli(
     dlos: pagedDlos()[dloPath]!,
     'data-streams': dataStreamsJson,
     'data-transforms': dataTransformsJson,
+    'calculated-insights': calculatedInsightsJson,
   } as const;
 
   const countPaths = Object.fromEntries(Object.entries(countFixtures).map(([family, response]) => [
@@ -127,6 +129,7 @@ function fakeCli(
     [buildConnectorCatalogPath('65.0')]: connectorCatalogJson,
     [buildConnectorConnectionsPath('65.0', 'SalesforceDotCom')]: connectorConnectionsJson,
     [transformPath]: dataTransformsJson,
+    [`${base}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
     ...countPaths,
     ...Object.fromEntries(dmoNames.map((name) => [
       buildMappingPath(name, '65.0', dmoSpaces[name]), mappingsJson,
@@ -780,6 +783,25 @@ describe('progressive discovery', () => {
     expect(snapshot.capabilities.find((capability) => capability.family === 'dlos')?.status).toBe('available');
     expect(snapshot.warnings.some((warning) => warning.code === 'EXPECTED_COUNT_MISMATCH')).toBe(false);
     expect(snapshot.progress?.state).toBe('complete');
+  });
+
+  it('reports Calculated Insights as unsupported with update guidance on an older bridge', async () => {
+    const insightsPath = `${base}/calculated-insights?batchSize=50&offset=0`;
+    const cli = fakeCli({}, {}, {}, {
+      [insightsPath]: new CliError('COMMAND_FAILED', 'Unsupported bridge operation: calculated-insights'),
+    });
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    const insights = snapshot.capabilities.find((capability) => capability.family === 'calculated-insights');
+    expect(insights).toMatchObject({ status: 'unsupported' });
+    expect(insights?.message).toMatch(/bridge is too old to read Calculated Insights/i);
+    expect(snapshot.calculatedInsights).toEqual([]);
+    expect(snapshot.dmos.length).toBeGreaterThan(0);
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'warning' }),
+    ]));
   });
 
   it('uses cursor completion when no trustworthy count is available', async () => {

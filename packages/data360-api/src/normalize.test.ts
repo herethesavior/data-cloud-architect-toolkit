@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dataTransformSchema, inventorySnapshotSchema, transformBundleSchema } from '@dcat/core';
 import { CliError } from '@dcat/salesforce-cli';
 import {
+  calculatedInsightsJson,
   dataSpacesJson,
   demoInventory,
   demoTransformBundles,
@@ -20,6 +21,7 @@ import {
   normalizeDlos,
   normalizeDmos,
   normalizeDmoRelationships,
+  normalizeCalculatedInsights,
   normalizeMappings,
   normalizeDataTransforms,
   parseJsonResponse,
@@ -344,6 +346,41 @@ describe('Data 360 response normalization', () => {
     const result = normalizeDataTransforms([{ label: 'No name' }, 'not a record', { apiName: 'Valid_Transform' }], context);
     expect(result.skipped).toBe(2);
     expect(result.items.map((item) => item.apiName)).toEqual(['Valid_Transform']);
+  });
+
+  it('normalizes Calculated Insights from the collection envelope without storing SQL', () => {
+    const result = normalizeCalculatedInsights(JSON.parse(calculatedInsightsJson), context);
+    expect(result.skipped).toBe(0);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      apiName: 'Account_Engagement_Score',
+      label: 'Account Engagement Score',
+      dataSpace: 'default',
+      status: 'Active',
+      calculatedInsightStatus: 'Active',
+      lastRunStatus: 'Succeeded',
+      lastRunAt: '2026-11-17T03:00:00.000Z',
+      // Dimensions then measures, de-duplicated (Account appears in both).
+      sources: ['Account_DMO__dlm', 'Contact_DMO__dlm'],
+    });
+    expect(JSON.stringify(result.items)).not.toContain('SELECT');
+    expect(JSON.stringify(result.items)).not.toContain('expression');
+  });
+
+  it('skips Calculated Insight rows with no identifying api name', () => {
+    const result = normalizeCalculatedInsights({
+      collection: {
+        items: [
+          { displayName: 'No name', dimensions: [], measures: [] },
+          { apiName: 'Named_Insight', dimensions: [{ dataSource: { sourceApiName: 'Account_DMO__dlm' } }], measures: [] },
+          'not a record',
+        ],
+        total: 3,
+      },
+    }, context);
+    expect(result.skipped).toBe(2);
+    expect(result.items.map((item) => item.apiName)).toEqual(['Named_Insight']);
+    expect(result.items[0]!.sources).toEqual(['Account_DMO__dlm']);
   });
 
   it('keeps demo fixtures valid against the shared domain schemas', () => {

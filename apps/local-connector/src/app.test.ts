@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFamilyPath } from '@dcat/data360-api';
 import type { ProcessRunner, RunOptions } from '@dcat/salesforce-cli';
 import {
+  calculatedInsightsJson,
   cliVersionOutput,
   connectorCatalogJson,
   connectorConnectionsJson,
@@ -59,6 +60,7 @@ function liveCliRunner(transformBodies: { detail?: string; runHistory?: string }
       [`${base}/connectors`]: connectorCatalogJson,
       [`${base}/connections?connectorType=SalesforceDotCom`]: connectorConnectionsJson,
       [`/${buildFamilyPath('data-transforms', version)}`]: dataTransformsJson,
+      [`/${buildFamilyPath('calculated-insights', version)}`]: calculatedInsightsJson,
       [`${base}/data-transforms/Account_Transform`]: transformBodies.detail ?? transformDetailJson,
       [`${base}/data-transforms/Account_Transform?filterGroup=Big`]: transformBodies.detail ?? transformDetailJson,
       [`${base}/data-transforms/Account_Transform/run-history`]: transformBodies.runHistory ?? transformRunHistoryJson,

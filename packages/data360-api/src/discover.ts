@@ -10,7 +10,13 @@ import type {
 } from '@dcat/core';
 import { RESOURCE_FAMILIES, inventorySnapshotSchema } from '@dcat/core';
 import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
-import { classifyRestFailure, extractHttpStatus, isOutputLimitMessage } from './capabilities.ts';
+import {
+  CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE,
+  classifyRestFailure,
+  extractHttpStatus,
+  isOutputLimitMessage,
+  isUnsupportedBridgeOperationMessage,
+} from './capabilities.ts';
 import { enrichStreamConnectors } from './connectors.ts';
 import {
   buildData360Path,
@@ -19,6 +25,7 @@ import {
   buildMappingPath,
   buildVersionsPath,
   DATA360_ENDPOINT_REGISTRY,
+  CALCULATED_INSIGHT_PAGE_LADDER,
   DATA_SPACE_PAGE_LADDER,
   DATA_STREAM_PAGE_LADDER,
   DATA_TRANSFORM_COMPACT_FILTER_GROUP,
@@ -36,6 +43,7 @@ import {
 import {
   deriveInferredRelationships,
   extractCollection,
+  normalizeCalculatedInsights,
   normalizeDmoRelationships,
   normalizeDataSpaces,
   normalizeDataStreams,
@@ -114,6 +122,7 @@ function ladderForLabel(label: string, path: string): readonly number[] | null {
     case 'dmos': return DMO_PAGE_LADDER;
     case 'data-streams': return DATA_STREAM_PAGE_LADDER;
     case 'data-transforms': return DATA_TRANSFORM_PAGE_LADDER;
+    case 'calculated-insights': return CALCULATED_INSIGHT_PAGE_LADDER;
     case 'relationships': return RELATIONSHIP_PAGE_LADDER;
     default: break;
   }
@@ -411,6 +420,28 @@ async function retrieveFamily<T, N extends NormalizedCollection<T>>(
     };
   } catch (error) {
     const message = safeErrorMessage(error);
+    // Older bridges reject this operation outright; report the family as
+    // unsupported with update guidance instead of a generic endpoint error.
+    if (family === 'calculated-insights' && isUnsupportedBridgeOperationMessage(message)) {
+      return {
+        result: normalizer([], context),
+        capability: {
+          family,
+          status: 'unsupported',
+          endpoint,
+          apiVersion,
+          message: CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE,
+          durationMs: Date.now() - started,
+          itemCount: null,
+        },
+        warnings: [{
+          family,
+          code: 'UNSUPPORTED',
+          message: CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE,
+          severity: 'warning',
+        }],
+      };
+    }
     const classified = classifyRestFailure(extractHttpStatus(message), message);
     const warnings: RetrievalWarning[] = [{
       family,
@@ -861,6 +892,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
       mappings: [],
       dataStreams: [],
       dataTransforms: [],
+      calculatedInsights: [],
       relationships: [],
       warnings,
     });
@@ -876,12 +908,13 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
   }
 
   const version = resolved.apiVersion;
-  const [spaces, dlos, dmos, streams, transforms] = await Promise.all([
+  const [spaces, dlos, dmos, streams, transforms, insights] = await Promise.all([
     retrieveFamily(cli, alias, 'data-spaces', version, base, normalizeDataSpaces, maxPages),
     retrieveFamily(cli, alias, 'dlos', version, base, normalizeDlos, maxPages),
     retrieveFamily(cli, alias, 'dmos', version, base, normalizeDmos, maxPages),
     retrieveFamily(cli, alias, 'data-streams', version, base, normalizeDataStreams, maxPages),
     retrieveFamily(cli, alias, 'data-transforms', version, base, normalizeDataTransforms, maxPages),
+    retrieveFamily(cli, alias, 'calculated-insights', version, base, normalizeCalculatedInsights, maxPages),
   ]);
 
   // Mapping metadata needs a DMO developer name. Query only DMOs the source
@@ -919,6 +952,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     mappings.capability,
     streams.capability,
     transforms.capability,
+    insights.capability,
   );
   warnings.push(
     ...enrichedStreams.warnings,
@@ -929,6 +963,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     ...relationshipQueries.warnings,
     ...streams.warnings,
     ...transforms.warnings,
+    ...insights.warnings,
     ...(cli.drainWarnings?.() ?? []),
   );
 
@@ -955,6 +990,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     mappings: mappings.result.items,
     dataStreams: enrichedStreams.streams,
     dataTransforms: transforms.result.items,
+    calculatedInsights: insights.result.items,
     relationships,
     warnings,
   });
