@@ -84,7 +84,8 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
   useEffect(() => {
     if (!focusObject || focusObject.kind !== kind || !query.isSuccess) return;
     const objects = kind === 'dlo' ? query.data?.dlos ?? [] : query.data?.dmos ?? [];
-    const object = objects.find((entry) => entry.apiName === focusObject.apiName) ?? null;
+    // Cross-family links come from mapping metadata, whose casing can differ.
+    const object = objects.find((entry) => sameName(entry.apiName, focusObject.apiName)) ?? null;
     if (object) {
       setSelected(object);
       setSearch('');
@@ -182,6 +183,13 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           const list = targetKind === 'dlo' ? inventory.dlos : inventory.dmos;
           return list.find((entry) => sameName(entry.apiName, apiName))?.apiName ?? apiName;
         };
+        /** Only link targets the current snapshot can actually open. */
+        const focusTargetExists = (targetKind: FocusObject['kind'], apiName: string) => {
+          if (targetKind === 'dlo') return inventory.dlos.some((entry) => sameName(entry.apiName, apiName));
+          if (targetKind === 'dmo') return inventory.dmos.some((entry) => sameName(entry.apiName, apiName));
+          if (targetKind === 'stream') return inventory.dataStreams.some((entry) => sameName(entry.apiName, apiName));
+          return inventory.dataTransforms.some((entry) => sameName(entry.apiName, apiName));
+        };
         const ObjectLink = ({ targetKind, apiName, label, className = 'mono' }: {
           targetKind: FocusObject['kind'];
           apiName: string;
@@ -189,7 +197,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           className?: string;
         }) => {
           const text = label ?? apiName;
-          if (!onFocusObject) return <span className={`${className} text-ink`}>{text}</span>;
+          if (!onFocusObject || !focusTargetExists(targetKind, apiName)) {
+            return <span className={`${className} text-ink`}>{text}</span>;
+          }
           return (
             <button
               type="button"
@@ -224,7 +234,6 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         };
 
         const linkBadges = (object: ExplorerObject) => {
-          const links = linksFor(object);
           // A disabled DMO is expected to have no mappings; that is a state, not a gap.
           if (!isDlo && 'isEnabled' in object && object.isEnabled === false) {
             return (
@@ -234,8 +243,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
             );
           }
           // Only exceptions earn a badge in a list; "has mapping" would repeat
-          // on nearly every row and stop carrying information.
-          if (links.mappings.length > 0) return null;
+          // on nearly every row and stop carrying information. Reuse the
+          // snapshot-wide lookup so a page of rows stays linear.
+          if (linkedNames.has(object.apiName.trim().toLowerCase())) return null;
           return (
             <div className="mt-2 flex flex-wrap gap-1">
               <Badge tone="neutral">No mapping found</Badge>
@@ -252,7 +262,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   <div className="space-y-5">
                     <div>
                       <p className="label-xs">Connections in this snapshot</p>
-                      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                      <div className={`mt-2 grid gap-2 ${isDlo ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                         {[
                           ...(isDlo ? [{ id: 'streams', label: 'Streams', count: selectedLinks.streams.length }] : []),
                           { id: 'mappings', label: 'Mappings', count: selectedLinks.mappings.length },

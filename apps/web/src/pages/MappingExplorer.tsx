@@ -7,7 +7,7 @@ import {
   exportInventoryMarkdown,
 } from '@dcat/exporters';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
-import { filterByQuery } from '../lib/inventory.ts';
+import { filterByQuery, sameName } from '../lib/inventory.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
@@ -106,18 +106,24 @@ export function MappingExplorer({ context, onFocusObject }: {
           },
         ];
 
-        const ObjectName = ({ kind, value }: { kind: 'dlo' | 'dmo'; value: string }) => onFocusObject ? (
-          <button
-            type="button"
-            onClick={() => onFocusObject({ kind, apiName: value })}
-            className="mono mt-1 block w-full truncate text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
-            title={`Open ${value}`}
-          >
-            {value}
-          </button>
-        ) : (
-          <p className="mono mt-1 truncate text-ink" title={value}>{value}</p>
-        );
+        const ObjectName = ({ kind, value }: { kind: 'dlo' | 'dmo'; value: string }) => {
+          // Mapping metadata can name an object this snapshot has not loaded yet.
+          const target = (kind === 'dlo' ? inventory.dlos : inventory.dmos)
+            .find((object) => sameName(object.apiName, value));
+          if (!onFocusObject || !target) {
+            return <p className="mono mt-1 truncate text-ink" title={value}>{value}</p>;
+          }
+          return (
+            <button
+              type="button"
+              onClick={() => onFocusObject({ kind, apiName: target.apiName })}
+              className="mono mt-1 block w-full truncate text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+              title={`Open ${target.apiName}`}
+            >
+              {value}
+            </button>
+          );
+        };
 
         return (
           <>
@@ -143,7 +149,9 @@ export function MappingExplorer({ context, onFocusObject }: {
                 title={isFamilyLoading(inventory, 'mappings') ? 'Mappings are still loading' : 'No mappings found'}
                 description={isFamilyLoading(inventory, 'mappings')
                   ? 'Matching results will appear here as batches arrive.'
-                  : 'No mappings match that search.'}
+                  : search.trim() !== ''
+                    ? 'No mappings match that search.'
+                    : 'This org returned no mappings.'}
                 icon="route"
                 action={search.trim() !== '' && !isFamilyLoading(inventory, 'mappings')
                   ? <Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>

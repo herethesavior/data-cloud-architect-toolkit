@@ -410,6 +410,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
           transform.description ?? '',
           transform.dataSpace ?? '',
         ]).filter((transform) => type === 'all' || transform.type?.toLowerCase() === type);
+        const hasFilters = search.trim() !== '' || type !== 'all';
         const selected = inventory.dataTransforms.find((transform) => transform.apiName === selectedApiName) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
@@ -550,9 +551,11 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
                   ? 'Batches are still arriving; this result is not final yet.'
                   : capability && capability.status !== 'available'
                     ? resourceStatusMessage(capability)
-                    : 'No transforms were returned for this org or API version. Detail and run-history endpoints remain unavailable until metadata is present.'}
+                    : hasFilters
+                      ? 'No transforms match the current search and filters.'
+                      : 'No transforms were returned for this org or API version. Detail and run-history endpoints remain unavailable until metadata is present.'}
                 icon="sparkles"
-                action={(search.trim() !== '' || type !== 'all') && !isFamilyLoading(inventory, 'data-transforms')
+                action={hasFilters && !isFamilyLoading(inventory, 'data-transforms')
                   ? (
                       <Button
                         variant="secondary"

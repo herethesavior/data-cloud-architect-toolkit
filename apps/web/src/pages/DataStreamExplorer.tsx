@@ -253,11 +253,17 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
             .map((stream) => streamDataSpace(inventory, stream))
             .filter((value): value is string => Boolean(value)),
         )].sort((left, right) => left.localeCompare(right));
+        // A refresh can remove the selected value; fall back instead of showing a blank select.
+        const activeStatusFilter = statusOptions.includes(statusFilter) ? statusFilter : 'all';
+        const activeSpaceFilter = spaceOptions.includes(spaceFilter) ? spaceFilter : 'all';
+        const hasFilters = search.trim() !== ''
+          || activeStatusFilter !== 'all'
+          || activeSpaceFilter !== 'all';
         const streams = filterByQuery(inventory.dataStreams, search, (stream) =>
           streamSearchValues(inventory, stream),
         )
-          .filter((stream) => statusFilter === 'all' || streamValue(stream.status, 'Status unknown') === statusFilter)
-          .filter((stream) => spaceFilter === 'all' || streamDataSpace(inventory, stream) === spaceFilter);
+          .filter((stream) => activeStatusFilter === 'all' || streamValue(stream.status, 'Status unknown') === activeStatusFilter)
+          .filter((stream) => activeSpaceFilter === 'all' || streamDataSpace(inventory, stream) === activeSpaceFilter);
         const selected = inventory.dataStreams.find((stream) => streamRowKey(stream) === selectedKey) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
@@ -340,7 +346,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
             sortValue: (stream) => stream.targetDlo ?? '',
             render: (stream) => (
               <div className="min-w-0">
-                {onFocusObject && stream.targetDlo ? (
+                {onFocusObject && stream.targetDlo && streamTargetKnown(inventory, stream) ? (
                   <button
                     type="button"
                     onClick={() => onFocusObject({ kind: 'dlo', apiName: stream.targetDlo! })}
@@ -401,14 +407,14 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
                   </div>
                   <label className="w-full sm:w-44">
                     <span className="sr-only">Filter by status</span>
-                    <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="input h-9 py-1.5">
+                    <select value={activeStatusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="input h-9 py-1.5">
                       <option value="all">All statuses</option>
                       {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
                     </select>
                   </label>
                   <label className="w-full sm:w-44">
                     <span className="sr-only">Filter by data space</span>
-                    <select value={spaceFilter} onChange={(event) => setSpaceFilter(event.target.value)} className="input h-9 py-1.5">
+                    <select value={activeSpaceFilter} onChange={(event) => setSpaceFilter(event.target.value)} className="input h-9 py-1.5">
                       <option value="all">All data spaces</option>
                       {spaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
                     </select>
@@ -444,9 +450,11 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
                   ? 'Batches are still arriving; this result is not final yet.'
                   : capability && capability.status !== 'available' && capability.status !== 'not-started'
                     ? resourceStatusMessage(capability)
-                    : 'No streams match the current search and filters.'}
+                    : hasFilters
+                      ? 'No streams match the current search and filters.'
+                      : 'This org returned no data streams.'}
                 icon="stream"
-                action={(search.trim() !== '' || statusFilter !== 'all' || spaceFilter !== 'all') && !isFamilyLoading(inventory, 'data-streams')
+                action={hasFilters && !isFamilyLoading(inventory, 'data-streams')
                   ? (
                       <Button
                         variant="secondary"

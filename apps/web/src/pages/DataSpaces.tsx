@@ -111,7 +111,9 @@ export function DataSpaces({ context, onFocusObject }: {
                 title={isFamilyLoading(inventory, 'data-spaces') ? 'Data spaces are still loading' : 'No data spaces found'}
                 description={isFamilyLoading(inventory, 'data-spaces')
                   ? 'Matching results will appear here as batches arrive.'
-                  : 'No data spaces match that search.'}
+                  : search.trim() !== ''
+                    ? 'No data spaces match that search.'
+                    : 'This org returned no data spaces.'}
                 icon="layers"
                 action={search.trim() !== '' && !isFamilyLoading(inventory, 'data-spaces')
                   ? <Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>

@@ -6,6 +6,7 @@ import type { InventorySnapshot } from '@dcat/core';
 import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
 import { api } from '../lib/api.ts';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
 import { DataStreamExplorer } from './DataStreamExplorer.tsx';
 
@@ -15,7 +16,10 @@ const context = createWorkspaceContext('live', {
   orgId: '00DXX0000001PROD',
 })!;
 
-function renderExplorer(inventory: InventorySnapshot = structuredClone(demoInventory)) {
+function renderExplorer(
+  inventory: InventorySnapshot = structuredClone(demoInventory),
+  onFocusObject?: (target: FocusObject) => void,
+) {
   vi.spyOn(api, 'inventory').mockResolvedValue(inventory);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -32,7 +36,7 @@ function renderExplorer(inventory: InventorySnapshot = structuredClone(demoInven
         isRefreshingInventory: false,
         refreshError: '',
       }}>
-        <DataStreamExplorer context={context} />
+        <DataStreamExplorer context={context} onFocusObject={onFocusObject} />
       </InventoryActionsProvider>
     </QueryClientProvider>,
   );
@@ -107,5 +111,28 @@ describe('Data Stream Explorer', () => {
     expect(await screen.findByText('Access denied to Data Streams')).toBeInTheDocument();
     expect(screen.getAllByText(/Access denied\. Check Data 360 permissions/).length).toBeGreaterThan(0);
     expect(screen.queryByRole('table', { name: 'Data Stream Explorer results' })).not.toBeInTheDocument();
+  });
+
+  it('does not link a target DLO that only exists as metadata', async () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.dataStreams[0]!.targetDlo = 'Missing_DLO__dll';
+    const onFocusObject = vi.fn();
+    renderExplorer(inventory, onFocusObject);
+
+    const table = await screen.findByRole('table', { name: 'Data Stream Explorer results' });
+    expect(within(table).getByText('Referenced by metadata only')).toBeInTheDocument();
+    expect(within(table).queryByTitle('Open Missing_DLO__dll')).not.toBeInTheDocument();
+  });
+
+  it('says the org returned no streams when filters did not cause the empty list', async () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.dataStreams = [];
+    const capability = inventory.capabilities.find((entry) => entry.family === 'data-streams')!;
+    capability.status = 'available';
+    capability.itemCount = 0;
+
+    renderExplorer(inventory);
+    expect(await screen.findByText('This org returned no data streams.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear search and filters' })).not.toBeInTheDocument();
   });
 });

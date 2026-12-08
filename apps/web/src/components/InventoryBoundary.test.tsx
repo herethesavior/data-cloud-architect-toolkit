@@ -12,6 +12,7 @@ import { InventoryBoundary } from './InventoryBoundary.tsx';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import type { InventoryActions } from '../lib/inventoryActions.tsx';
 import { refreshScopeForPage } from '../lib/refreshScope.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
 import { DloExplorer } from './ObjectExplorer.tsx';
 
@@ -122,6 +123,8 @@ function renderExplorer(
   seedCache = false,
   actionOverrides: Partial<InventoryActions> = {},
   onFocusObject = vi.fn(),
+  focusObject: FocusObject | null = null,
+  onFocusHandled = vi.fn(),
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (seedCache) queryClient.setQueryData(['inventory', context.contextId], snapshot);
@@ -143,7 +146,7 @@ function renderExplorer(
         isResumingDiscovery: false,
         ...actionOverrides,
       }}>
-        <DloExplorer context={context} onFocusObject={onFocusObject} />
+        <DloExplorer context={context} onFocusObject={onFocusObject} focusObject={focusObject} onFocusHandled={onFocusHandled} />
       </InventoryActionsProvider>
     </QueryClientProvider>,
   );
@@ -223,6 +226,20 @@ describe('InventoryBoundary progressive state', () => {
     await userEvent.click(within(drawer).getAllByTitle(/^Open /)[0]!);
 
     expect(onFocusObject).toHaveBeenCalledWith(expect.objectContaining({ kind: 'dlo' }));
+  });
+
+  it('focuses an object even when the requested name uses different casing', async () => {
+    renderExplorer(
+      snapshotFor('complete'),
+      vi.fn(),
+      false,
+      {},
+      vi.fn(),
+      { kind: 'dlo', apiName: 'ACCOUNT_DLO__DLL' },
+    );
+
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getAllByText(/Account_DLO__dll/).length).toBeGreaterThan(0);
   });
 
   it('explains a static DMO count with its active lookup phase and elapsed time', async () => {
