@@ -3,7 +3,7 @@ import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
 import { streamSearchValues } from './streamDetail.ts';
 
-export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform';
+export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight';
 
 export interface CommandResult {
   id: string;
@@ -84,6 +84,16 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
       icon: 'sparkles',
       raw: transform,
     })),
+    ...(inventory.calculatedInsights ?? []).map<CommandResult>((insight) => ({
+      id: `insight:${insight.apiName}`,
+      kind: 'insight',
+      typeLabel: 'Calculated Insight',
+      label: insight.label ?? insight.apiName,
+      apiName: insight.apiName,
+      dataSpace: insight.dataSpace ?? null,
+      icon: 'sparkles',
+      raw: insight,
+    })),
   ];
 }
 
@@ -144,6 +154,16 @@ export function commandResultDetails(result: CommandResult): CommandResultDetail
     details.push({ label: 'Source object', value: text(raw.sourceObject) ?? '—' });
     details.push({ label: 'Target object', value: text(raw.targetObject) ?? '—' });
     details.push({ label: 'Field mappings', value: String(Array.isArray(raw.fieldMappings) ? raw.fieldMappings.length : 0) });
+  } else if (result.kind === 'insight') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Last run status', 'lastRunStatus'],
+      ['Sources', 'sources'],
+    ] as const) {
+      const value = raw[key];
+      const textValue = Array.isArray(value) ? value.map((entry) => text(entry)).filter(Boolean).join(', ') : text(value);
+      if (textValue) details.push({ label, value: textValue });
+    }
   } else if (result.kind === 'transform') {
     for (const [label, key] of [
       ['Transform type', 'type'],

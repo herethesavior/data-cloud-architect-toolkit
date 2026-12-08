@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CliError } from '@dcat/salesforce-cli';
+import { relayOperationSchema, RESOURCE_FAMILIES } from '@dcat/core';
 import {
   buildConnectorCatalogPath,
   buildConnectorConnectionsPath,
@@ -22,6 +23,7 @@ import {
   DMO_PAGE_LADDER,
   DMO_PAGE_SIZE,
   pageSizeForPath,
+  DATA360_ENDPOINT_REGISTRY,
   RELATIONSHIP_PAGE_LADDER,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
   buildTransformRunHistoryPath,
@@ -192,5 +194,61 @@ describe('allowlisted transform paths', () => {
     expect(() => buildDmoRelationshipsPath('Account_DMO__dlm', 'latest')).toThrow(CliError);
     expect(() => buildDmoRelationshipsPath('Account_DMO__dlm', '68.0', 'sales & service')).toThrow(CliError);
     expect(() => buildDmoRelationshipsPath('Account_DMO__dlm', '68.0', 'default', 501)).toThrow(CliError);
+  });
+});
+
+/**
+ * Record-data and write paths are never allowlisted: segment members,
+ * activation data, data-graph data, single action-target reads, publish/run
+ * actions, and every non-GET verb stay unreachable through the builders and
+ * the relay operation schema. Each new family extends the exact registry.
+ */
+describe('never-call allowlist', () => {
+  const EXPECTED_REGISTRY: Record<string, string> = {
+    'data-spaces': '/ssot/data-spaces',
+    dlos: '/ssot/data-lake-objects',
+    dmos: '/ssot/data-model-objects',
+    mappings: '/ssot/data-model-object-mappings',
+    'data-streams': '/ssot/data-streams',
+    'data-transforms': '/ssot/data-transforms',
+    'calculated-insights': '/ssot/calculated-insights',
+  };
+
+  it('registers exactly the definition-list endpoints, one per family', () => {
+    expect(DATA360_ENDPOINT_REGISTRY).toEqual(EXPECTED_REGISTRY);
+    expect(Object.keys(DATA360_ENDPOINT_REGISTRY).sort()).toEqual([...RESOURCE_FAMILIES].sort());
+    for (const endpoint of Object.values(DATA360_ENDPOINT_REGISTRY)) {
+      expect(endpoint).toMatch(/^\/ssot\/[a-z-]+$/);
+      expect(endpoint).not.toContain('/members');
+      expect(endpoint).not.toContain('/data/');
+    }
+  });
+
+  it('builds only list paths for every registered family', () => {
+    for (const family of RESOURCE_FAMILIES) {
+      const path = buildFamilyPath(family, '65.0');
+      expect(path.startsWith(`services/data/v65.0${DATA360_ENDPOINT_REGISTRY[family]}`)).toBe(true);
+      const afterRegistry = path.slice(`services/data/v65.0${DATA360_ENDPOINT_REGISTRY[family]}`.length);
+      expect(afterRegistry).not.toMatch(/^\/.*(members|publish|activate|run|refresh)(\?|$|\/)/);
+      expect(afterRegistry.startsWith('/data/')).toBe(false);
+    }
+  });
+
+  it('relay schema rejects record, write, and unknown operations', () => {
+    for (const operation of [
+      'segments.members',
+      'activations.data',
+      'data-actions.run',
+      'data-action-targets.get',
+      'inventory.write',
+      'ssot.query',
+    ]) {
+      expect(relayOperationSchema.safeParse({ operation, alias: 'demo-uat' }).success, operation).toBe(false);
+    }
+    expect(relayOperationSchema.safeParse({
+      operation: 'inventory.start',
+      alias: 'demo-uat',
+      families: ['segments/members'],
+    }).success).toBe(false);
   });
 });
