@@ -367,6 +367,14 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
         definition: 'A graph of related objects anchored on a primary object, used to traverse relationships. DCAT stores only the participating object names — never the graph data, field lists, or filter criteria.',
       },
       {
+        term: 'Data Action',
+        definition: 'An automation that reacts when records in a source object or data graph change, then sends something to a target. DCAT stores only the source, graph, and target names — never the trigger conditions or the data that was sent.',
+      },
+      {
+        term: 'Data Action Target',
+        definition: 'A destination a Data Action sends to, such as a webhook or another system. DCAT stores only its name, type, and status — never its endpoint settings.',
+      },
+      {
         term: 'Cardinality',
         definition: 'How many rows relate to how many: 1:1 one-to-one · 1:N one-to-many · N:1 many-to-one · M:N many-to-many · Not provided means Salesforce did not state it, so DCAT shows none. Salesforce currently documents ManyToOne and OneToOne; DCAT also reads 1:N and M:N spellings if a source supplies them. N:1 reads source → target — an observation from live data, not a documented guarantee.',
       },

@@ -16,6 +16,8 @@ export const DATA360_ENDPOINT_REGISTRY: Record<ResourceFamily, string> = {
   'activation-targets': '/ssot/activation-targets',
   'identity-resolutions': '/ssot/identity-resolutions',
   'data-graphs': '/ssot/data-graphs/metadata',
+  'data-actions': '/ssot/data-actions',
+  'data-action-targets': '/ssot/data-action-targets',
 };
 
 /**
@@ -324,6 +326,28 @@ export function buildDataGraphMetadataPath(
   }
   const base = buildData360Path('data-graphs', apiVersion);
   return trimmedSpace ? `${base}?dataspace=${encodeURIComponent(trimmedSpace)}` : base;
+}
+
+/**
+ * Data Actions ignore paging parameters, so DCAT sends none: one call per
+ * data space, following the server's `nextPageUrl` only if one appears.
+ * The single-target GET (`/data-action-targets/{apiName}`) is never built.
+ */
+export function buildDataActionPath(
+  apiVersion: string,
+  dataspace?: string | null,
+): string {
+  const trimmedSpace = dataspace?.trim();
+  if (trimmedSpace && !isValidDataspace(trimmedSpace)) {
+    throw new CliError('INVALID_ARGUMENT', 'The data space contains unsupported characters.');
+  }
+  const base = buildData360Path('data-actions', apiVersion);
+  return trimmedSpace ? `${base}?dataspace=${encodeURIComponent(trimmedSpace)}` : base;
+}
+
+/** Data Action Targets are org-wide and unpaged: one bare list call. */
+export function buildDataActionTargetPath(apiVersion: string): string {
+  return buildData360Path('data-action-targets', apiVersion);
 }
 
 /** Salesforce rejects unfiltered mapping lookups, so an empty name is never sent. */

@@ -37,6 +37,8 @@ const FAMILY_FIELDS = {
   'activation-targets': 'activationTargets',
   'identity-resolutions': 'identityResolutions',
   'data-graphs': 'dataGraphs',
+  'data-actions': 'dataActions',
+  'data-action-targets': 'dataActionTargets',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 const COMMAND_KINDS = {
@@ -52,6 +54,8 @@ const COMMAND_KINDS = {
   'activation-targets': 'activation-target',
   'identity-resolutions': 'identity-resolution',
   'data-graphs': 'data-graph',
+  'data-actions': 'data-action',
+  'data-action-targets': 'data-action-target',
 } as const satisfies Record<ResourceFamily, CommandResultKind>;
 
 const GLOSSARY_TERMS = {
@@ -67,6 +71,8 @@ const GLOSSARY_TERMS = {
   'activation-targets': 'Activation Target',
   'identity-resolutions': 'Identity Resolution',
   'data-graphs': 'Data Graph',
+  'data-actions': 'Data Action',
+  'data-action-targets': 'Data Action Target',
 } as const satisfies Record<ResourceFamily, string>;
 
 afterEach(() => {

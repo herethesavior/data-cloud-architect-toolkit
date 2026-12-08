@@ -5,6 +5,8 @@ import type {
   ApiCapability,
   ApiVersionSelection,
   CalculatedInsight,
+  DataAction,
+  DataActionTarget,
   DataGraph,
   DataMapping,
   IdentityResolution,
@@ -30,6 +32,8 @@ import {
   ACTIVATION_TARGET_PAGE_SIZE,
   buildActivationPath,
   buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
   buildData360Path,
   buildDataGraphMetadataPath,
   buildDmoRelationshipsPath,
@@ -67,6 +71,8 @@ import {
   normalizeActivationTargets,
   normalizeActivations,
   normalizeCalculatedInsights,
+  normalizeDataActions,
+  normalizeDataActionTargets,
   normalizeDataGraphs,
   normalizeIdentityResolutions,
   normalizeSegments,
@@ -1111,6 +1117,8 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
       activationTargets: [],
       identityResolutions: [],
       dataGraphs: [],
+      dataActions: [],
+      dataActionTargets: [],
       relationships: [],
       warnings,
     });
@@ -1180,6 +1188,22 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
         maxOutputBytes: DATA_GRAPH_MAX_OUTPUT_BYTES,
         outputLimitMessage: 'Data graph metadata is larger than 8 MB; some graphs were not read.',
       }, maxPages);
+  const dataActions = options.includeOptionalFamilies === false
+    ? turnedOffFamily<DataAction>('data-actions', version)
+    : await retrieveOptionalChains(cli, alias, version, base, {
+        family: 'data-actions',
+        chainPaths: (spaceNames.length > 0 ? spaceNames : [null]).map((space) => buildDataActionPath(version, space)),
+        normalizer: normalizeDataActions,
+        outputLimitMessage: 'Data action metadata is larger than one response can carry; some actions were not read.',
+      }, maxPages);
+  const dataActionTargets = options.includeOptionalFamilies === false
+    ? turnedOffFamily<DataActionTarget>('data-action-targets', version)
+    : await retrieveOptionalChains(cli, alias, version, base, {
+        family: 'data-action-targets',
+        chainPaths: [buildDataActionTargetPath(version)],
+        normalizer: normalizeDataActionTargets,
+        outputLimitMessage: 'Data action target metadata is larger than one response can carry; some targets were not read.',
+      }, maxPages);
   const activationTargets = options.includeOptionalFamilies === false
     ? turnedOffFamily<ActivationTarget>('activation-targets', version)
     : await retrieveOptionalChains(cli, alias, version, base, {
@@ -1230,6 +1254,8 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     activationTargets.capability,
     identityResolutions.capability,
     dataGraphs.capability,
+    dataActions.capability,
+    dataActionTargets.capability,
   );
   warnings.push(
     ...enrichedStreams.warnings,
@@ -1246,6 +1272,8 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     ...activationTargets.warnings,
     ...identityResolutions.warnings,
     ...dataGraphs.warnings,
+    ...dataActions.warnings,
+    ...dataActionTargets.warnings,
     ...(cli.drainWarnings?.() ?? []),
   );
 
@@ -1278,6 +1306,8 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     activationTargets: activationTargets.result.items,
     identityResolutions: identityResolutions.result.items,
     dataGraphs: dataGraphs.result.items,
+    dataActions: dataActions.result.items,
+    dataActionTargets: dataActionTargets.result.items,
     relationships,
     warnings,
   });

@@ -4,6 +4,8 @@ import { relayOperationSchema, RESOURCE_FAMILIES } from '@dcat/core';
 import {
   buildActivationPath,
   buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
   buildDataGraphMetadataPath,
   buildIdentityResolutionPath,
   buildConnectorCatalogPath,
@@ -149,6 +151,23 @@ describe('allowlisted transform paths', () => {
       'services/data/v65.0/ssot/data-graphs/metadata',
     );
     expect(() => buildDataGraphMetadataPath('65.0', 'bad space')).toThrow(CliError);
+  });
+
+  it('builds bare data-action list paths with no paging parameters or single-target path', () => {
+    expect(buildFamilyPath('data-actions', '65.0')).toBe('services/data/v65.0/ssot/data-actions');
+    expect(buildFamilyPath('data-action-targets', '65.0')).toBe('services/data/v65.0/ssot/data-action-targets');
+    expect(buildDataActionPath('65.0', 'sales_space')).toBe(
+      'services/data/v65.0/ssot/data-actions?dataspace=sales_space',
+    );
+    expect(buildDataActionTargetPath('65.0')).toBe('services/data/v65.0/ssot/data-action-targets');
+    for (const path of [buildDataActionPath('65.0', 'default'), buildDataActionTargetPath('65.0')]) {
+      expect(path).not.toContain('batchSize');
+      expect(path).not.toContain('offset=');
+      expect(path.slice(path.indexOf('/ssot/'))).not.toMatch(/^\/ssot\/data-action-targets\//);
+    }
+    expect(offsetPageSizeFor('data-actions')).toBeNull();
+    expect(offsetPageSizeFor('data-action-targets')).toBeNull();
+    expect(() => buildDataActionPath('65.0', 'bad space')).toThrow(CliError);
   });
 
   it('builds the three documented GET paths from the registry', () => {
@@ -303,6 +322,8 @@ describe('never-call allowlist', () => {
     'activation-targets': '/ssot/activation-targets',
     'identity-resolutions': '/ssot/identity-resolutions',
     'data-graphs': '/ssot/data-graphs/metadata',
+    'data-actions': '/ssot/data-actions',
+    'data-action-targets': '/ssot/data-action-targets',
   };
 
   it('registers exactly the definition-list endpoints, one per family', () => {

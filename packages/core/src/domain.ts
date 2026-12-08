@@ -14,6 +14,8 @@ export const RESOURCE_FAMILIES = [
   'activation-targets',
   'identity-resolutions',
   'data-graphs',
+  'data-actions',
+  'data-action-targets',
 ] as const;
 
 export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
@@ -442,6 +444,49 @@ export const dataGraphSchema = z.object({
 
 export type DataGraph = z.infer<typeof dataGraphSchema>;
 
+export const dataActionSourceSchema = z.object({
+  objectName: z.string().nullish(),
+  objectType: z.string().nullish(),
+  subscriptionModes: z.array(z.string()).default([]),
+});
+
+/**
+ * A Data Action's definition only: source objects, data graphs, and target
+ * names. Trigger conditions, subscriber keys, external record identifiers,
+ * and projected fields are deliberately absent.
+ */
+export const dataActionSchema = z.object({
+  developerName: z.string(),
+  label: z.string().nullish(),
+  description: z.string().nullish(),
+  dataActionStatus: z.string().nullish(),
+  lastActionStatusDateTime: z.string().nullish(),
+  lastActionStatusErrorCode: z.string().nullish(),
+  isRealTimeAction: z.boolean().nullish(),
+  dataSpace: z.string().nullish(),
+  sources: z.array(dataActionSourceSchema).default([]),
+  dataGraphNames: z.array(z.string()).default([]),
+  targetNames: z.array(z.string()).default([]),
+  provenance: resourceProvenanceSchema,
+});
+
+export type DataAction = z.infer<typeof dataActionSchema>;
+
+/**
+ * A Data Action Target's definition only. There is intentionally no
+ * `config` field: target configuration can hold webhook endpoints (with
+ * credentials) or org ids, which DCAT never stores.
+ */
+export const dataActionTargetSchema = z.object({
+  apiName: z.string(),
+  label: z.string().nullish(),
+  status: z.string().nullish(),
+  type: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type DataActionTarget = z.infer<typeof dataActionTargetSchema>;
+
 export const transformRunSchema = z.object({
   id: z.string(),
   status: z.string().nullish(),
@@ -597,6 +642,8 @@ export const inventorySnapshotSchema = z.object({
   activationTargets: z.array(activationTargetSchema).default([]),
   identityResolutions: z.array(identityResolutionSchema).default([]),
   dataGraphs: z.array(dataGraphSchema).default([]),
+  dataActions: z.array(dataActionSchema).default([]),
+  dataActionTargets: z.array(dataActionTargetSchema).default([]),
   relationships: z.array(relationshipEdgeSchema),
   warnings: z.array(retrievalWarningSchema),
   progress: discoveryProgressSchema.optional(),

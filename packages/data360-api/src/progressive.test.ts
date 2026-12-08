@@ -5,6 +5,8 @@ import {
   calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
+  dataActionsJson,
+  dataActionTargetsJson,
   dataGraphsJson,
   dataSpacesJson,
   dataStreamsJson,
@@ -32,6 +34,8 @@ import {
   buildFamilyPath,
   buildActivationPath,
   buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
   buildDataGraphMetadataPath,
   buildIdentityResolutionPath,
   buildMappingPath,
@@ -149,6 +153,9 @@ function fakeCli(
     [buildIdentityResolutionPath('65.0', 'sales_space')]: identityResolutionsJson,
     [buildDataGraphMetadataPath('65.0', 'default')]: dataGraphsJson,
     [buildDataGraphMetadataPath('65.0', 'sales_space')]: JSON.stringify({ dataGraphMetadata: [] }),
+    [buildDataActionPath('65.0', 'default')]: dataActionsJson,
+    [buildDataActionPath('65.0', 'sales_space')]: JSON.stringify({ dataActions: [] }),
+    [buildDataActionTargetPath('65.0')]: dataActionTargetsJson,
     ...countPaths,
     ...Object.fromEntries(dmoNames.map((name) => [
       buildMappingPath(name, '65.0', dmoSpaces[name]), mappingsJson,
@@ -954,6 +961,60 @@ describe('progressive discovery', () => {
         family: 'data-graphs',
         code: 'OUTPUT_LIMIT',
         message: 'Data graph metadata is larger than 8 MB; some graphs were not read.',
+      }),
+    ]));
+    expect(snapshot.progress?.state).toBe('complete');
+  });
+
+  it('reads data actions per space and targets once, storing no config or conditions', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.filter((path) => path === buildDataActionPath('65.0', 'default'))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildDataActionPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildDataActionTargetPath('65.0'))).toHaveLength(1);
+    expect(snapshot.dataActions).toHaveLength(1);
+    expect(snapshot.dataActions[0]).toMatchObject({
+      developerName: 'Account_Engagement_Action',
+      sources: [{ objectName: 'Account_DMO__dlm' }],
+      dataGraphNames: ['Account_Engagement_Graph'],
+      targetNames: ['Email_Send_Target'],
+    });
+    expect(snapshot.dataActionTargets).toHaveLength(1);
+    expect(snapshot.dataActionTargets[0]).toMatchObject({ apiName: 'Email_Send_Target', type: 'Email' });
+    expect('config' in snapshot.dataActionTargets[0]!).toBe(false);
+    expect(JSON.stringify(snapshot.dataActions)).not.toContain('SENTINEL');
+    expect(JSON.stringify(snapshot.dataActionTargets)).not.toContain('SENTINEL');
+  });
+
+  it('ends oversized data action metadata as partial with an explicit message, no crash', async () => {
+    const cli = fakeCli({}, {}, {}, {
+      [buildDataActionPath('65.0', 'default')]: new CliError(
+        'COMMAND_FAILED',
+        'Salesforce CLI output exceeded the safe size limit',
+      ),
+      [buildDataActionPath('65.0', 'sales_space')]: new CliError(
+        'COMMAND_FAILED',
+        'Salesforce CLI output exceeded the safe size limit',
+      ),
+    });
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.capabilities.find((capability) => capability.family === 'data-actions'))
+      .toMatchObject({ status: 'partial' });
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        family: 'data-actions',
+        code: 'OUTPUT_LIMIT',
+        message: 'Data action metadata is larger than one response can carry; some actions were not read.',
       }),
     ]));
     expect(snapshot.progress?.state).toBe('complete');

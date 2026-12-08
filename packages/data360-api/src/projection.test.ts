@@ -3,6 +3,8 @@ import { demoInventory } from '@dcat/test-fixtures';
 import {
   normalizeActivationTargets,
   normalizeActivations,
+  normalizeDataActions,
+  normalizeDataActionTargets,
   normalizeDataGraphs,
   normalizeIdentityResolutions,
   normalizeCalculatedInsights,
@@ -249,6 +251,64 @@ describe('normalizer allowlist projection', () => {
     expect(serialized).not.toContain('SENTINEL_ID_FIELD');
     expect(serialized).not.toContain('SENTINEL_VALUE_FIELD');
     expect(serialized).not.toContain('SENTINEL_RELATED');
+    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
+  });
+
+  it('data-actions/targets: never stores config, conditions, keys, or identifiers', () => {
+    const rawAction = {
+      dataActions: [{
+        developerName: 'Sentinel_Action',
+        masterLabel: 'Sentinel Action',
+        description: 'Demo action',
+        dataActionStatus: 'Active',
+        dataSpaceDevName: 'default',
+        subscriberKey: 'SENTINEL_KEY',
+        externalRecordIdentifier: 'SENTINEL_ID',
+        actionConditionExpression: 'SENTINEL_EXPR',
+        eventTriggerCondition: 'SENTINEL_TRIGGER',
+        dataActionProjectedFields: ['SENTINEL_FIELD'],
+        dataActionSources: [
+          { objectName: 'Account_DMO__dlm', objectType: 'DataModelObject', subscriptionModes: ['Batch'] },
+        ],
+        dataActionEnrichmentProperties: [
+          { dataGraphApiName: 'Sentinel_Graph', dataActionRelationshipEdges: ['SENTINEL_EDGE'] },
+        ],
+        actionConditions: [{ dataGraphName: 'Sentinel_Graph', fieldName: 'f', value: 'SENTINEL_VALUE' }],
+        dataActionTargets: ['Email_Send_Target'],
+        objectId: 'SENTINEL_OBJECT_ID',
+        objectLinkedUiRecordId: 'SENTINEL_UI_ID',
+        objectLinkedUiRecordName: 'SENTINEL_UI_NAME',
+      }],
+    };
+    const actions = normalizeDataActions(rawAction, context);
+    expect(actions.items).toHaveLength(1);
+    expect(actions.items[0]).toMatchObject({
+      developerName: 'Sentinel_Action',
+      label: 'Sentinel Action',
+      dataSpace: 'default',
+      sources: [{ objectName: 'Account_DMO__dlm', objectType: 'DataModelObject', subscriptionModes: ['Batch'] }],
+      dataGraphNames: ['Sentinel_Graph'],
+      targetNames: ['Email_Send_Target'],
+    });
+    const actionJson = JSON.stringify(actions);
+    for (const sentinel of ['SENTINEL_KEY', 'SENTINEL_ID', 'SENTINEL_EXPR', 'SENTINEL_TRIGGER', 'SENTINEL_FIELD', 'SENTINEL_EDGE', 'SENTINEL_VALUE', 'SENTINEL_OBJECT_ID', 'SENTINEL_UI']) {
+      expect(actionJson).not.toContain(sentinel);
+    }
+
+    const rawTarget = {
+      dataActionTargets: [{
+        apiName: 'Sentinel_Target',
+        label: 'Sentinel Target',
+        status: 'Active',
+        type: 'Webhook',
+        config: { targetEndpoint: 'https://SENTINEL.invalid/hook?token=SENTINEL_TOKEN', orgId: 'SENTINEL_ORG' },
+      }],
+    };
+    const targets = normalizeDataActionTargets(rawTarget, context);
+    expect(targets.items).toHaveLength(1);
+    expect(targets.items[0]).toMatchObject({ apiName: 'Sentinel_Target', type: 'Webhook' });
+    expect('config' in targets.items[0]!).toBe(false);
+    expect(JSON.stringify(targets)).not.toContain('SENTINEL');
     expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 });

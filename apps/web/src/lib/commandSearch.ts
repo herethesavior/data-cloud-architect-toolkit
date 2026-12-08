@@ -3,7 +3,7 @@ import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
 import { streamSearchValues } from './streamDetail.ts';
 
-export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target' | 'identity-resolution' | 'data-graph';
+export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target' | 'identity-resolution' | 'data-graph' | 'data-action' | 'data-action-target';
 
 export interface CommandResult {
   id: string;
@@ -153,6 +153,26 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
       icon: 'graph' as const,
       raw: graph,
     })),
+    ...(inventory.dataActions ?? []).map<CommandResult>((action) => ({
+      id: `data-action:${action.developerName}`,
+      kind: 'data-action' as const,
+      typeLabel: 'Data Action',
+      label: action.label ?? action.developerName,
+      apiName: action.developerName,
+      dataSpace: action.dataSpace ?? null,
+      icon: 'sparkles' as const,
+      raw: action,
+    })),
+    ...(inventory.dataActionTargets ?? []).map<CommandResult>((target) => ({
+      id: `data-action-target:${target.apiName}`,
+      kind: 'data-action-target' as const,
+      typeLabel: 'Data Action Target',
+      label: target.label ?? target.apiName,
+      apiName: target.apiName,
+      dataSpace: null,
+      icon: 'plug' as const,
+      raw: target,
+    })),
   ];
 }
 
@@ -275,6 +295,26 @@ export function commandResultDetails(result: CommandResult): CommandResultDetail
       ['Primary object', 'primaryObjectName'],
       ['Member DMO', 'memberDmoName'],
       ['Data Space', 'dataspaceName'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+  } else if (result.kind === 'data-action') {
+    for (const [label, key] of [
+      ['Status', 'dataActionStatus'],
+      ['Data Space', 'dataSpace'],
+      ['Description', 'description'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+    const sources = Array.isArray(raw.sources) ? raw.sources : [];
+    const sourceNames = sources.map((source) => text(asRecord(source).objectName)).filter(Boolean).join(', ');
+    if (sourceNames) details.push({ label: 'Sources', value: sourceNames });
+  } else if (result.kind === 'data-action-target') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Type', 'type'],
     ] as const) {
       const value = text(raw[key]);
       if (value) details.push({ label, value });

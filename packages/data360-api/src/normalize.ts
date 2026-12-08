@@ -2,6 +2,8 @@ import type {
   Activation,
   ActivationTarget,
   CalculatedInsight,
+  DataAction,
+  DataActionTarget,
   DataGraph,
   Segment,
   DataField,
@@ -944,6 +946,130 @@ export function normalizeDataGraphs(
         ?? (dgObject ? firstString(dgObject, ['idDmoName']) : null),
       valuesDmoName: firstString(entry, ['valuesDmoName'])
         ?? (dgObject ? firstString(dgObject, ['valuesDmoName']) : null),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+function uniqueNames(values: readonly (string | null | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const value of values) {
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    names.push(value);
+  }
+  return names;
+}
+
+/**
+ * Data Action definitions only: source objects/types, data graph names, and
+ * target names. Conditions (expressions and values), subscriber keys,
+ * external record identifiers, and projected fields are never copied.
+ */
+export function normalizeDataActions(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<DataAction> {
+  const entries = extractCollection(raw, 'Data Actions');
+  const items: DataAction[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const developerName = firstString(entry, ['developerName', 'apiName', 'name']);
+    if (!developerName) {
+      skipped += 1;
+      continue;
+    }
+
+    const sources: DataAction['sources'] = [];
+    if (Array.isArray(entry.dataActionSources)) {
+      for (const source of entry.dataActionSources) {
+        if (!isRecord(source)) continue;
+        const objectName = firstString(source, ['objectName', 'objectDevName']);
+        if (!objectName) continue;
+        sources.push({
+          objectName,
+          objectType: firstString(source, ['objectType', 'type']),
+          subscriptionModes: namesFromRows(source.subscriptionModes),
+        });
+      }
+    }
+
+    const dataGraphNames: (string | null)[] = [];
+    if (Array.isArray(entry.dataActionEnrichmentProperties)) {
+      for (const enrichment of entry.dataActionEnrichmentProperties) {
+        if (isRecord(enrichment)) dataGraphNames.push(firstString(enrichment, ['dataGraphApiName', 'dataGraphName']));
+      }
+    }
+    if (Array.isArray(entry.actionConditions)) {
+      for (const condition of entry.actionConditions) {
+        if (isRecord(condition)) dataGraphNames.push(firstString(condition, ['dataGraphName', 'dataGraphApiName']));
+      }
+    }
+
+    const targetNames: (string | null)[] = [];
+    if (Array.isArray(entry.dataActionTargets)) {
+      for (const target of entry.dataActionTargets) {
+        targetNames.push(isRecord(target)
+          ? firstString(target, ['apiName', 'developerName', 'name'])
+          : asString(target));
+      }
+    }
+
+    items.push({
+      developerName,
+      label: firstString(entry, ['masterLabel', 'label']),
+      description: firstString(entry, ['description', 'desc']),
+      dataActionStatus: firstString(entry, ['dataActionStatus', 'status']),
+      lastActionStatusDateTime: firstString(entry, ['lastActionStatusDateTime']),
+      lastActionStatusErrorCode: firstString(entry, ['lastActionStatusErrorCode']),
+      isRealTimeAction: firstBoolean(entry, ['isRealTimeAction', 'realTimeAction']),
+      dataSpace: firstString(entry, ['dataSpaceDevName', 'dataSpace', 'dataSpaceName']),
+      sources,
+      dataGraphNames: uniqueNames(dataGraphNames),
+      targetNames: uniqueNames(targetNames),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/**
+ * Data Action Target definitions only (apiName/label/status/type). The
+ * `config` object — webhook endpoints, credentials, org ids — is never
+ * stored; the schema has no field for it.
+ */
+export function normalizeDataActionTargets(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<DataActionTarget> {
+  const entries = extractCollection(raw, 'Data Action Targets');
+  const items: DataActionTarget[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const apiName = firstString(entry, ['apiName', 'developerName', 'name']);
+    if (!apiName) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      apiName,
+      label: firstString(entry, ['label', 'masterLabel']),
+      status: firstString(entry, ['status']),
+      type: firstString(entry, ['type']),
       provenance: makeProvenance(context),
     });
   }

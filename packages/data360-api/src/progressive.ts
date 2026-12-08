@@ -38,6 +38,8 @@ import {
   ACTIVATION_TARGET_PAGE_LADDER,
   buildActivationPath,
   buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
   buildData360Path,
   buildDataGraphMetadataPath,
   buildDmoRelationshipsPath,
@@ -74,6 +76,8 @@ import {
   normalizeDmoRelationships,
   normalizeActivationTargets,
   normalizeActivations,
+  normalizeDataActions,
+  normalizeDataActionTargets,
   normalizeDataGraphs,
   normalizeDataSpaces,
   normalizeDataStreams,
@@ -134,7 +138,12 @@ const MAX_MAPPING_QUERY_BUDGET = 50_000;
 const MAX_EXPECTED_COUNT_RETRIES = 1;
 
 /** Families whose continuation comes from the server (never an empty-page loop). */
-const EMPTY_PAGE_STOP_FAMILIES = new Set<AnyFamily>(['data-spaces', 'dlos', 'data-streams', 'data-transforms', 'calculated-insights']);
+const EMPTY_PAGE_STOP_FAMILIES = new Set<AnyFamily>([
+  'data-spaces', 'dlos', 'data-streams', 'data-transforms', 'calculated-insights',
+  // Server-paged lists: an empty page that still advertises a next page ends
+  // the family after that one request instead of chasing continuations.
+  'data-actions', 'data-action-targets',
+]);
 
 /** A reported-vs-loaded gap at or below this is Salesforce-side noise, not a replay trigger. */
 export function countGapTolerance(expected: number): number {
@@ -461,6 +470,18 @@ const OPTIONAL_FAMILY_CONFIG: Partial<Record<OptionalFamily, OptionalFamilyConfi
     taskSpaces: (spaces) => (spaces.length > 0 ? spaces.map((space) => space.apiName) : [null]),
     maxOutputBytes: DATA_GRAPH_MAX_OUTPUT_BYTES,
     outputLimitMessage: 'Data graph metadata is larger than 8 MB; some graphs were not read.',
+  },
+  'data-actions': {
+    normalizer: normalizeDataActions as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
+    initialPath: (apiVersion, dataspace) => buildDataActionPath(apiVersion, dataspace),
+    taskSpaces: (spaces) => (spaces.length > 0 ? spaces.map((space) => space.apiName) : [null]),
+    outputLimitMessage: 'Data action metadata is larger than one response can carry; some actions were not read.',
+  },
+  'data-action-targets': {
+    normalizer: normalizeDataActionTargets as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
+    initialPath: (apiVersion) => buildDataActionTargetPath(apiVersion),
+    taskSpaces: () => [null],
+    outputLimitMessage: 'Data action target metadata is larger than one response can carry; some targets were not read.',
   },
 };
 
@@ -943,6 +964,8 @@ function pageLadderFor(family: AnyFamily): readonly number[] | null {
     case 'activation-targets': return ACTIVATION_TARGET_PAGE_LADDER;
     case 'identity-resolutions': return null;
     case 'data-graphs': return null;
+    case 'data-actions': return null;
+    case 'data-action-targets': return null;
     case 'mappings': return null;
   }
   return null;
@@ -1782,6 +1805,8 @@ export function progressiveSnapshot(state: ProgressiveDiscoveryState): Inventory
     activationTargets: state.optionalFamilies['activation-targets'].items as InventorySnapshot['activationTargets'],
     identityResolutions: state.optionalFamilies['identity-resolutions'].items as InventorySnapshot['identityResolutions'],
     dataGraphs: state.optionalFamilies['data-graphs'].items as InventorySnapshot['dataGraphs'],
+    dataActions: state.optionalFamilies['data-actions'].items as InventorySnapshot['dataActions'],
+    dataActionTargets: state.optionalFamilies['data-action-targets'].items as InventorySnapshot['dataActionTargets'],
     relationships: state.relationships,
     warnings: state.warnings,
     progress: discoveryProgress(state),

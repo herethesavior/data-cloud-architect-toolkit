@@ -334,6 +334,55 @@ export const dataGraphsJson = JSON.stringify({
   ],
 });
 
+// Live-shaped Data Actions page (server paging ignored by DCAT; forbidden
+// trigger/identity fields included on purpose to prove projection).
+export const dataActionsJson = JSON.stringify({
+  dataActions: [
+    {
+      developerName: 'Account_Engagement_Action',
+      masterLabel: 'Account Engagement Action',
+      description: 'React to engagement changes',
+      dataActionStatus: 'Active',
+      lastActionStatusDateTime: '2026-11-17T03:00:00.000Z',
+      lastActionStatusErrorCode: null,
+      isRealTimeAction: false,
+      dataSpaceDevName: 'default',
+      subscriberKey: 'SENTINEL_KEY',
+      externalRecordIdentifier: 'SENTINEL_ID',
+      actionConditionExpression: 'SENTINEL_EXPR',
+      eventTriggerCondition: 'SENTINEL_TRIGGER',
+      dataActionProjectedFields: ['SENTINEL_FIELD'],
+      dataActionSources: [
+        { objectName: 'Account_DMO__dlm', objectType: 'DataModelObject', subscriptionModes: ['Batch'] },
+      ],
+      dataActionEnrichmentProperties: [
+        { dataGraphApiName: 'Account_Engagement_Graph', dataActionRelationshipEdges: ['SENTINEL_EDGE'] },
+      ],
+      actionConditions: [
+        { dataGraphName: 'Account_Engagement_Graph', fieldName: 'f', value: 'SENTINEL_VALUE' },
+      ],
+      dataActionTargets: ['Email_Send_Target'],
+      objectId: 'SENTINEL_OBJECT_ID',
+      objectLinkedUiRecordId: 'SENTINEL_UI_ID',
+      objectLinkedUiRecordName: 'SENTINEL_UI_NAME',
+    },
+  ],
+  currentPageUrl: '/services/data/v65.0/ssot/data-actions?dataspace=default',
+});
+
+export const dataActionTargetsJson = JSON.stringify({
+  dataActionTargets: [
+    {
+      apiName: 'Email_Send_Target',
+      label: 'Email Send Target',
+      status: 'Active',
+      type: 'Email',
+      config: { targetEndpoint: 'https://SENTINEL.invalid/hook?token=SENTINEL_TOKEN', orgId: 'SENTINEL_ORG' },
+    },
+  ],
+  currentPageUrl: '/services/data/v65.0/ssot/data-action-targets',
+});
+
 export const transformDetailJson = JSON.stringify({
   result: {
     id: '0TfTEST000000001AAA',
