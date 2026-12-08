@@ -91,8 +91,8 @@ type WarningFamily = ResourceFamily | 'api-versions' | typeof STREAM_ENRICHMENT_
 
 /** One CLI call can safely carry a path of this length; cursors are opaque. */
 const MAX_REST_PATH_LENGTH = 480;
-const MAPPING_CONCURRENCY = 4;
-const RELATIONSHIP_CONCURRENCY = 4;
+const MAPPING_CONCURRENCY = 3;
+const RELATIONSHIP_CONCURRENCY = 3;
 /**
  * Mapping discovery is one lookup per eligible DMO. Large orgs routinely have
  * more than 500 DMOs, so an old 500-query ceiling cut mappings off mid-org.
@@ -1135,6 +1135,10 @@ function mappingGapMessage(state: ProgressiveDiscoveryState, loaded: number): st
 function recompute(state: ProgressiveDiscoveryState): void {
   if (!state.apiVersion) return;
 
+  for (const warning of state.cli.drainWarnings?.() ?? []) {
+    pushWarning(state, warning.family as WarningFamily, warning.code, warning.message, warning.severity);
+  }
+
   const activePhases = new Set(currentActivityPhases(state));
   const now = new Date().toISOString();
   for (const phase of DISCOVERY_ACTIVITY_PHASES) {
@@ -1687,10 +1691,16 @@ export async function advanceProgressiveDiscovery(
     const cursor = state.families[family];
     return (!cursor.done && !cursor.failed) || canRetryExpectedCount(state, family);
   });
-  for (const family of activeFamilies) {
-    changedFlags.push(await fetchFamilyPageWithCountRepair(state, family));
+  // Families fetch concurrently (the CLI layer bounds shared reads); each
+  // family commits only to its own cursor/items, progress publishes as each
+  // page lands, and Promise.all preserves NON_MAPPING_FAMILIES order for the
+  // changed flags.
+  const familyResults = await Promise.all(activeFamilies.map(async (family) => {
+    const result = await fetchFamilyPageWithCountRepair(state, family);
     notifyProgress(state, options);
-  }
+    return result;
+  }));
+  changedFlags.push(...familyResults);
 
   const primarySettled = NON_MAPPING_FAMILIES.every((family) =>
     state.families[family].done || state.families[family].failed);
@@ -1700,10 +1710,12 @@ export async function advanceProgressiveDiscovery(
       const cursor = state.families[family];
       return cursor.done && !cursor.failed && canRetryExpectedCount(state, family);
     });
-    for (const family of repairFamilies) {
-      changedFlags.push(await fetchFamilyPageWithCountRepair(state, family));
+    const repairResults = await Promise.all(repairFamilies.map(async (family) => {
+      const result = await fetchFamilyPageWithCountRepair(state, family);
       notifyProgress(state, options);
-    }
+      return result;
+    }));
+    changedFlags.push(...repairResults);
   }
 
   let enrichmentChanged = false;
@@ -1741,20 +1753,26 @@ export async function advanceProgressiveDiscovery(
   const tasks = state.mappings.tasks
     .filter((task) => !task.done && !task.failed)
     .slice(0, primarySettled ? MAPPING_CONCURRENCY : 1);
-  for (const task of tasks) {
-    changedFlags.push(await fetchMappingTaskPage(state, task));
+  if (tasks.length > 0) notifyProgress(state, options);
+  const taskResults = await Promise.all(tasks.map(async (task) => {
+    const result = await fetchMappingTaskPage(state, task);
     notifyProgress(state, options);
-  }
+    return result;
+  }));
+  changedFlags.push(...taskResults);
 
   if (primarySettled) {
     syncRelationshipTasks(state);
     const relationshipTasks = state.relationshipQueries.tasks
       .filter((task) => !task.done && !task.failed)
       .slice(0, RELATIONSHIP_CONCURRENCY);
-    for (const task of relationshipTasks) {
-      changedFlags.push(await fetchRelationshipTaskPage(state, task));
+    if (relationshipTasks.length > 0) notifyProgress(state, options);
+    const relationshipResults = await Promise.all(relationshipTasks.map(async (task) => {
+      const result = await fetchRelationshipTaskPage(state, task);
       notifyProgress(state, options);
-    }
+      return result;
+    }));
+    changedFlags.push(...relationshipResults);
   }
 
   const changed = changedFlags.some(Boolean) || enrichmentChanged;

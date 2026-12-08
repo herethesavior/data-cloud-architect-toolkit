@@ -71,6 +71,8 @@ export const MAX_RELATIONSHIP_DMO_QUERIES = 500;
 /** Minimal surface the discovery layer needs; the CLI adapter satisfies it. */
 export interface RestClient {
   restGet(alias: string, path: string, options?: { signal?: AbortSignal }): Promise<string>;
+  /** Warnings raised below this layer (e.g. the CLI concurrency fallback). */
+  drainWarnings?: () => RetrievalWarning[];
 }
 
 export interface DiscoverOptions {
@@ -512,32 +514,53 @@ async function retrieveMappingsByDmo(
   let skipped = 0;
   let retriedQueries = 0;
 
-  for (const candidate of queried) {
-    const apiName = candidate.apiName;
-    const path = buildMappingPath(apiName, apiVersion, candidate.dataspace);
-    try {
-      const attempt = await withBoundedRetry(() => fetchCollection(cli, alias, path, 'mappings', maxPages));
-      const normalized = normalizeMappings(attempt.value.entries, context);
-      items.push(...normalized.items);
-      skipped += normalized.skipped;
-      if (attempt.retried) retriedQueries += 1;
-      warnings.push(...attempt.value.warnings.map((message) => ({
-        family: 'mappings' as const,
-        code: fetchWarningCode(message),
-        message,
-        severity: 'warning' as const,
-      })));
-    } catch (error) {
-      if (isMappingAbsence(error)) continue;
-      const message = safeErrorMessage(error);
-      const classified = classifyRestFailure(extractHttpStatus(message), message);
-      failures.push(classified);
-      warnings.push({
-        family: 'mappings',
-        code: classified.status.toUpperCase(),
-        message: `Mapping lookup for DMO ${apiName} failed. ${classified.message}`,
-        severity: classified.status === 'unsupported' ? 'warning' : 'error',
-      });
+  // Per-DMO lookups run in small concurrent batches; each batch's results are
+  // merged in candidate order afterwards so output stays deterministic.
+  for (let start = 0; start < queried.length; start += 3) {
+    const outcomes = await Promise.all(queried.slice(start, start + 3).map(async (candidate) => {
+      const apiName = candidate.apiName;
+      const path = buildMappingPath(apiName, apiVersion, candidate.dataspace);
+      try {
+        const attempt = await withBoundedRetry(() => fetchCollection(cli, alias, path, 'mappings', maxPages));
+        const normalized = normalizeMappings(attempt.value.entries, context);
+        return {
+          items: normalized.items,
+          skipped: normalized.skipped,
+          retried: attempt.retried,
+          failure: null as ReturnType<typeof classifyRestFailure> | null,
+          warnings: attempt.value.warnings.map((message) => ({
+            family: 'mappings' as const,
+            code: fetchWarningCode(message),
+            message,
+            severity: 'warning' as const,
+          })),
+        };
+      } catch (error) {
+        if (isMappingAbsence(error)) {
+          return { items: [] as DataMapping[], skipped: 0, retried: false, failure: null, warnings: [] as RetrievalWarning[] };
+        }
+        const message = safeErrorMessage(error);
+        const classified = classifyRestFailure(extractHttpStatus(message), message);
+        return {
+          items: [] as DataMapping[],
+          skipped: 0,
+          retried: false,
+          failure: classified,
+          warnings: [{
+            family: 'mappings' as const,
+            code: classified.status.toUpperCase(),
+            message: `Mapping lookup for DMO ${apiName} failed. ${classified.message}`,
+            severity: (classified.status === 'unsupported' ? 'warning' : 'error') as RetrievalWarning['severity'],
+          }],
+        };
+      }
+    }));
+    for (const outcome of outcomes) {
+      items.push(...outcome.items);
+      skipped += outcome.skipped;
+      if (outcome.retried) retriedQueries += 1;
+      if (outcome.failure) failures.push(outcome.failure);
+      warnings.push(...outcome.warnings);
     }
   }
 
@@ -637,43 +660,72 @@ async function retrieveRelationshipsByDmo(
   let failures = 0;
   let retried = 0;
 
-  for (const candidate of queried) {
-    if (!isValidDmoDeveloperName(candidate.apiName) || !isValidDataspace(candidate.dataspace)) {
-      skippedQueries += 1;
-      warnings.push({
-        family: 'dmos',
-        code: 'RELATIONSHIP_QUERY_SKIPPED',
-        message: `Relationship lookup skipped for DMO ${candidate.apiName}: its name or data space cannot be used safely in a REST path.`,
-        severity: 'warning',
-      });
-      continue;
-    }
-    const path = buildDmoRelationshipsPath(candidate.apiName, apiVersion, candidate.dataspace);
-    const context: NormalizeContext = { ...base, apiVersion, endpoint: path };
-    attempts += 1;
-    try {
-      const attempt = await withBoundedRetry(() =>
-        fetchCollection(cli, alias, path, 'relationships', maxPages, RELATIONSHIP_REQUEST_PAGE_SIZE, true));
-      const normalized = normalizeDmoRelationships(attempt.value.entries, context);
-      edges.push(...normalized.items);
-      skipped += normalized.skipped;
-      if (attempt.retried) retried += 1;
-      warnings.push(...attempt.value.warnings.map((message) => ({
-        family: 'dmos' as const,
-        code: fetchWarningCode(message, 'RELATIONSHIP_PAGINATION_LIMIT', 'RELATIONSHIP_CONTINUATION_MISSING'),
-        message: `Relationship lookup for DMO ${candidate.apiName}: ${message}`,
-        severity: 'warning' as const,
-      })));
-    } catch (error) {
-      failures += 1;
-      const message = safeErrorMessage(error);
-      const classified = classifyRestFailure(extractHttpStatus(message), message);
-      warnings.push({
-        family: 'dmos',
-        code: 'RELATIONSHIP_QUERY_FAILED',
-        message: `Relationship lookup for DMO ${candidate.apiName} failed. ${classified.message}`,
-        severity: classified.status === 'unsupported' ? 'warning' : 'error',
-      });
+  // Small concurrent batches, merged in candidate order afterwards.
+  for (let start = 0; start < queried.length; start += 3) {
+    const outcomes = await Promise.all(queried.slice(start, start + 3).map(async (candidate) => {
+      if (!isValidDmoDeveloperName(candidate.apiName) || !isValidDataspace(candidate.dataspace)) {
+        return {
+          skippedQuery: true,
+          attempted: false,
+          failed: false,
+          retried: false,
+          skipped: 0,
+          edges: [] as RelationshipEdge[],
+          warnings: [{
+            family: 'dmos' as const,
+            code: 'RELATIONSHIP_QUERY_SKIPPED',
+            message: `Relationship lookup skipped for DMO ${candidate.apiName}: its name or data space cannot be used safely in a REST path.`,
+            severity: 'warning' as const,
+          }],
+        };
+      }
+      const path = buildDmoRelationshipsPath(candidate.apiName, apiVersion, candidate.dataspace);
+      const context: NormalizeContext = { ...base, apiVersion, endpoint: path };
+      try {
+        const attempt = await withBoundedRetry(() =>
+          fetchCollection(cli, alias, path, 'relationships', maxPages, RELATIONSHIP_REQUEST_PAGE_SIZE, true));
+        const normalized = normalizeDmoRelationships(attempt.value.entries, context);
+        return {
+          skippedQuery: false,
+          attempted: true,
+          failed: false,
+          retried: attempt.retried,
+          skipped: normalized.skipped,
+          edges: normalized.items,
+          warnings: attempt.value.warnings.map((message) => ({
+            family: 'dmos' as const,
+            code: fetchWarningCode(message, 'RELATIONSHIP_PAGINATION_LIMIT', 'RELATIONSHIP_CONTINUATION_MISSING'),
+            message: `Relationship lookup for DMO ${candidate.apiName}: ${message}`,
+            severity: 'warning' as const,
+          })),
+        };
+      } catch (error) {
+        const message = safeErrorMessage(error);
+        const classified = classifyRestFailure(extractHttpStatus(message), message);
+        return {
+          skippedQuery: false,
+          attempted: true,
+          failed: true,
+          retried: false,
+          skipped: 0,
+          edges: [] as RelationshipEdge[],
+          warnings: [{
+            family: 'dmos' as const,
+            code: 'RELATIONSHIP_QUERY_FAILED',
+            message: `Relationship lookup for DMO ${candidate.apiName} failed. ${classified.message}`,
+            severity: (classified.status === 'unsupported' ? 'warning' : 'error') as RetrievalWarning['severity'],
+          }],
+        };
+      }
+    }));
+    for (const outcome of outcomes) {
+      if (outcome.skippedQuery) skippedQueries += 1;
+      if (outcome.attempted) attempts += 1;
+      if (outcome.failed) failures += 1;
+      if (outcome.retried) retried += 1;
+      skipped += outcome.skipped;
+      edges.push(...outcome.edges);
+      warnings.push(...outcome.warnings);
     }
   }
 
@@ -869,6 +921,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     ...relationshipQueries.warnings,
     ...streams.warnings,
     ...transforms.warnings,
+    ...(cli.drainWarnings?.() ?? []),
   );
 
   const dmoContext: NormalizeContext = {

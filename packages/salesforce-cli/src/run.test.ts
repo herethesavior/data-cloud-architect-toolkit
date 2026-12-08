@@ -3,8 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { describe, expect, it, vi } from 'vitest';
-import { NodeProcessRunner, resolveSfShim } from './run.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  disableSharedCliReads,
+  getCliReadConcurrency,
+  NodeProcessRunner,
+  resetCliReadConcurrencyForTests,
+  resolveSfShim,
+} from './run.ts';
 
 type SpawnFn = ConstructorParameters<typeof NodeProcessRunner>[1];
 
@@ -107,6 +113,9 @@ describe('resolveSfShim', () => {
 });
 
 describe('NodeProcessRunner queue', () => {
+  afterEach(() => {
+    resetCliReadConcurrencyForTests();
+  });
   it('runs one CLI process at a time and survives a failed command', async () => {
     const children: FakeChild[] = [];
     const runner = new NodeProcessRunner('sf', childSpawner(children), localResolver);
@@ -198,5 +207,79 @@ describe('NodeProcessRunner queue', () => {
     expect(children).toHaveLength(2);
     children[1]!.emit('close', 0);
     await expect(next).resolves.toMatchObject({ exitCode: 0 });
+  });
+
+  it('runs at most 3 shared reads at once and queues the fourth', async () => {
+    const children: FakeChild[] = [];
+    const runner = new NodeProcessRunner('sf', childSpawner(children), localResolver);
+    const runs = [
+      runner.run(['s1'], { shared: true }),
+      runner.run(['s2'], { shared: true }),
+      runner.run(['s3'], { shared: true }),
+      runner.run(['s4'], { shared: true }),
+    ];
+    await tick();
+    expect(children).toHaveLength(3);
+
+    children[0]!.emit('close', 0);
+    await tick();
+    expect(children).toHaveLength(4);
+
+    children[1]!.emit('close', 0);
+    children[2]!.emit('close', 0);
+    children[3]!.emit('close', 0);
+    await expect(Promise.all(runs)).resolves.toHaveLength(4);
+  });
+
+  it('never overlaps an exclusive command with shared reads and never lets a later shared read overtake it', async () => {
+    const children: FakeChild[] = [];
+    const runner = new NodeProcessRunner('sf', childSpawner(children), localResolver);
+    const shared1 = runner.run(['shared-1'], { shared: true });
+    const shared2 = runner.run(['shared-2'], { shared: true });
+    await tick();
+    expect(children).toHaveLength(2);
+
+    const exclusive = runner.run(['exclusive']);
+    const shared3 = runner.run(['shared-3'], { shared: true });
+    await tick();
+    expect(children).toHaveLength(2);
+
+    // One shared slot frees, but the exclusive command is queued ahead of
+    // shared-3 and shared-2 is still running: nothing new may start.
+    children[0]!.emit('close', 0);
+    await tick();
+    expect(children).toHaveLength(2);
+
+    children[1]!.emit('close', 0);
+    await tick();
+    expect(children).toHaveLength(3);
+
+    // The exclusive command finishes; only then does shared-3 start.
+    children[2]!.emit('close', 0);
+    await tick();
+    expect(children).toHaveLength(4);
+
+    children[3]!.emit('close', 0);
+    await expect(Promise.all([shared1, shared2, exclusive, shared3])).resolves.toHaveLength(4);
+  });
+
+  it('falls back to fully serial shared reads once disabled', async () => {
+    const children: FakeChild[] = [];
+    const runner = new NodeProcessRunner('sf', childSpawner(children), localResolver);
+    expect(getCliReadConcurrency()).toBe(3);
+    expect(disableSharedCliReads()).toBe(true);
+    expect(disableSharedCliReads()).toBe(false);
+    expect(getCliReadConcurrency()).toBe(1);
+
+    const first = runner.run(['one'], { shared: true });
+    const second = runner.run(['two'], { shared: true });
+    await tick();
+    expect(children).toHaveLength(1);
+
+    children[0]!.emit('close', 0);
+    await tick();
+    expect(children).toHaveLength(2);
+    children[1]!.emit('close', 0);
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
   });
 });

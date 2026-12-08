@@ -192,6 +192,32 @@ describe('progressive discovery', () => {
     expect(cli.calls.filter((path) => path === dloPath || path.startsWith(`${dloPath}&pageToken`))).toHaveLength(20);
   });
 
+  it('fetches active families concurrently and still commits them in page order', async () => {
+    const baseCli = fakeCli();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const cli: RestClient = {
+      restGet: async (alias, path) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return baseCli.restGet(alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    // The first advance puts one page per active family in flight together.
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(snapshot.dlos.map((dlo) => dlo.apiName)).toEqual(
+      Array.from({ length: 200 }, (_, index) => `DLO_${String(index).padStart(3, '0')}__dll`),
+    );
+    expect(snapshot.dmos.map((dmo) => dmo.apiName)).toEqual(dmoNames);
+    expect(snapshot.progress?.state).toBe('complete');
+  });
+
   it('finishes a 350-DMO org and all of its mappings in small batches', async () => {
     const total = 350;
     const names = Array.from({ length: total }, (_, index) => `Dmo_${String(index).padStart(3, '0')}__dlm`);

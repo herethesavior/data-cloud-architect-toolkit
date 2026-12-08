@@ -1,8 +1,8 @@
-import type { CliStatus, OrgSummary } from '@dcat/core';
+import type { CliStatus, OrgSummary, RetrievalWarning } from '@dcat/core';
 import { CliError } from './errors.ts';
 import { parseCliVersion, parseOrgDisplay, parseOrgList } from './parse.ts';
 import { redactSensitive, safeErrorMessage, stripCliNotices } from './redact.ts';
-import { NodeProcessRunner } from './run.ts';
+import { disableSharedCliReads, getCliReadConcurrency, NodeProcessRunner } from './run.ts';
 import type { ProcessRunner, RunOptions } from './run.ts';
 
 const ALIAS_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
@@ -83,8 +83,47 @@ export function validateRestPath(path: string): string {
   return path.startsWith('/') ? path : `/${path}`;
 }
 
+/**
+ * A failed *shared* read only falls back to serial when the failure looks like
+ * the shared auth/token state or the CLI process itself — never for an
+ * HTTP-level answer (`NOT_FOUND`, `INTERNAL_ERROR`, output limits, …), which
+ * would fail identically on its own.
+ */
+function isNonHttpRestFailure(error: unknown): boolean {
+  const message = safeErrorMessage(error);
+  if (error instanceof CliError && error.code === 'OUTPUT_LIMIT') return false;
+  if (/\b(NOT_FOUND|INTERNAL_ERROR|INVALID_INPUT|FORBIDDEN|FUNCTIONALITY_NOT_ENABLED|BAD_REQUEST|METHOD_NOT_ALLOWED|REQUIRED_PARAM_MISSING|UNKNOWN_ENDPOINT|INVALID_REQUEST)\b/i.test(message)) {
+    return false;
+  }
+  if (/\bstatus(?:\s*code)?\s*[:=]?\s*[45]\d\d\b/i.test(message)) return false;
+  if (/\b[45]\d\d\s+(?:Forbidden|Unauthorized|Not Found|Bad Request|Server Error)/i.test(message)) return false;
+  if (/token|auth|session|expired|refresh|locked|EBUSY/i.test(message)) return true;
+  if (/Could not run the Salesforce CLI|Could not start the Salesforce CLI/i.test(message)) return true;
+  return error instanceof CliError && error.code === 'CLI_NOT_FOUND';
+}
+
 export class SalesforceCliAdapter {
+  /** Aliases whose first (exclusive) read already refreshed the shared token cache. */
+  private readonly warmedAliases = new Set<string>();
+  private readonly pendingWarnings: RetrievalWarning[] = [];
+
   constructor(private readonly runner: ProcessRunner = new NodeProcessRunner()) {}
+
+  /** Warnings raised below the discovery layer, drained once by the caller. */
+  drainWarnings(): RetrievalWarning[] {
+    return this.pendingWarnings.splice(0, this.pendingWarnings.length);
+  }
+
+  private recordConcurrencyDisabled(): void {
+    if (disableSharedCliReads()) {
+      this.pendingWarnings.push({
+        family: 'api-versions',
+        code: 'CONCURRENCY_DISABLED',
+        message: 'Parallel CLI reads were disabled after a failure; loading continues one call at a time.',
+        severity: 'info',
+      });
+    }
+  }
 
   async status(): Promise<CliStatus> {
     try {
@@ -218,11 +257,40 @@ export class SalesforceCliAdapter {
   async restGet(alias: string, path: string, options?: RunOptions): Promise<string> {
     const safeAlias = validateAlias(alias);
     const safePath = validateRestPath(path);
-    const result = await this.run(
-      ['api', 'request', 'rest', safePath, '--method', 'GET', '--target-org', safeAlias],
-      { timeoutMs: REST_TIMEOUT_MS, ...options, queue: true },
-    );
-    return result.stdout;
+    const args = ['api', 'request', 'rest', safePath, '--method', 'GET', '--target-org', safeAlias];
+    // The first read for an alias runs exclusively so a stale access token
+    // refreshes once before any parallel reads share the token cache.
+    const shared = this.warmedAliases.has(safeAlias) && getCliReadConcurrency() > 1;
+    const attempt = async (useShared: boolean): Promise<string> => {
+      const result = await this.run(args, {
+        timeoutMs: REST_TIMEOUT_MS,
+        ...options,
+        queue: true,
+        shared: useShared,
+      });
+      return result.stdout;
+    };
+
+    try {
+      const stdout = await attempt(shared);
+      this.warmedAliases.add(safeAlias);
+      // A shared read that returns nothing (except a legitimately empty
+      // relationships subresource) looks like a broken shared session: fall
+      // back to serial and retry this one call exclusively.
+      if (shared && stdout.trim() === '' && !safePath.includes('/relationships')) {
+        this.recordConcurrencyDisabled();
+        return attempt(false);
+      }
+      return stdout;
+    } catch (error) {
+      if (shared && isNonHttpRestFailure(error)) {
+        this.recordConcurrencyDisabled();
+        const stdout = await attempt(false);
+        this.warmedAliases.add(safeAlias);
+        return stdout;
+      }
+      throw error;
+    }
   }
 
   private async run(args: readonly string[], options?: RunOptions) {
