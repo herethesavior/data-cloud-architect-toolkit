@@ -1020,6 +1020,78 @@ describe('progressive discovery', () => {
     expect(snapshot.progress?.state).toBe('complete');
   });
 
+  it('steps the segment ladder down on OUTPUT_LIMIT and ends with every row', async () => {
+    const calls: string[] = [];
+    const cli = {
+      calls,
+      restGet: async (_alias: string, path: string) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? 50);
+        const space = url.searchParams.get('dataspace') ?? 'default';
+        if (path.includes('/segments') && batchSize > 10) {
+          throw new CliError('COMMAND_FAILED', 'Salesforce CLI output exceeded the safe size limit');
+        }
+        if (path.includes('/segments')) {
+          const total = space === 'default' ? 25 : 0;
+          const records = Array.from(
+            { length: Math.max(0, Math.min(batchSize, total - offset)) },
+            (_, index) => ({ apiName: `Seg_${offset + index}`, dataSpace: space }),
+          );
+          return JSON.stringify({ segments: records, totalSize: total, batchSize, offset });
+        }
+        return fakeCli().restGet(_alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.segments).toHaveLength(25);
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'segments', code: 'PAGE_SIZE_REDUCED', severity: 'info' }),
+    ]));
+    expect(snapshot.capabilities.find((capability) => capability.family === 'segments')?.status).toBe('available');
+  });
+
+  it('reports a one-row segment count gap as available with an info note', async () => {
+    const cli = {
+      calls: [] as string[],
+      restGet: async (_alias: string, path: string) => {
+        const url = new URL(path, 'https://dcat.local');
+        if (path.includes('/segments')) {
+          const offset = Number(url.searchParams.get('offset') ?? 0);
+          const batchSize = Number(url.searchParams.get('batchSize') ?? 50);
+          const space = url.searchParams.get('dataspace') ?? 'default';
+          if (space === 'sales_space') {
+            return JSON.stringify({ segments: [], totalSize: 0, batchSize, offset });
+          }
+          // Report 38, return 37 total rows across pages.
+          const records = Array.from(
+            { length: Math.max(0, Math.min(batchSize, 37 - offset)) },
+            (_, index) => ({ apiName: `Seg_G${offset + index}`, dataSpace: 'default' }),
+          );
+          return JSON.stringify({ segments: records, totalSize: 38, batchSize, offset });
+        }
+        return fakeCli().restGet(_alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.segments).toHaveLength(37);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'segments')?.status).toBe('available');
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'segments', code: 'EXPECTED_COUNT_SMALL_GAP', severity: 'info' }),
+    ]));
+  });
+
   it('issues zero optional requests when optional families are turned off', async () => {
     const cli = fakeCli();
     const state = await createProgressiveDiscovery({

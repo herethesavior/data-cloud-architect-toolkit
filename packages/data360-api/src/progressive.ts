@@ -191,6 +191,8 @@ interface CursorState {
   emptyPageStop?: boolean;
   /** The small reported-vs-loaded gap warning was already emitted for this cursor. */
   smallGapNoted?: boolean;
+  /** Rows this cursor itself has contributed; per-task trust checks must not use family-wide counts. */
+  loadedCount?: number;
   /** Page size kept for the rest of the session after a shrink (server URLs may reset it). */
   pageLimit?: number;
   /** Consecutive clean Data Transform pages at a reduced Medium size. */
@@ -382,6 +384,7 @@ function makeCursor(basePath: string): CursorState {
     errorStatus: 'error',
     retried: 0,
     skipped: 0,
+    loadedCount: 0,
     seenKeys: new Set<string>(),
     transformCleanPages: 0,
     transformMediumLimit: DATA_TRANSFORM_PAGE_SIZE,
@@ -731,6 +734,7 @@ function mergeNormalized<T>(
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
     items.push(item);
+    cursor.loadedCount = (cursor.loadedCount ?? 0) + 1;
   }
   cursor.skipped += normalized.skipped;
 }
@@ -881,10 +885,13 @@ function applyContinuation(
   loaded = 0,
 ): void {
   cursor.pageIndex += 1;
+  // Optional tasks trust-check against their own rows, not the family-wide
+  // deduped count another space may have already loaded.
+  const trustLoaded = isOptionalFamily(family) ? (cursor.loadedCount ?? loaded) : loaded;
   if (continuation.total !== null) {
     cursor.total = Math.max(cursor.total ?? 0, continuation.total);
     if (family !== 'mappings') {
-      setExpectedTotal(state, family, cursor, continuation.total, 'response', loaded, continuation.hasMore);
+      setExpectedTotal(state, family, cursor, continuation.total, 'response', trustLoaded, continuation.hasMore);
     }
   }
   if (!continuation.hasMore) {

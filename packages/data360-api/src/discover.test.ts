@@ -875,6 +875,76 @@ describe('measured page sizes: request-count table (Phase A6.1)', () => {
     expect(targets.calls).toHaveLength(Math.floor(total / 50) + 1);
   });
 
+  it('segments: OUTPUT_LIMIT above 10 rows steps the ladder down, retries the same offset, and loses no rows', async () => {
+    const total = 38;
+    const calls: string[] = [];
+    const cli: RestClient = {
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? SEGMENT_PAGE_SIZE);
+        if (batchSize > 10) {
+          throw new CliError('COMMAND_FAILED', 'Salesforce CLI output exceeded the safe size limit');
+        }
+        const records = Array.from(
+          { length: Math.max(0, Math.min(batchSize, total - offset)) },
+          (_, index) => ({ apiName: `Segment_L${offset + index}`, dataSpace: 'default' }),
+        );
+        return JSON.stringify({ segments: records, totalSize: total, batchSize, offset });
+      },
+    };
+
+    const fetched = await fetchCollection(
+      cli, org.alias, buildSegmentPath('65.0', 'default'), 'segments', 1000, SEGMENT_PAGE_SIZE,
+    );
+    expect(fetched.entries).toHaveLength(total);
+    expect(new Set(fetched.entries.map((entry) => (entry as { apiName: string }).apiName)).size).toBe(total);
+    // Exactly one reduction notice for the whole family.
+    expect(fetched.warnings).toEqual([
+      'Page size was reduced after a response was too large or timed out; loading continues with smaller pages.',
+    ]);
+    // 50 and 25 overflowed at offset 0; 10 succeeded there and beyond.
+    const sizes = calls.map((path) => new URL(path, 'https://dcat.local').searchParams.get('batchSize'));
+    const offsets = calls.map((path) => new URL(path, 'https://dcat.local').searchParams.get('offset'));
+    expect(sizes.slice(0, 3)).toEqual(['50', '25', '10']);
+    expect(offsets.slice(0, 3)).toEqual(['0', '0', '0']);
+  });
+
+  it('segments: reports 38 but returns 37 rows across pages (count-gap scenario)', async () => {
+    const cli: RestClient = {
+      restGet: async (_alias, path) => {
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? SEGMENT_PAGE_SIZE);
+        // 37 records exist; the envelope reports 38.
+        const records = Array.from(
+          { length: Math.max(0, Math.min(batchSize, 37 - offset)) },
+          (_, index) => ({ apiName: `Seg_G${offset + index}`, dataSpace: 'default' }),
+        );
+        return JSON.stringify({ segments: records, totalSize: 38, batchSize, offset });
+      },
+    };
+    const fetched = await fetchCollection(
+      cli, org.alias, buildSegmentPath('65.0', 'default'), 'segments', 1000, SEGMENT_PAGE_SIZE,
+    );
+    expect(fetched.entries).toHaveLength(37);
+  });
+
+  it('segments: a three-space org walks every space exactly once', async () => {
+    const cli = syntheticSegmentCli({ default: 10, sales_space: 60, support_space: 5 });
+    const merged: unknown[] = [];
+    for (const space of ['default', 'sales_space', 'support_space']) {
+      const fetched = await fetchCollection(
+        cli, org.alias, buildSegmentPath('65.0', space), 'segments', 1000, SEGMENT_PAGE_SIZE,
+      );
+      merged.push(...fetched.entries);
+    }
+    expect(merged).toHaveLength(75);
+    // 10 -> 1 page, 60 -> 2 pages, 5 -> 1 page.
+    expect(cli.calls).toHaveLength(4);
+  });
+
   it('segments: a two-space org walks each space once and merges every row', async () => {
     const cli = syntheticSegmentCli({ default: 30, sales_space: 70 });
     const merged: unknown[] = [];
