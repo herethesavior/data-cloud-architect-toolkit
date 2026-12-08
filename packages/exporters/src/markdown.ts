@@ -1,4 +1,15 @@
 import type { InventorySnapshot } from '@dcat/core';
+import { normalizeCardinality } from '@dcat/core';
+
+function cardinalityCell(raw: string | null | undefined): string {
+  const normalized = normalizeCardinality(raw);
+  if (normalized.canonical) {
+    return normalized.raw && normalized.raw !== normalized.canonical
+      ? `${normalized.canonical} (${normalized.raw})`
+      : normalized.canonical;
+  }
+  return normalized.raw ? `Unrecognised (raw: ${normalized.raw})` : 'Not provided';
+}
 
 function mdCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -90,10 +101,12 @@ export function exportInventoryMarkdown(inventory: InventorySnapshot): string {
         relationship.source,
         relationship.target,
         relationship.label,
-        relationship.cardinality,
+        cardinalityCell(relationship.cardinality),
         relationship.certainty,
       ]),
     ),
+    '',
+    'N:1 reads source → target: many source rows per one target row.',
     '',
     '## Retrieval notes',
     '',
