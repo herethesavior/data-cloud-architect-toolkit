@@ -36,25 +36,25 @@ describe('lineage graph model', () => {
     const graph = buildLineageGraph(demoInventory);
     expect(graph.org.alias).toBe('demo-uat');
     expect(graph.org.mode).toBe('demo');
-    expect(graph.nodes).toHaveLength(30);
-    expect(graph.edges).toHaveLength(43);
+    expect(graph.nodes).toHaveLength(31);
+    expect(graph.edges).toHaveLength(46);
     expect(graph.gaps).toHaveLength(0);
     expect(graph.dataSpaces).toEqual(['default', 'sales_space']);
 
     const byKind = (kind: string) => graph.nodes.filter((node) => node.kind === kind).length;
     expect(byKind('connector')).toBe(3);
     expect(byKind('stream')).toBe(6);
-    expect(byKind('dlo')).toBe(8);
+    expect(byKind('dlo')).toBe(9);
     expect(byKind('transform')).toBe(5);
     expect(byKind('dmo')).toBe(8);
     expect(byKind('external')).toBe(0);
 
     const edgeKinds = (kind: string) => graph.edges.filter((edge) => edge.kind === kind).length;
     expect(edgeKinds('ingestion')).toBe(12);
-    expect(edgeKinds('mapping')).toBe(7);
-    expect(edgeKinds('transform-input')).toBe(9);
+    expect(edgeKinds('mapping')).toBe(8);
+    expect(edgeKinds('transform-input')).toBe(10);
     expect(edgeKinds('transform-output')).toBe(6);
-    expect(edgeKinds('relationship')).toBe(9);
+    expect(edgeKinds('relationship')).toBe(10);
     expect(graph.nodes.every((node) => node.degree > 0)).toBe(true);
   });
 
@@ -244,8 +244,8 @@ describe('lineage exports', () => {
       'Data Model Objects',
       'Missing references',
     ]);
-    expect(leftToRight.nodes).toHaveLength(30);
-    expect(leftToRight.edges).toHaveLength(43);
+    expect(leftToRight.nodes).toHaveLength(31);
+    expect(leftToRight.edges).toHaveLength(46);
     expect(leftToRight.nodes[0]?.x).toBe(again.nodes[0]?.x);
     expect(buildLineageSvgLayout(graph, 'TB').columns[1]!.offset).toBeGreaterThan(
       buildLineageSvgLayout(graph, 'TB').columns[0]!.offset,
@@ -314,9 +314,9 @@ describe('lineage exports', () => {
     };
     expect(graph.org).toMatchObject({ alias: 'demo-uat', mode: 'demo' });
     expect(graph.stages[0]).toEqual({ kind: 'connector', label: 'Source systems' });
-    expect(graph.nodes).toHaveLength(30);
+    expect(graph.nodes).toHaveLength(31);
     expect(graph.nodes[0]).not.toHaveProperty('entity');
-    expect(graph.edges).toHaveLength(43);
+    expect(graph.edges).toHaveLength(46);
     expect(graph.gaps).toEqual([]);
   });
 });

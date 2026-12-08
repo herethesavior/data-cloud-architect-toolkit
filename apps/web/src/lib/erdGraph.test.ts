@@ -16,7 +16,7 @@ describe('ERD graph model', () => {
     const second = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected' });
 
     expect(first.nodes).toHaveLength(8);
-    expect(first.edges).toHaveLength(9);
+    expect(first.edges).toHaveLength(10);
     expect(getErdPositions(first.nodes)).toEqual(getErdPositions(second.nodes));
     expect(first.nodes.every((node) => Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
     expect(new Set(first.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBe(8);
@@ -95,7 +95,8 @@ describe('ERD graph model', () => {
     };
     const graph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected' });
     expect(graph.edges).toHaveLength(demoInventory.relationships.length + 1);
-    expect(filterErdEdges(graph.edges, 'confirmed')).toHaveLength(3);
+    expect(filterErdEdges(graph.edges, 'confirmed')).toHaveLength(4);
+    // 6 inferred demo edges plus the synthetic unknown edge above.
     expect(filterErdEdges(graph.edges, 'inferred')).toHaveLength(7);
   });
 

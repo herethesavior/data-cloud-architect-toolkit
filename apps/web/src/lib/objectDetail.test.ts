@@ -19,7 +19,8 @@ describe('object detail helpers', () => {
     expect(dloLinks.relationships).toHaveLength(0);
 
     const dmoLinks = objectLinks(demoInventory, accountDmo);
-    expect(dmoLinks.mappings).toHaveLength(1);
+    // Account_MAP plus the medallion Account_Clean_Map both target Account DMO.
+    expect(dmoLinks.mappings).toHaveLength(2);
     expect(dmoLinks.relationships).toHaveLength(4);
     expect(dmoLinks.relationships.map((edge) => edge.id)).toEqual(expect.arrayContaining([
       'order-account',

@@ -1154,7 +1154,7 @@ test('live export surfaces the metadata sharing notice', async ({ page }) => {
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('30 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('31 steps', { exact: true })).toBeVisible();
   await expect(page.getByText(notice)).toBeVisible();
 });
 
@@ -1292,10 +1292,10 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
 
   await expect(page.locator('h1')).toHaveText('ERD Explorer');
   await expect(page.getByText('8 objects', { exact: true })).toBeVisible();
-  await expect(page.getByText('9 visible edges', { exact: true })).toBeVisible();
+  await expect(page.getByText('10 visible edges', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'ERD canvas' })).toBeVisible();
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(9);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(10);
   await expect(page.locator('.react-flow__node-erdObject').getByText('Order Item DMO', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Full screen' }).click();
@@ -1306,14 +1306,14 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
   await page.getByRole('button', { name: 'Confirmed', exact: true }).click();
-  await expect(page.getByText('3 visible edges', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(3);
+  await expect(page.getByText('4 visible edges', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(4);
 
   await page.reload();
   await page.locator('.react-flow__node-erdObject').first().waitFor();
   await expect(page.getByRole('button', { name: 'Confirmed', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('3 visible edges', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(3);
+  await expect(page.getByText('4 visible edges', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(4);
 });
 
 test('ERD canvas catches up when progressive discovery adds objects after mount', async ({ page }) => {
@@ -1401,12 +1401,12 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
 
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('30 steps', { exact: true })).toBeVisible();
-  await expect(page.getByText('43 visible links', { exact: true })).toBeVisible();
+  await expect(page.getByText('31 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('46 visible links', { exact: true })).toBeVisible();
   await expect(page.getByText('0 gaps', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Data lineage canvas' })).toBeVisible();
-  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(30);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(43);
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(31);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(46);
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Normalize Contacts', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Full screen' }).click();
@@ -1417,15 +1417,15 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
   await page.getByRole('button', { name: 'Source-named', exact: true }).click();
-  await expect(page.getByText('37 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(37);
+  await expect(page.getByText('40 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(40);
   await expect(page.getByRole('button', { name: 'DCAT-derived', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   await page.reload();
   await page.locator('.react-flow__node-lineageStep').first().waitFor();
   await expect(page.getByRole('button', { name: 'Source-named', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('37 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(37);
+  await expect(page.getByText('40 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(40);
 });
 
 test('Change Impact Analyzer shows grounded impact for a deep-linked target and supports scope controls', async ({ page }) => {

@@ -60,7 +60,7 @@ describe('inventory exporters', () => {
     expect(layout.nodes).toHaveLength(demoInventory.dmos.length);
     expect(layout.nodes).toHaveLength(8);
     expect(layout.edges).toHaveLength(demoInventory.relationships.length);
-    expect(layout.edges).toHaveLength(9);
+    expect(layout.edges).toHaveLength(10);
   });
 
   it('keeps relationships whose endpoints differ only in casing from DMO names', () => {
@@ -126,7 +126,7 @@ describe('inventory exporters', () => {
     const mermaid = exportErdMermaid(demoInventory);
     expect(mermaid).toContain('erDiagram');
     expect(mermaid).toContain('accTitle: Data 360 entity relationships for demo-uat');
-    expect(mermaid).toContain('accDescr: 8 data model objects and 9 relationships.');
+    expect(mermaid).toContain('accDescr: 8 data model objects and 10 relationships.');
     expect(mermaid).toContain('direction LR');
     expect(mermaid).toContain('Account_DMO__dlm["Account DMO"]');
     expect(mermaid).toContain('String Id PK');
@@ -136,14 +136,16 @@ describe('inventory exporters', () => {
 
   it('keeps Mermaid certainty and filtering explicit', () => {
     const confirmed = exportErdMermaid(demoInventory, 'confirmed');
-    expect(confirmed).toContain('3 source-confirmed');
+    expect(confirmed).toContain('4 source-confirmed');
     expect(confirmed).not.toContain('(inferred)');
     expect(confirmed).not.toContain('String AccountId FK');
 
     const inferred = exportErdMermaid(demoInventory, 'inferred');
     expect(inferred).toContain('6 inferred or unknown');
     expect(inferred).toContain('(inferred)');
-    expect(inferred).toContain('..||');
+    // Inferred demo edges carry no cardinality, so they use the placeholder
+    // glyph pair on a dashed line.
+    expect(inferred).toContain('}o..o{');
   });
 
   describe('cardinality spellings (Phase 2)', () => {
