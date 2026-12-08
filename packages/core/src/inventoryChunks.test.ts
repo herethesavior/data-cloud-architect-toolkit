@@ -90,6 +90,30 @@ describe('inventory relay chunks', () => {
     expect(chunks.reduce((total, chunk) => total + chunk.dlos.length, 0)).toBe(12);
   });
 
+  it('chunks Calculated Insight rows like every other family', () => {
+    const inventory = inventoryWithRows(0);
+    inventory.calculatedInsights = Array.from({ length: 12 }, (_, index) => ({
+      apiName: `Insight_${index}`,
+      label: null,
+      dataSpace: 'default',
+      status: null,
+      calculatedInsightStatus: null,
+      lastRunStatus: null,
+      lastRunAt: null,
+      sources: ['Account_DMO__dlm'],
+      provenance: inventory.dlos[0]?.provenance ?? {
+        orgId: '00D', orgAlias: 'test', sourceEndpoint: '/ssot/calculated-insights',
+        apiVersion: '67.0', retrievedAt: '2026-01-01T00:00:00.000Z', confidence: 'source' as const,
+      },
+    }));
+
+    const chunks = chunkInventorySnapshot(inventory, 5 * 1024 * 1024);
+
+    expect(chunks.reduce((total, chunk) => total + chunk.calculatedInsights.length, 0)).toBe(12);
+    expect(chunks[0]!.calculatedInsights.length).toBeLessThan(12);
+    expect(chunks.every((chunk) => chunk.calculatedInsights.length <= MAX_CHUNK_ROWS)).toBe(true);
+  });
+
   it('preserves source warnings and reports rows accumulated so far', () => {
     const inventory = inventoryWithRows(12);
     inventory.warnings = [{

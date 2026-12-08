@@ -25,6 +25,7 @@ type ArrayField =
   | 'mappings'
   | 'dataStreams'
   | 'dataTransforms'
+  | 'calculatedInsights'
   | 'relationships';
 
 const ARRAY_FIELDS: readonly ArrayField[] = [
@@ -34,6 +35,7 @@ const ARRAY_FIELDS: readonly ArrayField[] = [
   'mappings',
   'dataStreams',
   'dataTransforms',
+  'calculatedInsights',
   'relationships',
 ];
 
@@ -44,6 +46,7 @@ const FAMILY_BY_FIELD: Record<ArrayField, string> = {
   mappings: 'mappings',
   dataStreams: 'data-streams',
   dataTransforms: 'data-transforms',
+  calculatedInsights: 'calculated-insights',
   relationships: 'relationships',
 };
 
