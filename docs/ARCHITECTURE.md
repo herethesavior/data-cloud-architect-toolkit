@@ -57,7 +57,7 @@ It is defined in `apps/web/src/lib/workspace.ts` and used as the React Query key
 `InventorySnapshot` in `packages/core/src/domain.ts` is the single client-side contract. It contains:
 
 - `org` and API version metadata.
-- Seven discovered families: `dataSpaces`, `dlos`, `dmos`, `mappings`, `dataStreams`, `dataTransforms`, and `calculatedInsights` (metadata only; the SQL expression is never stored).
+- Fourteen discovered families: the six core families (`dataSpaces`, `dlos`, `dmos`, `mappings`, `dataStreams`, `dataTransforms`) plus eight optional families that load after the core ones — `calculatedInsights` (metadata only; the SQL expression is never stored), `segments`, `activations`, `activationTargets`, `identityResolutions`, `dataGraphs`, `dataActions`, and `dataActionTargets` (definitions only: no segment members, activation data, profiles, graph data, action trigger conditions, or action-target endpoint settings are ever stored).
 - Derived `relationships`.
 - `capabilities`, one retrieval result per family.
 - `warnings` for partial, unsupported, forbidden, omitted, and chunked results.
@@ -68,7 +68,7 @@ Every explorer, the data dictionary, ERD, lineage graph, impact analyzer, and ex
 
 ### Retrieval status
 
-A family can be `not-started`, `available`, `unsupported`, `forbidden`, `error`, or `partial`. A `403` is forbidden, an endpoint-level `404` is unsupported, and a mapping-specific `NOT_FOUND` means "no mappings for this DMO", not a failed request. Successful families still render when other families fail; the UI explains the gap rather than showing an empty dataset.
+A family can be `not-started`, `available`, `unsupported`, `forbidden`, `error`, or `partial`. A `403` is forbidden, an endpoint-level `404` is unsupported, and a mapping-specific `NOT_FOUND` means "no mappings for this DMO", not a failed request. Successful families still render when other families fail; the UI explains the gap rather than showing an empty dataset. Optional families (`OPTIONAL_FAMILIES` in `packages/core/src/domain.ts`) additionally stay quiet when unsupported or forbidden — one neutral "not available in this org" line, never a degraded core — load only after the core families settle, and can be switched off in Settings; `error` and `partial` keep their normal severity.
 
 ### Error recovery
 

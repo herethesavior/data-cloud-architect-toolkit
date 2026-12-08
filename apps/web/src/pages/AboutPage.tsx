@@ -884,7 +884,7 @@ const chapters: Chapter[] = [
           description="Make the existing workbench dependable, coherent, and easy to use."
           current
           items={[
-            { title: 'Inventory & explorers', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms.' },
+            { title: 'Inventory & explorers', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms, plus segments, activations, identity, graphs, insights, and data actions.' },
             { title: 'ERD & lineage', detail: 'Relationship visualization, tracing, evidence and gaps.' },
             { title: 'Change Impact Analyzer', detail: 'Review grounded upstream and downstream dependencies before a change.' },
             { title: 'Dictionary & exports', detail: 'Field reference and reusable architecture artifacts.' },
@@ -921,7 +921,7 @@ const chapters: Chapter[] = [
           description="Make the existing workbench dependable, coherent, and easy to use."
           current
           items={[
-            { title: 'Inventory & explorers', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms.' },
+            { title: 'Inventory & explorers', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms, plus segments, activations, identity, graphs, insights, and data actions.' },
             { title: 'ERD & lineage', detail: 'Relationship visualization, tracing, evidence and gaps.' },
             { title: 'Change Impact Analyzer', detail: 'Review grounded upstream and downstream dependencies before a change.' },
             { title: 'Dictionary & exports', detail: 'Field reference and reusable architecture artifacts.' },
