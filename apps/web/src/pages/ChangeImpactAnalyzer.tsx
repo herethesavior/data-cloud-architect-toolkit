@@ -109,7 +109,7 @@ function readDepth(value: string | null): ImpactDepth {
 }
 
 function groupItems(items: ImpactItem[]): { group: ImpactItem['group']; label: string; items: ImpactItem[] }[] {
-  const order: ImpactItem['group'][] = ['mappings', 'transforms', 'streams', 'objects', 'relationships', 'gaps'];
+  const order: ImpactItem['group'][] = ['mappings', 'transforms', 'streams', 'objects', 'relationships', 'insights', 'gaps'];
   return order
     .map((group) => ({ group, label: IMPACT_GROUP_LABELS[group], items: items.filter((item) => item.group === group) }))
     .filter((entry) => entry.items.length > 0);

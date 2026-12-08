@@ -428,6 +428,7 @@ export const demoInventory: InventorySnapshot = {
     { family: 'mappings', status: 'available', endpoint: '/ssot/data-model-object-mappings', apiVersion: DEMO_API_VERSION, message: '8 mappings resolved across DLOs and DMOs', durationMs: 77, itemCount: 8 },
     { family: 'data-streams', status: 'available', endpoint: '/ssot/data-streams', apiVersion: DEMO_API_VERSION, message: '6 streams with source and cadence metadata', durationMs: 35, itemCount: 6 },
     { family: 'data-transforms', status: 'available', endpoint: '/ssot/data-transforms', apiVersion: DEMO_API_VERSION, message: '5 transforms with detail, lineage, runs, and schedules', durationMs: 12, itemCount: 5 },
+    { family: 'calculated-insights', status: 'available', endpoint: '/ssot/calculated-insights', apiVersion: DEMO_API_VERSION, message: '2 calculated insights with named sources', durationMs: 26, itemCount: 2 },
   ],
   dataSpaces: [
     { id: 'space-default', apiName: 'default', label: 'Default Space', description: 'Demo default data space', isDefault: true, provenance: provenance('/ssot/data-spaces') },
@@ -848,7 +849,30 @@ export const demoInventory: InventorySnapshot = {
     { apiName: 'Cases_Stream', label: 'Cases Stream', sourceConnector: 'Salesforce CRM', sourceConnectorLabel: 'Salesforce CRM', sourceConnectionName: 'SalesforceDotCom_Home', sourceConnectionLabel: 'Demo Salesforce Org', sourceConnectionStatus: 'Connected', sourceDataSource: 'Salesforce_Home', targetDlo: 'Case_DLO__dll', status: 'Active', refreshMetadata: 'Hourly', provenance: provenance('/ssot/data-streams') },
   ],
   dataTransforms: demoTransforms,
-  calculatedInsights: [],
+  calculatedInsights: [
+    {
+      apiName: 'Account_Engagement_Score',
+      label: 'Account Engagement Score',
+      dataSpace: 'default',
+      status: 'Active',
+      calculatedInsightStatus: 'Active',
+      lastRunStatus: 'Succeeded',
+      lastRunAt: '2026-11-17T03:00:00.000Z',
+      sources: ['Account_DMO__dlm', 'Contact_DMO__dlm'],
+      provenance: provenance('/ssot/calculated-insights'),
+    },
+    {
+      apiName: 'Credit_Limit_Risk',
+      label: 'Credit Limit Risk',
+      dataSpace: 'default',
+      status: 'Active',
+      calculatedInsightStatus: 'Active',
+      lastRunStatus: 'Succeeded',
+      lastRunAt: '2026-11-16T03:00:00.000Z',
+      sources: ['Missing_Source_DMO__dlm'],
+      provenance: provenance('/ssot/calculated-insights'),
+    },
+  ],
   relationships: [
     {
       id: 'order-account',

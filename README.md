@@ -184,7 +184,7 @@ KV is only an identity/config plane: `session:<id>` and one-time `pairing:<code>
 | Help | Task-first documentation with quick answers, connection and status guidance, after-Hypercare support steps, a question-to-explorer map, link-grounding rules, a filterable glossary, privacy limits, and contact links. Topics are URL-addressable so reload, back/forward, and shared links keep your place. |
 | About DCAT | Product story with three use cases (discovery, alignment, and post-Hypercare handover), boundaries, roadmap context, and a full-screen deck with a stable slide frame. |
 
-The demo inventory is fully labelled and intentionally healthy. It contains nine DLOs, eight DMOs, eight field-level mappings, six streams, five transforms, and ten labelled ERD relationships so the explorers can be evaluated without implying that live data was discovered. The lineage explorer joins those families into 31 steps and 46 links, including source connector nodes, transform inputs/outputs, and explicit derived links; no references are missing in demo mode.
+The demo inventory is fully labelled and intentionally healthy. It contains nine DLOs, eight DMOs, eight field-level mappings, six streams, five transforms, two calculated insights, and ten labelled ERD relationships so the explorers can be evaluated without implying that live data was discovered. The lineage explorer joins those families into 34 steps and 49 links, including source connector nodes, transform inputs/outputs, and explicit derived links; one calculated insight deliberately names a missing source so the gap is visible in demo mode.
 
 ## How live discovery works
 

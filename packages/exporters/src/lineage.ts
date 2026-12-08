@@ -1,4 +1,5 @@
 import type {
+  CalculatedInsight,
   DataLakeObject,
   DataModelObject,
   DataStream,
@@ -17,15 +18,15 @@ import type { ErdPalette } from './erd.ts';
  * derived, and missing references stay visible as gaps.
  */
 
-export type LineageNodeKind = 'connector' | 'stream' | 'dlo' | 'transform' | 'dmo' | 'external';
-export type LineageEdgeKind = 'ingestion' | 'mapping' | 'transform-input' | 'transform-output' | 'relationship';
+export type LineageNodeKind = 'connector' | 'stream' | 'dlo' | 'transform' | 'dmo' | 'insight' | 'external';
+export type LineageEdgeKind = 'ingestion' | 'mapping' | 'transform-input' | 'transform-output' | 'relationship' | 'insight-input';
 export type LineageConfidence = 'source' | 'derived' | 'missing';
 export type LineageTraceMode = 'off' | 'both' | 'upstream' | 'downstream';
 export type LineageLayoutDirection = 'LR' | 'TB';
 
 export interface LineageEntity {
   kind: LineageNodeKind;
-  value: DataStream | DataLakeObject | DataTransform | DataModelObject | { name: string };
+  value: DataStream | DataLakeObject | DataTransform | DataModelObject | CalculatedInsight | { name: string };
 }
 
 export interface LineageNode {
@@ -94,6 +95,7 @@ export const LINEAGE_STAGES: { kind: LineageNodeKind; label: string }[] = [
   { kind: 'dlo', label: 'Data Lake Objects' },
   { kind: 'transform', label: 'Data Transforms' },
   { kind: 'dmo', label: 'Data Model Objects' },
+  { kind: 'insight', label: 'Calculated Insights' },
   { kind: 'external', label: 'Missing references' },
 ];
 
@@ -157,7 +159,7 @@ function baseEdge(edge: Omit<LineageEdge, 'fieldLinks' | 'relationshipCertainty'
   return { ...edge, fieldLinks: [], relationshipCertainty: null, cardinality: null };
 }
 
-/** Derives one grounded flow graph from the six metadata families in a snapshot. */
+/** Derives one grounded flow graph from the seven metadata families in a snapshot. */
 export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
   const index = buildObjectIndex(inventory);
   const nodes: LineageNode[] = [];
@@ -448,6 +450,42 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
         }]
         : [],
     });
+  }
+
+  for (const insight of [...inventory.calculatedInsights].sort(byLabel)) {
+    const id = nodeId('insight', insight.apiName);
+    nodes.push({
+      id,
+      kind: 'insight',
+      apiName: insight.apiName,
+      label: text(insight.label, insight.apiName),
+      subtitle: text(insight.status, 'Calculated Insight'),
+      dataSpace: insight.dataSpace?.trim() || null,
+      status: insight.calculatedInsightStatus?.trim() ?? null,
+      provenance: insight.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'insight', value: insight },
+    });
+    for (const sourceName of insight.sources) {
+      const resolved = resolveObject(index, sourceName);
+      const sourceNode = resolved
+        ? nodeId(resolved.kind, resolved.value.apiName)
+        : ensureExternal(sourceName, null, insight.provenance).id;
+      addEdge(baseEdge({
+        id: `insight-input:${insight.apiName}:${sourceName}`,
+        kind: 'insight-input',
+        source: sourceNode,
+        target: id,
+        label: 'input',
+        detail: resolved
+          ? `Calculated Insight metadata names ${sourceName} as a source, and the object is present in the snapshot.`
+          : `Calculated Insight names source ${sourceName}, but that object is not in the snapshot.`,
+        confidence: resolved ? 'source' : 'missing',
+        provenance: insight.provenance,
+      }));
+    }
   }
 
   const degree = new Map<string, number>();

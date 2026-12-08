@@ -343,6 +343,10 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
         definition: 'A grounded source-to-target relationship, usually from DLO fields to DMO fields. DCAT does not infer mappings that metadata does not provide.',
       },
       {
+        term: 'Calculated Insight',
+        definition: 'A computed metric over one or more Data Model Objects. DCAT stores only its name, status, run state, and source objects — never the SQL expression — and shows a source that is missing from the snapshot as a Missing reference.',
+      },
+      {
         term: 'Cardinality',
         definition: 'How many rows relate to how many: 1:1 one-to-one · 1:N one-to-many · N:1 many-to-one · M:N many-to-many · Not provided means Salesforce did not state it, so DCAT shows none. Salesforce currently documents ManyToOne and OneToOne; DCAT also reads 1:N and M:N spellings if a source supplies them. N:1 reads source → target — an observation from live data, not a documented guarantee.',
       },

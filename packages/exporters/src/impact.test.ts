@@ -103,6 +103,17 @@ describe('change impact analysis', () => {
       .every((item) => item.cardinality === null)).toBe(true);
   });
 
+  it('groups Calculated Insights that read the changed DMO', () => {
+    const result = analyzeImpact(demoInventory, target('dmo:Account_DMO__dlm'), {
+      direction: 'downstream',
+      depth: 'all',
+    });
+    const insights = result.items.filter((item) => item.group === 'insights');
+    expect(insights.length).toBeGreaterThan(0);
+    expect(insights.some((item) => item.label.includes('Account Engagement Score'))).toBe(true);
+    expect(insights.every((item) => item.cardinality === null && item.explorer === 'lineage')).toBe(true);
+  });
+
   it('separates direct impact from the full reachable path', () => {
     const direct = analyzeImpact(demoInventory, target('dlo:Account_DLO__dll'), {
       direction: 'downstream',

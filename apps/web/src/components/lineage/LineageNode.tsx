@@ -10,6 +10,7 @@ const stageLabels: Record<LineageNodeKind, string> = {
   dlo: 'DLO',
   transform: 'TRANSFORM',
   dmo: 'DMO',
+  insight: 'INSIGHT',
   external: 'GAP',
 };
 

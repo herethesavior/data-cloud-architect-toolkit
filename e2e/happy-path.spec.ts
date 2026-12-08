@@ -157,7 +157,7 @@ async function openDemo(page: Page) {
   await page.goto('/');
 }
 
-const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v1';
+const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v2';
 
 async function readPersistedCache(page: Page): Promise<string | null> {
   return page.evaluate((key) => new Promise<string | null>((resolve, reject) => {
@@ -1154,7 +1154,7 @@ test('live export surfaces the metadata sharing notice', async ({ page }) => {
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('31 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('34 steps', { exact: true })).toBeVisible();
   await expect(page.getByText(notice)).toBeVisible();
 });
 
@@ -1483,12 +1483,14 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
 
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('31 steps', { exact: true })).toBeVisible();
-  await expect(page.getByText('46 visible links', { exact: true })).toBeVisible();
-  await expect(page.getByText('0 gaps', { exact: true })).toBeVisible();
+  await expect(page.getByText('34 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('49 visible links', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 gap', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Data lineage canvas' })).toBeVisible();
-  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(31);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(46);
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(34);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(49);
+  await expect(page.locator('.react-flow__node-lineageStep').getByText('Account Engagement Score', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__node-lineageStep').getByText('Credit Limit Risk', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Normalize Contacts', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Full screen' }).click();
@@ -1499,15 +1501,15 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
   await page.getByRole('button', { name: 'Named in metadata', exact: true }).click();
-  await expect(page.getByText('40 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(40);
+  await expect(page.getByText('42 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(42);
   await expect(page.getByRole('button', { name: 'Derived by DCAT', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   await page.reload();
   await page.locator('.react-flow__node-lineageStep').first().waitFor();
   await expect(page.getByRole('button', { name: 'Named in metadata', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('40 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(40);
+  await expect(page.getByText('42 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(42);
 });
 
 test('Change Impact Analyzer shows grounded impact for a deep-linked target and supports scope controls', async ({ page }) => {
@@ -1617,7 +1619,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('Data Lake Object (DLO)')).toBeVisible();
   await expect(page.getByText('Discovery Health')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Filter glossary terms' }).fill('unified model');
-  await expect(page.getByText(/Showing 1 of 17 terms/)).toBeVisible();
+  await expect(page.getByText(/Showing 1 of 18 terms/)).toBeVisible();
   await expect(page).toHaveURL(/topic=glossary/);
 
   await page.reload();

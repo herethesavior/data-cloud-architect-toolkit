@@ -89,6 +89,7 @@ const kindLabels: Record<LineageNodeKind, string> = {
   dlo: 'DLOs',
   transform: 'Transforms',
   dmo: 'DMOs',
+  insight: 'Insights',
   external: 'Gaps',
 };
 

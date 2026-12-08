@@ -28,8 +28,8 @@ const STAGE_FAMILIES: { id: string; label: string; families: ResourceFamily[] }[
   { id: 'spaces', label: 'Discovering Data Spaces and objects', families: ['data-spaces', 'dlos', 'dmos'] },
   {
     id: 'pipelines',
-    label: 'Loading streams, mappings, and transforms',
-    families: ['data-streams', 'mappings', 'data-transforms'],
+    label: 'Loading streams, mappings, transforms, and insights',
+    families: ['data-streams', 'mappings', 'data-transforms', 'calculated-insights'],
   },
   { id: 'relationships', label: 'Building relationships and summaries', families: [] },
 ];

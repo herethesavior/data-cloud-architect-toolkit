@@ -20,7 +20,7 @@ import type {
 export type ImpactTargetKind = 'object' | 'field' | 'relationship';
 export type ImpactDirection = 'downstream' | 'upstream' | 'both';
 export type ImpactDepth = 'direct' | 'all';
-export type ImpactGroup = 'mappings' | 'transforms' | 'objects' | 'streams' | 'relationships' | 'gaps';
+export type ImpactGroup = 'mappings' | 'transforms' | 'objects' | 'streams' | 'relationships' | 'insights' | 'gaps';
 export type ImpactExplorer =
   | 'dlos'
   | 'dmos'
@@ -115,6 +115,7 @@ const GROUP_LABELS: Record<ImpactGroup, string> = {
   objects: 'Objects affected',
   streams: 'Streams & sources',
   relationships: 'Relationships to review',
+  insights: 'Insights to review',
   gaps: 'Integrity gaps',
 };
 
@@ -253,6 +254,7 @@ function groupForEdge(edge: LineageEdge): ImpactGroup {
   if (edge.kind === 'mapping') return 'mappings';
   if (edge.kind === 'transform-input' || edge.kind === 'transform-output') return 'transforms';
   if (edge.kind === 'relationship') return 'relationships';
+  if (edge.kind === 'insight-input') return 'insights';
   return 'streams';
 }
 
@@ -260,6 +262,7 @@ function groupForNode(node: LineageNode | undefined): ImpactGroup {
   if (!node || node.kind === 'external') return 'gaps';
   if (node.kind === 'dlo' || node.kind === 'dmo') return 'objects';
   if (node.kind === 'transform') return 'transforms';
+  if (node.kind === 'insight') return 'insights';
   return 'streams';
 }
 
@@ -268,6 +271,7 @@ function edgeItemLabel(edge: LineageEdge, next: LineageNode | undefined): string
   if (edge.kind === 'relationship') return `Relationship · ${text(edge.label, edge.relationshipCertainty ?? 'unspecified')}`;
   if (edge.kind === 'transform-input') return `Input · ${nodeLabel(next, edge.target)}`;
   if (edge.kind === 'transform-output') return `Output · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'insight-input') return `Insight · ${nodeLabel(next, edge.target)}`;
   return `${text(edge.label, 'Ingestion')} · ${nodeLabel(next, edge.target)}`;
 }
 
@@ -320,7 +324,9 @@ export function analyzeImpact(
         ? 'mappings'
         : group === 'transforms'
           ? 'data-transforms'
-          : 'data-streams';
+          : group === 'insights'
+            ? 'lineage'
+            : 'data-streams';
     addItem({
       id: edge.id,
       kind: edge.kind === 'relationship' ? 'relationship' : (next?.kind ?? 'external'),
@@ -500,7 +506,8 @@ export function analyzeImpact(
     streams: 2,
     objects: 3,
     relationships: 4,
-    gaps: 5,
+    insights: 5,
+    gaps: 6,
   };
   items.sort((left, right) =>
     order[left.group] - order[right.group]
