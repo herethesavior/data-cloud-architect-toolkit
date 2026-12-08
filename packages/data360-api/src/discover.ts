@@ -126,6 +126,13 @@ function ladderForLabel(label: string, path: string): readonly number[] | null {
   return null;
 }
 
+/** Recovery notices (page shrink, one-row Small fallback) are info, not gaps. */
+export function fetchWarningSeverity(message: string): RetrievalWarning['severity'] {
+  if (message.startsWith('Page size was reduced')) return 'info';
+  if (/^\d+ Data Transform row\(s\) were read with the smaller/.test(message)) return 'info';
+  return 'warning';
+}
+
 /** Map a fetchCollection warning string back to its structured warning code. */
 export function fetchWarningCode(
   message: string,
@@ -368,7 +375,7 @@ async function retrieveFamily<T, N extends NormalizedCollection<T>>(
       family,
       code: fetchWarningCode(message),
       message,
-      severity: 'warning',
+      severity: fetchWarningSeverity(message),
     }));
     if (normalized.skipped > 0) {
       dataWarnings.push({
@@ -388,14 +395,15 @@ async function retrieveFamily<T, N extends NormalizedCollection<T>>(
       ...dataWarnings,
     ];
 
+    const hasGap = dataWarnings.some((warning) => warning.severity !== 'info');
     return {
       result: normalized,
       capability: {
         family,
-        status: dataWarnings.length > 0 ? 'partial' : 'available',
+        status: hasGap ? 'partial' : 'available',
         endpoint,
         apiVersion,
-        message: dataWarnings.length > 0 ? 'Retrieved with warnings.' : 'Retrieved successfully.',
+        message: hasGap ? 'Retrieved with warnings.' : 'Retrieved successfully.',
         durationMs: Date.now() - started,
         itemCount: normalized.items.length,
       },
@@ -532,7 +540,7 @@ async function retrieveMappingsByDmo(
             family: 'mappings' as const,
             code: fetchWarningCode(message),
             message,
-            severity: 'warning' as const,
+            severity: fetchWarningSeverity(message),
           })),
         };
       } catch (error) {
@@ -696,7 +704,7 @@ async function retrieveRelationshipsByDmo(
             family: 'dmos' as const,
             code: fetchWarningCode(message, 'RELATIONSHIP_PAGINATION_LIMIT', 'RELATIONSHIP_CONTINUATION_MISSING'),
             message: `Relationship lookup for DMO ${candidate.apiName}: ${message}`,
-            severity: 'warning' as const,
+            severity: fetchWarningSeverity(message),
           })),
         };
       } catch (error) {

@@ -316,6 +316,32 @@ describe('live Data 360 discovery', () => {
     ]));
   });
 
+  it('steps Data Transform pages down after an output limit in one-shot discovery', async () => {
+    const page = (names: string[]) => JSON.stringify({
+      dataTransforms: names.map((apiName) => ({ apiName, label: apiName })),
+      totalSize: 3,
+    });
+    const cli = fakeCli({
+      [`${base}/data-transforms?filterGroup=Medium&limit=2&offset=0`]: page(['Transform_001', 'Transform_002']),
+      [`${base}/data-transforms?filterGroup=Medium&limit=2&offset=2`]: page(['Transform_003']),
+      [buildFamilyPath('data-transforms', '65.0')]: new CliError(
+        'OUTPUT_LIMIT',
+        'Salesforce CLI output exceeded the safe size limit.',
+      ),
+    });
+    const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
+
+    expect(inventory.dataTransforms.map((transform) => transform.apiName)).toEqual([
+      'Transform_001', 'Transform_002', 'Transform_003',
+    ]);
+    expect(inventory.capabilities.find((entry) => entry.family === 'data-transforms')).toMatchObject({
+      status: 'available',
+      itemCount: 3,
+    });
+    expect(inventory.warnings.filter((warning) => warning.code === 'PAGE_SIZE_REDUCED')).toHaveLength(1);
+    expect(inventory.warnings.some((warning) => warning.code === 'OUTPUT_LIMIT')).toBe(false);
+  });
+
   it('does not follow a continuation into an unrelated REST endpoint', async () => {
     const crossFamilyPath = 'services/data/v65.0/query/01gABC?locator=abc%2B123';
     const cli = fakeCli({

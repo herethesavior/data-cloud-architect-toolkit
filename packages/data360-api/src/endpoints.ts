@@ -38,7 +38,8 @@ export const RELATIONSHIP_PAGE_LADDER = [200, 100, 50, 25, 10] as const;
  * The list endpoint defaults to the Big filter group, which includes full
  * transform definitions. Medium keeps inventory fields without pulling those
  * potentially multi-megabyte graphs through Salesforce CLI. Orgs whose Medium
- * payloads still exceed the CLI output cap fall back to one Small record per page.
+ * payloads still exceed the CLI output cap step down the Medium ladder and
+ * read a single oversized row once as Small (see DATA_TRANSFORM_PAGE_LADDER).
  */
 export const DATA_TRANSFORM_FILTER_GROUP = 'Medium';
 export const DATA_TRANSFORM_COMPACT_FILTER_GROUP = 'Small';
