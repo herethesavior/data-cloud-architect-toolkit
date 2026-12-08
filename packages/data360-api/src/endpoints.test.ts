@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CliError } from '@dcat/salesforce-cli';
 import { relayOperationSchema, RESOURCE_FAMILIES } from '@dcat/core';
 import {
+  buildActivationPath,
+  buildActivationTargetPath,
   buildConnectorCatalogPath,
   buildConnectorConnectionsPath,
   buildDataTransformPath,
@@ -99,6 +101,27 @@ describe('allowlisted transform paths', () => {
     expect(() => buildSegmentPath('65.0', 'default', 0, 0)).toThrow(CliError);
     expect(() => buildSegmentPath('65.0', 'default', 0, 201)).toThrow(CliError);
     expect(() => buildSegmentPath('latest', 'default')).toThrow(CliError);
+  });
+
+  it('builds activation list paths only — never the record-data subresource', () => {
+    expect(buildFamilyPath('activations', '65.0')).toBe(
+      'services/data/v65.0/ssot/activations?batchSize=50&offset=0',
+    );
+    expect(buildActivationPath('65.0')).toBe('services/data/v65.0/ssot/activations?batchSize=50&offset=0');
+    expect(buildActivationPath('65.0', 'sales_space', 50)).toBe(
+      'services/data/v65.0/ssot/activations?batchSize=50&offset=50&dataspace=sales_space',
+    );
+    expect(buildActivationTargetPath('65.0', 50)).toBe(
+      'services/data/v65.0/ssot/activation-targets?batchSize=50&offset=50',
+    );
+    for (const path of [buildActivationPath('65.0'), buildActivationTargetPath('65.0')]) {
+      const afterSsot = path.slice(path.indexOf('/ssot/'));
+      expect(afterSsot).not.toMatch(/\/(data|members)(\?|$|\/)/);
+      expect(afterSsot.startsWith('/ssot/activations/')).toBe(false);
+    }
+    expect(() => buildActivationPath('65.0', 'bad space')).toThrow(CliError);
+    expect(() => buildActivationTargetPath('65.0', -1)).toThrow(CliError);
+    expect(() => buildActivationTargetPath('65.0', 0, 201)).toThrow(CliError);
   });
 
   it('builds the three documented GET paths from the registry', () => {
@@ -249,6 +272,8 @@ describe('never-call allowlist', () => {
     'data-transforms': '/ssot/data-transforms',
     'calculated-insights': '/ssot/calculated-insights',
     segments: '/ssot/segments',
+    activations: '/ssot/activations',
+    'activation-targets': '/ssot/activation-targets',
   };
 
   it('registers exactly the definition-list endpoints, one per family', () => {

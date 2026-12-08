@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  activationsJson,
+  activationTargetsJson,
   calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
@@ -26,6 +28,8 @@ import {
   buildDmoRelationshipsPath,
   buildExpectedCountPath,
   buildFamilyPath,
+  buildActivationPath,
+  buildActivationTargetPath,
   buildMappingPath,
   buildSegmentPath,
 } from './endpoints.ts';
@@ -134,6 +138,9 @@ function fakeCli(
     [`${base}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
     [buildSegmentPath('65.0', 'default')]: segmentsJson,
     [buildSegmentPath('65.0', 'sales_space')]: JSON.stringify({ segments: [], totalSize: 0, batchSize: 50, offset: 0 }),
+    [buildActivationPath('65.0', null)]: activationsJson,
+    [buildActivationPath('65.0', 'sales_space')]: activationsJson,
+    [buildActivationTargetPath('65.0')]: activationTargetsJson,
     ...countPaths,
     ...Object.fromEntries(dmoNames.map((name) => [
       buildMappingPath(name, '65.0', dmoSpaces[name]), mappingsJson,
@@ -846,6 +853,29 @@ describe('progressive discovery', () => {
     expect(segments).toMatchObject({ status: 'available', itemCount: 1 });
   });
 
+  it('reads activations unscoped plus per extra space, deduped, and targets once', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.filter((path) => path === buildActivationPath('65.0', null))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildActivationPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildActivationTargetPath('65.0'))).toHaveLength(1);
+    // The same two activations came back from both chains; dedupe keeps two.
+    expect(snapshot.activations).toHaveLength(2);
+    expect(snapshot.activations[0]).toMatchObject({
+      developerName: 'Engagement_Email_Activation',
+      segmentApiName: 'Engaged_Accounts_Segment',
+      activationTargetId: 'target-email-001',
+    });
+    expect(snapshot.activationTargets).toHaveLength(1);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'activations'))
+      .toMatchObject({ status: 'available', itemCount: 2 });
+  });
+
   it('issues zero optional requests when optional families are turned off', async () => {
     const cli = fakeCli();
     const state = await createProgressiveDiscovery({
@@ -913,6 +943,11 @@ describe('progressive discovery', () => {
     const cli = fakeCli({}, failures);
     const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
     await advanceProgressiveDiscovery(state);
+    // Optional families may still be fetching in this batch; settle them so
+    // the failed core family is the terminal state under test.
+    for (let batch = 0; batch < 10 && isProgressiveDiscoveryActive(state); batch += 1) {
+      await advanceProgressiveDiscovery(state);
+    }
 
     expect(progressiveSnapshot(state).dlos).toHaveLength(10);
     expect(progressiveSnapshot(state).progress?.state).toBe('failed');

@@ -10,6 +10,8 @@ export const RESOURCE_FAMILIES = [
   'data-transforms',
   'calculated-insights',
   'segments',
+  'activations',
+  'activation-targets',
 ] as const;
 
 export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
@@ -332,6 +334,45 @@ export const segmentSchema = z.object({
 
 export type Segment = z.infer<typeof segmentSchema>;
 
+/**
+ * An Activation's definition only: which segment it activates and which
+ * target it sends to. Member/record data (`/activations/{id}/data`) is
+ * never read, and creator/modifier identities are not stored.
+ */
+export const activationSchema = z.object({
+  id: z.string().nullish(),
+  name: z.string().nullish(),
+  developerName: z.string().nullish(),
+  status: z.string().nullish(),
+  activationType: z.string().nullish(),
+  processingType: z.string().nullish(),
+  refreshType: z.string().nullish(),
+  lastPublishStatus: z.string().nullish(),
+  dataSpaceName: z.string().nullish(),
+  segmentApiName: z.string().nullish(),
+  segmentId: z.string().nullish(),
+  marketSegmentId: z.string().nullish(),
+  activationTargetId: z.string().nullish(),
+  activationTargetName: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type Activation = z.infer<typeof activationSchema>;
+
+/** An Activation Target's definition only; endpoint configuration is never stored. */
+export const activationTargetSchema = z.object({
+  id: z.string().nullish(),
+  name: z.string().nullish(),
+  description: z.string().nullish(),
+  platformName: z.string().nullish(),
+  platformType: z.string().nullish(),
+  status: z.string().nullish(),
+  dataSpaceName: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type ActivationTarget = z.infer<typeof activationTargetSchema>;
+
 export const transformRunSchema = z.object({
   id: z.string(),
   status: z.string().nullish(),
@@ -483,6 +524,8 @@ export const inventorySnapshotSchema = z.object({
   dataTransforms: z.array(dataTransformSchema),
   calculatedInsights: z.array(calculatedInsightSchema).default([]),
   segments: z.array(segmentSchema).default([]),
+  activations: z.array(activationSchema).default([]),
+  activationTargets: z.array(activationTargetSchema).default([]),
   relationships: z.array(relationshipEdgeSchema),
   warnings: z.array(retrievalWarningSchema),
   progress: discoveryProgressSchema.optional(),

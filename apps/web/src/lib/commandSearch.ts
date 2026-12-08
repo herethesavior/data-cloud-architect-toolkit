@@ -3,7 +3,7 @@ import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
 import { streamSearchValues } from './streamDetail.ts';
 
-export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment';
+export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target';
 
 export interface CommandResult {
   id: string;
@@ -104,6 +104,32 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
       icon: 'layers',
       raw: segment,
     })),
+    ...(inventory.activations ?? []).map<CommandResult>((activation) => {
+      const apiName = activation.developerName ?? activation.name ?? activation.id ?? 'activation';
+      return {
+        id: `activation:${apiName}`,
+        kind: 'activation' as const,
+        typeLabel: 'Activation',
+        label: activation.name ?? apiName,
+        apiName,
+        dataSpace: activation.dataSpaceName ?? null,
+        icon: 'stream' as const,
+        raw: activation,
+      };
+    }),
+    ...(inventory.activationTargets ?? []).map<CommandResult>((target) => {
+      const apiName = target.name ?? target.id ?? 'activation-target';
+      return {
+        id: `activation-target:${apiName}`,
+        kind: 'activation-target' as const,
+        typeLabel: 'Activation Target',
+        label: target.name ?? apiName,
+        apiName,
+        dataSpace: target.dataSpaceName ?? null,
+        icon: 'plug' as const,
+        raw: target,
+      };
+    }),
   ];
 }
 
@@ -179,6 +205,26 @@ export function commandResultDetails(result: CommandResult): CommandResultDetail
       ['Status', 'segmentStatus'],
       ['Publish status', 'publishStatus'],
       ['Built on', 'segmentOnApiName'],
+      ['Description', 'description'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+  } else if (result.kind === 'activation') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Segment', 'segmentApiName'],
+      ['Target', 'activationTargetName'],
+      ['Data Space', 'dataSpaceName'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+  } else if (result.kind === 'activation-target') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Platform', 'platformName'],
+      ['Platform type', 'platformType'],
       ['Description', 'description'],
     ] as const) {
       const value = text(raw[key]);

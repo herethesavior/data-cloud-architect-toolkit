@@ -82,6 +82,8 @@ describe('inventory helpers', () => {
       ['data-transforms', demoInventory.dataTransforms.length],
       ['calculated-insights', demoInventory.calculatedInsights.length],
       ['segments', demoInventory.segments.length],
+      ['activations', demoInventory.activations.length],
+      ['activation-targets', demoInventory.activationTargets.length],
     ]);
 
     for (const capability of demoInventory.capabilities) {
@@ -117,11 +119,11 @@ describe('inventory helpers', () => {
   it('scores the fully healthy demo inventory as complete', () => {
     const summary = discoverySummary(demoInventory);
     expect(summary).toMatchObject({
-      available: 8,
+      available: 10,
       partial: 0,
       unsupported: 0,
       issues: 0,
-      total: 8,
+      total: 10,
       score: 100,
       label: 'Complete',
     });
@@ -147,7 +149,7 @@ describe('inventory helpers', () => {
       ],
     };
 
-    expect(discoverySummary(inventory)).toMatchObject({ total: 8, issues: 0, score: 100, label: 'Complete' });
+    expect(discoverySummary(inventory)).toMatchObject({ total: 10, issues: 0, score: 100, label: 'Complete' });
   });
 
   it('counts each affected family once in discovery issues', () => {
@@ -182,7 +184,7 @@ describe('inventory helpers', () => {
     expect(discoverySummary(inventory)).toMatchObject({
       available: 0,
       partial: 0,
-      unsupported: 8,
+      unsupported: 10,
       issues: 0,
       label: 'Not enabled',
     });

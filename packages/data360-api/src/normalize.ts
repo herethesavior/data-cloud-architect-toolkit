@@ -1,4 +1,6 @@
 import type {
+  Activation,
+  ActivationTarget,
   CalculatedInsight,
   Segment,
   DataField,
@@ -699,6 +701,90 @@ export function normalizeSegments(
       lastPublishedEndDateTime: firstString(entry, ['lastPublishedEndDateTime']),
       segmentMembershipTable: firstString(entry, ['segmentMembershipTable']),
       marketSegmentId: firstString(entry, ['marketSegmentId']),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/**
+ * Activation definitions only: the segment it activates and the target it
+ * sends to, by name/id. Creator/modifier identities are never copied, and
+ * record data is never requested.
+ */
+export function normalizeActivations(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<Activation> {
+  const entries = extractCollection(raw, 'Activations');
+  const items: Activation[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = firstString(entry, ['id', 'Id']);
+    const developerName = firstString(entry, ['developerName', 'apiName']);
+    const name = firstString(entry, ['name', 'label']);
+    if (!id && !developerName && !name) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      id,
+      name,
+      developerName,
+      status: firstString(entry, ['status', 'activationStatus']),
+      activationType: firstString(entry, ['activationType', 'type']),
+      processingType: firstString(entry, ['processingType']),
+      refreshType: firstString(entry, ['refreshType']),
+      lastPublishStatus: firstString(entry, ['lastPublishStatus']),
+      dataSpaceName: firstString(entry, ['dataSpaceName', 'dataSpace']),
+      segmentApiName: firstString(entry, ['segmentApiName']),
+      segmentId: firstString(entry, ['segmentId']),
+      marketSegmentId: firstString(entry, ['marketSegmentId']),
+      activationTargetId: firstString(entry, ['activationTargetId'])
+        ?? nestedString(entry, ['activationTarget', 'id']),
+      activationTargetName: firstString(entry, ['activationTargetName'])
+        ?? nestedString(entry, ['activationTarget', 'name']),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/** Activation Target definitions only; platform endpoint settings are never stored. */
+export function normalizeActivationTargets(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<ActivationTarget> {
+  const entries = extractCollection(raw, 'Activation Targets');
+  const items: ActivationTarget[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = firstString(entry, ['id', 'Id']);
+    const name = firstString(entry, ['name', 'label', 'apiName']);
+    if (!id && !name) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      id,
+      name,
+      description: firstString(entry, ['description', 'desc']),
+      platformName: firstString(entry, ['platformName']),
+      platformType: firstString(entry, ['platformType', 'type']),
+      status: firstString(entry, ['status']),
+      dataSpaceName: firstString(entry, ['dataSpaceName', 'dataSpace']),
       provenance: makeProvenance(context),
     });
   }

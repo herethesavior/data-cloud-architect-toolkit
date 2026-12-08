@@ -1,12 +1,16 @@
 import type {
+  Activation,
+  ActivationTarget,
   ApiCapability,
   ApiVersionSelection,
+  CalculatedInsight,
   DataMapping,
   InventorySnapshot,
   OrgSummary,
   RelationshipEdge,
   ResourceFamily,
   RetrievalWarning,
+  Segment,
 } from '@dcat/core';
 import { RESOURCE_FAMILIES, inventorySnapshotSchema, isOptionalFamily } from '@dcat/core';
 import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
@@ -19,6 +23,10 @@ import {
 } from './capabilities.ts';
 import { enrichStreamConnectors } from './connectors.ts';
 import {
+  ACTIVATION_PAGE_SIZE,
+  ACTIVATION_TARGET_PAGE_SIZE,
+  buildActivationPath,
+  buildActivationTargetPath,
   buildData360Path,
   buildDmoRelationshipsPath,
   buildSegmentPath,
@@ -37,6 +45,7 @@ import {
   DATA_TRANSFORM_PAGE_SIZE,
   DLO_PAGE_LADDER,
   DMO_PAGE_LADDER,
+  extraDataSpaceNames,
   isValidDataspace,
   isValidDmoDeveloperName,
   offsetPageSizeFor,
@@ -49,6 +58,8 @@ import {
   deriveInferredRelationships,
   extractCollection,
   isRecord,
+  normalizeActivationTargets,
+  normalizeActivations,
   normalizeCalculatedInsights,
   normalizeSegments,
   normalizeDmoRelationships,
@@ -646,6 +657,26 @@ async function retrieveOptionalChains<T>(
   };
 }
 
+/** Capability for an optional family the user switched off in Settings. */
+function turnedOffFamily<T>(
+  family: ResourceFamily,
+  apiVersion: string,
+): FamilyResult<NormalizedCollection<T>> {
+  return {
+    result: { items: [] as T[], skipped: 0 },
+    capability: {
+      family,
+      status: 'not-started',
+      endpoint: DATA360_ENDPOINT_REGISTRY[family],
+      apiVersion,
+      message: 'Turned off in Settings',
+      durationMs: 0,
+      itemCount: 0,
+    },
+    warnings: [],
+  };
+}
+
 function mappingIdentity(mapping: DataMapping): string {
   const fields = mapping.fieldMappings
     .map((field) => `${field.sourceField}->${field.targetField}`)
@@ -1068,6 +1099,8 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
       dataTransforms: [],
       calculatedInsights: [],
       segments: [],
+      activations: [],
+      activationTargets: [],
       relationships: [],
       warnings,
     });
@@ -1094,43 +1127,39 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
   // Optional families load after the core five; they never gate the core
   // result above. Opted out means no optional requests at all.
   const insights = options.includeOptionalFamilies === false
-    ? {
-        result: { items: [] as ReturnType<typeof normalizeCalculatedInsights>['items'], skipped: 0 },
-        capability: {
-          family: 'calculated-insights' as const,
-          status: 'not-started' as const,
-          endpoint: DATA360_ENDPOINT_REGISTRY['calculated-insights'],
-          apiVersion: version,
-          message: 'Turned off in Settings',
-          durationMs: 0,
-          itemCount: 0,
-        },
-        warnings: [] as RetrievalWarning[],
-      }
+    ? turnedOffFamily<CalculatedInsight>('calculated-insights', version)
     : await retrieveFamily(cli, alias, 'calculated-insights', version, base, normalizeCalculatedInsights, maxPages);
 
-  const spaceNames = spaces.result.items
-    .map((space) => space.apiName.trim())
-    .filter(Boolean);
+  const spaceInfos = spaces.result.items
+    .flatMap((space) => {
+      const apiName = space.apiName.trim();
+      return apiName ? [{ apiName, isDefault: space.isDefault === true }] : [];
+    });
+  const spaceNames = spaceInfos.map((space) => space.apiName);
+  const extraSpaces = extraDataSpaceNames(spaceInfos);
   const segments = options.includeOptionalFamilies === false
-    ? {
-        result: { items: [] as ReturnType<typeof normalizeSegments>['items'], skipped: 0 },
-        capability: {
-          family: 'segments' as const,
-          status: 'not-started' as const,
-          endpoint: DATA360_ENDPOINT_REGISTRY.segments,
-          apiVersion: version,
-          message: 'Turned off in Settings',
-          durationMs: 0,
-          itemCount: 0,
-        },
-        warnings: [] as RetrievalWarning[],
-      }
+    ? turnedOffFamily<Segment>('segments', version)
     : await retrieveOptionalChains(cli, alias, version, base, {
         family: 'segments',
         chainPaths: (spaceNames.length > 0 ? spaceNames : [null]).map((space) => buildSegmentPath(version, space)),
         normalizer: normalizeSegments,
         offsetPageSize: SEGMENT_PAGE_SIZE,
+      }, maxPages);
+  const activations = options.includeOptionalFamilies === false
+    ? turnedOffFamily<Activation>('activations', version)
+    : await retrieveOptionalChains(cli, alias, version, base, {
+        family: 'activations',
+        chainPaths: [buildActivationPath(version, null), ...extraSpaces.map((space) => buildActivationPath(version, space))],
+        normalizer: normalizeActivations,
+        offsetPageSize: ACTIVATION_PAGE_SIZE,
+      }, maxPages);
+  const activationTargets = options.includeOptionalFamilies === false
+    ? turnedOffFamily<ActivationTarget>('activation-targets', version)
+    : await retrieveOptionalChains(cli, alias, version, base, {
+        family: 'activation-targets',
+        chainPaths: [buildActivationTargetPath(version)],
+        normalizer: normalizeActivationTargets,
+        offsetPageSize: ACTIVATION_TARGET_PAGE_SIZE,
       }, maxPages);
 
   // Mapping metadata needs a DMO developer name. Query only DMOs the source
@@ -1170,6 +1199,8 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     transforms.capability,
     insights.capability,
     segments.capability,
+    activations.capability,
+    activationTargets.capability,
   );
   warnings.push(
     ...enrichedStreams.warnings,
@@ -1182,6 +1213,8 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     ...transforms.warnings,
     ...insights.warnings,
     ...segments.warnings,
+    ...activations.warnings,
+    ...activationTargets.warnings,
     ...(cli.drainWarnings?.() ?? []),
   );
 
@@ -1210,6 +1243,8 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     dataTransforms: transforms.result.items,
     calculatedInsights: insights.result.items,
     segments: segments.result.items,
+    activations: activations.result.items,
+    activationTargets: activationTargets.result.items,
     relationships,
     warnings,
   });

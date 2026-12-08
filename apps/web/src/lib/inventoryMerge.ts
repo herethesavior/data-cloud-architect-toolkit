@@ -24,6 +24,8 @@ const FAMILY_FIELDS = {
   'data-transforms': 'dataTransforms',
   'calculated-insights': 'calculatedInsights',
   segments: 'segments',
+  activations: 'activations',
+  'activation-targets': 'activationTargets',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 /**
@@ -101,7 +103,9 @@ function computeRowKey(family: MergeFamily, row: unknown): string {
     return `stream|${streamRowKey(row as Parameters<typeof streamRowKey>[0])}`;
   }
   if (typeof record.apiName === 'string' && record.apiName) return `apiName|${record.apiName}`;
+  if (typeof record.developerName === 'string' && record.developerName) return `developerName|${record.developerName}`;
   if (typeof record.id === 'string' && record.id) return `id|${record.id}`;
+  if (typeof record.rulesetId === 'string' && record.rulesetId) return `rulesetId|${record.rulesetId}`;
   return `raw|${fingerprint(row)}`;
 }
 

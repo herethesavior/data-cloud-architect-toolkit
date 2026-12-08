@@ -34,6 +34,10 @@ import {
   validateInventorySnapshot,
 } from './discover.ts';
 import {
+  ACTIVATION_PAGE_LADDER,
+  ACTIVATION_TARGET_PAGE_LADDER,
+  buildActivationPath,
+  buildActivationTargetPath,
   buildData360Path,
   buildDmoRelationshipsPath,
   buildExpectedCountPath,
@@ -50,6 +54,7 @@ import {
   DATA_TRANSFORM_PAGE_LADDER,
   DATA_TRANSFORM_PAGE_SIZE,
   DLO_PAGE_LADDER,
+  extraDataSpaceNames,
   DMO_PAGE_LADDER,
   isValidDataspace,
   isValidDmoDeveloperName,
@@ -64,6 +69,8 @@ import {
   extractCollection,
   mappingCandidateDmos,
   normalizeDmoRelationships,
+  normalizeActivationTargets,
+  normalizeActivations,
   normalizeDataSpaces,
   normalizeDataStreams,
   normalizeCalculatedInsights,
@@ -401,7 +408,7 @@ interface OptionalFamilyConfig {
   /** First request path for one task chain. */
   initialPath: (apiVersion: string, dataspace: string | null) => string;
   /** Data spaces this family needs one chain for; `null` entries run unscoped. */
-  taskSpaces: (spaces: readonly string[]) => (string | null)[];
+  taskSpaces: (spaces: readonly { apiName: string; isDefault: boolean }[]) => (string | null)[];
   /** Raised CLI output cap for this family's calls, when the endpoint needs it. */
   maxOutputBytes?: number;
   /** Explicit partial message when a no-paging endpoint exceeds the output cap. */
@@ -423,9 +430,22 @@ const OPTIONAL_FAMILY_CONFIG: Partial<Record<OptionalFamily, OptionalFamilyConfi
     initialPath: (apiVersion, dataspace) => buildSegmentPath(apiVersion, dataspace),
     // Always name the space (including default); fall back to unscoped only
     // when the data-spaces family returned no names.
-    taskSpaces: (spaces) => (spaces.length > 0 ? [...spaces] : [null]),
+    taskSpaces: (spaces) => (spaces.length > 0 ? spaces.map((space) => space.apiName) : [null]),
+  },
+  activations: {
+    normalizer: normalizeActivations as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
+    initialPath: (apiVersion, dataspace) => buildActivationPath(apiVersion, dataspace),
+    // Unscoped first, then one chain per extra (non-default) space; rows are
+    // deduped by identity across chains.
+    taskSpaces: (spaces) => [null, ...extraDataSpaceNames(spaces)],
+  },
+  'activation-targets': {
+    normalizer: normalizeActivationTargets as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
+    initialPath: (apiVersion) => buildActivationTargetPath(apiVersion),
+    taskSpaces: () => [null],
   },
 };
+
 
 function makeRelationshipQueries(apiVersion: string): RelationshipQueryState {
   return {
@@ -497,9 +517,11 @@ function coreSettled(state: ProgressiveDiscoveryState): boolean {
  */
 function syncOptionalTasks(state: ProgressiveDiscoveryState): void {
   if (!state.options.includeOptionalFamilies || !coreSettled(state) || !state.apiVersion) return;
-  const spaces = (state.families['data-spaces'].items as Array<{ apiName?: string }>)
-    .map((space) => space.apiName?.trim())
-    .filter((name): name is string => Boolean(name));
+  const spaces = (state.families['data-spaces'].items as Array<{ apiName?: string; isDefault?: boolean | null }>)
+    .flatMap((space) => {
+      const apiName = space.apiName?.trim();
+      return apiName ? [{ apiName, isDefault: space.isDefault === true }] : [];
+    });
   for (const family of OPTIONAL_FAMILIES) {
     const config = OPTIONAL_FAMILY_CONFIG[family];
     const optional = state.optionalFamilies[family];
@@ -645,7 +667,9 @@ function identityFor(family: AnyFamily, item: unknown): string {
   if (typeof item === 'object' && item !== null) {
     const record = item as Record<string, unknown>;
     if (typeof record.apiName === 'string' && record.apiName) return record.apiName;
+    if (typeof record.developerName === 'string' && record.developerName) return record.developerName;
     if (typeof record.id === 'string' && record.id) return record.id;
+    if (typeof record.rulesetId === 'string' && record.rulesetId) return record.rulesetId;
   }
   return JSON.stringify(item);
 }
@@ -897,6 +921,8 @@ function pageLadderFor(family: AnyFamily): readonly number[] | null {
     case 'data-transforms': return DATA_TRANSFORM_PAGE_LADDER;
     case 'calculated-insights': return CALCULATED_INSIGHT_PAGE_LADDER;
     case 'segments': return SEGMENT_PAGE_LADDER;
+    case 'activations': return ACTIVATION_PAGE_LADDER;
+    case 'activation-targets': return ACTIVATION_TARGET_PAGE_LADDER;
     case 'mappings': return null;
   }
   return null;
@@ -1732,6 +1758,8 @@ export function progressiveSnapshot(state: ProgressiveDiscoveryState): Inventory
     dataTransforms: state.families['data-transforms'].items as InventorySnapshot['dataTransforms'],
     calculatedInsights: state.optionalFamilies['calculated-insights'].items as InventorySnapshot['calculatedInsights'],
     segments: state.optionalFamilies.segments.items as InventorySnapshot['segments'],
+    activations: state.optionalFamilies.activations.items as InventorySnapshot['activations'],
+    activationTargets: state.optionalFamilies['activation-targets'].items as InventorySnapshot['activationTargets'],
     relationships: state.relationships,
     warnings: state.warnings,
     progress: discoveryProgress(state),

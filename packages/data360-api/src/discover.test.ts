@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CliError } from '@dcat/salesforce-cli';
 import {
+  activationsJson,
+  activationTargetsJson,
   calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
@@ -31,6 +33,8 @@ import {
   buildDataTransformPath,
   buildDmoRelationshipsPath,
   buildFamilyPath,
+  buildActivationPath,
+  buildActivationTargetPath,
   buildMappingPath,
   buildSegmentPath,
   DATA_SPACE_PAGE_SIZE,
@@ -76,6 +80,9 @@ function fakeCliAtVersion(
     [`${versionBase}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
     [buildSegmentPath(version, 'default')]: segmentsJson,
     [buildSegmentPath(version, 'sales_space')]: JSON.stringify({ segments: [], totalSize: 0, batchSize: 50, offset: 0 }),
+    [buildActivationPath(version, null)]: activationsJson,
+    [buildActivationPath(version, 'sales_space')]: activationsJson,
+    [buildActivationTargetPath(version)]: activationTargetsJson,
     [buildConnectorCatalogPath(version)]: connectorCatalogJson,
     [buildConnectorConnectionsPath(version, 'SalesforceDotCom')]: connectorConnectionsJson,
     [buildFamilyPath('data-transforms', version)]: dataTransformsJson,
@@ -153,7 +160,9 @@ describe('live Data 360 discovery', () => {
     expect(inventory.calculatedInsights[0]?.sources).toEqual(['Account_DMO__dlm', 'Contact_DMO__dlm']);
     expect(inventory.segments).toHaveLength(1);
     expect(inventory.segments[0]).toMatchObject({ apiName: 'Engaged_Accounts_Segment', segmentOnApiName: 'Account_DMO__dlm' });
-    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(9).fill('available'));
+    expect(inventory.activations).toHaveLength(2);
+    expect(inventory.activationTargets).toHaveLength(1);
+    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(11).fill('available'));
     expect(inventory.warnings).toHaveLength(0);
     expect(pathCalls(cli, `${base}/data-model-object-mappings`)).toBe(0);
     for (const path of mappingPaths) expect(pathCalls(cli, path)).toBe(1);
@@ -460,7 +469,7 @@ describe('live Data 360 discovery', () => {
       sourceConnectorLabel: null,
       sourceConnectionLabel: null,
     });
-    expect(inventory.capabilities).toHaveLength(9);
+    expect(inventory.capabilities).toHaveLength(11);
     expect(inventory.warnings.filter((warning) => warning.family === 'stream-enrichment')).toHaveLength(2);
   });
 
@@ -494,13 +503,15 @@ describe('live Data 360 discovery', () => {
       [`${base}/calculated-insights?batchSize=50&offset=0`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       // Data Spaces failed too, so segments falls back to one unscoped chain.
       [buildSegmentPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildActivationPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildActivationTargetPath('65.0')]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
 
     expect(inventory.capabilities.slice(1).every((capability) => capability.status === 'unsupported')).toBe(true);
     expect(inventory.capabilities[1]?.message).toMatch(/Data 360 is not enabled for this user or org/);
-    // 6 core families + insights + the single unscoped segment chain.
-    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(8);
+    // 6 core families + insights + segment/activation unscoped chains + targets.
+    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(10);
     expect(inventory.warnings.every((warning) => warning.severity !== 'error')).toBe(true);
     expect(pathCalls(cli, `${base}/data-spaces?limit=100`)).toBe(1);
   });
@@ -785,6 +796,40 @@ describe('measured page sizes: request-count table (Phase A6.1)', () => {
     expect(fetched.entries).toHaveLength(total);
     expect(cli.calls).toHaveLength(Math.max(1, Math.ceil(total / SEGMENT_PAGE_SIZE)));
     expect(fetched.warnings).toEqual([]);
+  });
+
+  function syntheticOffsetCli(total: number, envelopeKey: string): { calls: string[]; restGet: RestClient['restGet'] } {
+    const calls: string[] = [];
+    return {
+      calls,
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? 50);
+        const records = Array.from(
+          { length: Math.max(0, Math.min(batchSize, total - offset)) },
+          (_, index) => ({ id: `row-${offset + index}`, name: `Row ${offset + index}` }),
+        );
+        return JSON.stringify({ [envelopeKey]: records, batchSize, offset });
+      },
+    };
+  }
+
+  it.each([0, 10, 50, 100, 500, 1000, 10000])('activations/targets: %i rows uses floor(N/50)+1 requests (no total)', async (total) => {
+    const activations = syntheticOffsetCli(total, 'activations');
+    const fetchedActivations = await fetchCollection(
+      activations, org.alias, buildActivationPath('65.0', null), 'activations', 1000, 50,
+    );
+    expect(fetchedActivations.entries).toHaveLength(total);
+    expect(activations.calls).toHaveLength(Math.floor(total / 50) + 1);
+
+    const targets = syntheticOffsetCli(total, 'activationTargets');
+    const fetchedTargets = await fetchCollection(
+      targets, org.alias, buildActivationTargetPath('65.0'), 'activation-targets', 1000, 50,
+    );
+    expect(fetchedTargets.entries).toHaveLength(total);
+    expect(targets.calls).toHaveLength(Math.floor(total / 50) + 1);
   });
 
   it('segments: a two-space org walks each space once and merges every row', async () => {

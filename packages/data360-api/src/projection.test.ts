@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { demoInventory } from '@dcat/test-fixtures';
-import { normalizeCalculatedInsights, normalizeSegments, type NormalizeContext } from './normalize.ts';
+import {
+  normalizeActivationTargets,
+  normalizeActivations,
+  normalizeCalculatedInsights,
+  normalizeSegments,
+  type NormalizeContext,
+} from './normalize.ts';
 
 /**
  * Allowlist projection guard, one test per family: feed a raw row carrying
@@ -86,5 +92,58 @@ describe('normalizer allowlist projection', () => {
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
     expect(JSON.stringify(normalized)).not.toContain('987654');
     expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
+  });
+
+  it('activations: never stores creator identities or record data', () => {
+    const raw = {
+      activations: [{
+        id: 'act-sentinel',
+        name: 'Sentinel Activation',
+        developerName: 'Sentinel_Activation',
+        status: 'Active',
+        dataSpaceName: 'default',
+        segmentApiName: 'Sentinel_Segment',
+        segmentId: 'seg-001',
+        activationTarget: { id: 'target-001', name: 'Sentinel Target' },
+        createdBy: { id: 'SENTINEL_USER' },
+        lastModifiedBy: 'SENTINEL_MODIFIER',
+        data: 'SENTINEL_RECORD_DATA',
+      }],
+    };
+
+    const normalized = normalizeActivations(raw, context);
+
+    expect(normalized.items).toHaveLength(1);
+    expect(normalized.items[0]).toMatchObject({
+      developerName: 'Sentinel_Activation',
+      segmentApiName: 'Sentinel_Segment',
+      activationTargetId: 'target-001',
+      activationTargetName: 'Sentinel Target',
+    });
+    expect(JSON.stringify(normalized)).not.toContain('SENTINEL_USER');
+    expect(JSON.stringify(normalized)).not.toContain('SENTINEL_MODIFIER');
+    expect(JSON.stringify(normalized)).not.toContain('SENTINEL_RECORD_DATA');
+    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
+  });
+
+  it('activation-targets: stores no platform endpoint configuration', () => {
+    const raw = {
+      activationTargets: [{
+        id: 'target-sentinel',
+        name: 'Sentinel Target',
+        platformName: 'Demo Platform',
+        platformType: 'Email',
+        status: 'Active',
+        config: { endpoint: 'https://SENTINEL.invalid/hook', apiKey: 'SENTINEL_KEY' },
+        createdBy: 'SENTINEL_USER',
+      }],
+    };
+
+    const normalized = normalizeActivationTargets(raw, context);
+
+    expect(normalized.items).toHaveLength(1);
+    expect(normalized.items[0]).toMatchObject({ name: 'Sentinel Target', platformName: 'Demo Platform' });
+    expect('config' in normalized.items[0]!).toBe(false);
+    expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
   });
 });

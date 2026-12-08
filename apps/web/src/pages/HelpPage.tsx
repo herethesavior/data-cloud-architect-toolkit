@@ -351,6 +351,14 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
         definition: 'An audience definition built on a Data Model Object. DCAT stores only its name, status, publish state, and the object it is built on — never who is in it — and shows a missing source object as a Missing reference.',
       },
       {
+        term: 'Activation',
+        definition: 'A published use of a Segment: it sends segment members to a target. DCAT stores only the segment and target names — never the members or the data that was sent.',
+      },
+      {
+        term: 'Activation Target',
+        definition: 'A destination an Activation sends a Segment to, such as an email platform. DCAT stores only its name, platform, and status — never its connection settings.',
+      },
+      {
         term: 'Cardinality',
         definition: 'How many rows relate to how many: 1:1 one-to-one · 1:N one-to-many · N:1 many-to-one · M:N many-to-many · Not provided means Salesforce did not state it, so DCAT shows none. Salesforce currently documents ManyToOne and OneToOne; DCAT also reads 1:N and M:N spellings if a source supplies them. N:1 reads source → target — an observation from live data, not a documented guarantee.',
       },

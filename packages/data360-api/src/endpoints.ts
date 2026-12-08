@@ -12,6 +12,8 @@ export const DATA360_ENDPOINT_REGISTRY: Record<ResourceFamily, string> = {
   'data-transforms': '/ssot/data-transforms',
   'calculated-insights': '/ssot/calculated-insights',
   segments: '/ssot/segments',
+  activations: '/ssot/activations',
+  'activation-targets': '/ssot/activation-targets',
 };
 
 /**
@@ -158,6 +160,12 @@ export function buildFamilyPath(family: ResourceFamily, apiVersion: string): str
   if (family === 'segments') {
     return `${buildData360Path(family, apiVersion)}?batchSize=${SEGMENT_PAGE_SIZE}&offset=0`;
   }
+  if (family === 'activations') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=${ACTIVATION_PAGE_SIZE}&offset=0`;
+  }
+  if (family === 'activation-targets') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=${ACTIVATION_TARGET_PAGE_SIZE}&offset=0`;
+  }
   const firstPageSize = FIRST_PAGE_SIZE[family];
   const base = buildData360Path(family, apiVersion);
   return firstPageSize === undefined ? base : `${base}?limit=${firstPageSize}`;
@@ -174,6 +182,9 @@ export function buildExpectedCountPath(family: ResourceFamily, apiVersion: strin
     return `${buildData360Path(family, apiVersion)}?batchSize=1&offset=0`;
   }
   if (family === 'segments') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=1&offset=0`;
+  }
+  if (family === 'activations' || family === 'activation-targets') {
     return `${buildData360Path(family, apiVersion)}?batchSize=1&offset=0`;
   }
   // A count probe contains no rows, but a Medium transform can still be large
@@ -228,6 +239,54 @@ export function buildSegmentPath(
   }
   const base = `${buildData360Path('segments', apiVersion)}?batchSize=${batchSize}&offset=${offset}`;
   return trimmedSpace ? `${base}&dataspace=${encodeURIComponent(trimmedSpace)}` : base;
+}
+
+/**
+ * Activations are read unscoped (the default space) plus once per extra data
+ * space: the endpoint documents no `dataspace` parameter, so scoping is
+ * unverified and rows are deduped by identity across chains. Record data
+ * (`/activations/{id}/data`) is never requested.
+ */
+export function buildActivationPath(
+  apiVersion: string,
+  dataspace?: string | null,
+  offset = 0,
+  batchSize = ACTIVATION_PAGE_SIZE,
+): string {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new CliError('INVALID_ARGUMENT', 'An invalid activation offset was supplied.');
+  }
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 200) {
+    throw new CliError('INVALID_ARGUMENT', 'An invalid activation batch size was supplied.');
+  }
+  const trimmedSpace = dataspace?.trim();
+  if (trimmedSpace && !isValidDataspace(trimmedSpace)) {
+    throw new CliError('INVALID_ARGUMENT', 'The data space contains unsupported characters.');
+  }
+  const base = `${buildData360Path('activations', apiVersion)}?batchSize=${batchSize}&offset=${offset}`;
+  return trimmedSpace ? `${base}&dataspace=${encodeURIComponent(trimmedSpace)}` : base;
+}
+
+/** Activation Targets are org-wide: one unscoped offset walk. */
+export function buildActivationTargetPath(
+  apiVersion: string,
+  offset = 0,
+  batchSize = ACTIVATION_TARGET_PAGE_SIZE,
+): string {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new CliError('INVALID_ARGUMENT', 'An invalid activation target offset was supplied.');
+  }
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 200) {
+    throw new CliError('INVALID_ARGUMENT', 'An invalid activation target batch size was supplied.');
+  }
+  return `${buildData360Path('activation-targets', apiVersion)}?batchSize=${batchSize}&offset=${offset}`;
+}
+
+/** Non-default space names: every space except the default (or the first, when none is flagged). */
+export function extraDataSpaceNames(spaces: readonly { apiName: string; isDefault: boolean }[]): string[] {
+  if (spaces.length === 0) return [];
+  const defaultName = spaces.find((space) => space.isDefault)?.apiName ?? spaces[0]!.apiName;
+  return spaces.map((space) => space.apiName).filter((name) => name !== defaultName);
 }
 
 /** Salesforce rejects unfiltered mapping lookups, so an empty name is never sent. */

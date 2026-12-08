@@ -208,6 +208,58 @@ export const segmentsJson = JSON.stringify({
   offset: 0,
 });
 
+// Live-shaped Activations page (no total). Forbidden identity fields are
+// included on purpose: the normalizer must project them away.
+export const activationsJson = JSON.stringify({
+  activations: [
+    {
+      id: 'act-001',
+      name: 'Engagement Email Activation',
+      developerName: 'Engagement_Email_Activation',
+      status: 'Active',
+      activationType: 'Segment',
+      processingType: 'Batch',
+      refreshType: 'Daily',
+      lastPublishStatus: 'Succeeded',
+      dataSpaceName: 'default',
+      segmentApiName: 'Engaged_Accounts_Segment',
+      segmentId: 'seg-001',
+      marketSegmentId: 'ms-001',
+      activationTargetId: 'target-email-001',
+      activationTargetName: 'Email Marketing Target',
+      createdBy: { id: 'SENTINEL_USER' },
+      lastModifiedBy: { id: 'SENTINEL_MODIFIER' },
+    },
+    {
+      id: 'act-002',
+      name: 'Survey Export Activation',
+      developerName: 'Survey_Export_Activation',
+      status: 'Paused',
+      dataSpaceName: 'sales_space',
+      segmentApiName: 'Repeat_Order_Buyers_Segment',
+      activationTarget: { id: 'target-ads-002', name: 'Ads Platform Target' },
+    },
+  ],
+  batchSize: 50,
+  offset: 0,
+});
+
+export const activationTargetsJson = JSON.stringify({
+  activationTargets: [
+    {
+      id: 'target-email-001',
+      name: 'Email Marketing Target',
+      description: 'Marketing email platform',
+      platformName: 'Marketing Cloud',
+      platformType: 'Email',
+      status: 'Active',
+      dataSpaceName: 'default',
+    },
+  ],
+  batchSize: 50,
+  offset: 0,
+});
+
 export const transformDetailJson = JSON.stringify({
   result: {
     id: '0TfTEST000000001AAA',
