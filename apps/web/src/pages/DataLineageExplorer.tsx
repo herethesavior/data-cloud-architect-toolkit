@@ -33,6 +33,7 @@ import type {
   LineageNodeKind,
   LineageTraceMode,
 } from '@dcat/exporters';
+import { cardinalityLabel } from '@dcat/core';
 import type { InventorySnapshot } from '@dcat/core';
 import { navigateFromLink } from '../components/AppShell.tsx';
 import { LineageNodeComponent } from '../components/lineage/LineageNode.tsx';
@@ -126,7 +127,8 @@ function explorerFor(node: LineageNode): Page | null {
   if (node.kind === 'dlo') return 'dlos';
   if (node.kind === 'transform') return 'data-transforms';
   if (node.kind === 'dmo') return 'dmos';
-  if (node.kind === 'external') return node.expectedKind === 'dmo' ? 'dmos' : 'dlos';
+  // An unresolved reference with no expected kind is not guessed into an explorer.
+  if (node.kind === 'external') return node.expectedKind === 'dmo' ? 'dmos' : node.expectedKind === 'dlo' ? 'dlos' : null;
   return null;
 }
 
@@ -847,6 +849,16 @@ function DataLineageExplorerView({
                 {selectedGraphEdge.relationshipCertainty ? (
                   <p className="text-xs text-ink-soft">
                     Source certainty: <span className="font-semibold">{selectedGraphEdge.relationshipCertainty}</span>
+                  </p>
+                ) : null}
+                {selectedGraphEdge.kind === 'relationship' && selectedGraphEdge.cardinality ? (
+                  <p className="text-xs text-ink-soft">
+                    Cardinality:{' '}
+                    <span className="font-semibold">
+                      {selectedGraphEdge.cardinality.canonical
+                        ? selectedGraphEdge.cardinality.canonical
+                        : cardinalityLabel(selectedGraphEdge.cardinality)}
+                    </span>
                   </p>
                 ) : null}
                 {selectedGraphEdge.relationshipStatus ? (

@@ -9,6 +9,7 @@ import {
   resolveImpactTarget,
 } from '@dcat/exporters';
 import type { ImpactAnalysis, ImpactDirection, ImpactDepth, ImpactItem, ImpactTarget } from '@dcat/exporters';
+import { cardinalityLabel } from '@dcat/core';
 import type { InventorySnapshot } from '@dcat/core';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
@@ -153,6 +154,14 @@ function ResultCard({
         </div>
       </div>
       <p className="mt-2 text-xs text-ink-soft">{item.why}</p>
+      {item.kind === 'relationship' && item.cardinality ? (
+        <p className="mt-1 text-xs text-ink-soft">
+          Cardinality:{' '}
+          <span className="font-semibold">
+            {item.cardinality.canonical ? item.cardinality.canonical : cardinalityLabel(item.cardinality)}
+          </span>
+        </p>
+      ) : null}
       {item.steps.length > 0 ? (
         <ol className="mt-2 space-y-1 border-l-2 border-line pl-3">
           {item.steps.map((step) => (

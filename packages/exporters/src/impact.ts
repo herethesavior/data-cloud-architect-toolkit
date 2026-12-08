@@ -1,4 +1,4 @@
-import type { InventorySnapshot, ResourceProvenance } from '@dcat/core';
+import type { InventorySnapshot, NormalizedCardinality, ResourceProvenance } from '@dcat/core';
 import { buildLineageGraph, filterLineageGraph } from './lineage.ts';
 import type {
   LineageConfidence,
@@ -71,6 +71,8 @@ export interface ImpactItem {
   hop: number;
   confidence: LineageConfidence;
   certainty: 'confirmed' | 'inferred' | 'unknown' | null;
+  /** Structured cardinality for relationship items; null for everything else. */
+  cardinality: NormalizedCardinality | null;
   why: string;
   steps: ImpactEvidenceStep[];
   explorer: ImpactExplorer;
@@ -329,6 +331,7 @@ export function analyzeImpact(
       hop: step.hop,
       confidence,
       certainty: edge.relationshipCertainty,
+      cardinality: edge.kind === 'relationship' ? (edge.cardinality ?? null) : null,
       why: makeChain(target.anchorLabel, [step], nodeLabel(next, step.target)),
       steps: [step],
       explorer,
@@ -349,6 +352,7 @@ export function analyzeImpact(
       hop: step.hop,
       confidence: step.objectLevelOnly ? 'derived' : step.confidence,
       certainty: null,
+      cardinality: null,
       why: makeChain(target.anchorLabel, [step], nodeLabel(node, node.id)),
       steps: [step],
       explorer: explorerForNode(node),
@@ -481,6 +485,7 @@ export function analyzeImpact(
       hop: 1,
       confidence: 'missing',
       certainty: null,
+      cardinality: null,
       why: gap.detail,
       steps: [],
       explorer: 'lineage',

@@ -4,8 +4,10 @@ import type {
   DataStream,
   DataTransform,
   InventorySnapshot,
+  NormalizedCardinality,
   ResourceProvenance,
 } from '@dcat/core';
+import { cardinalityLabel, normalizeCardinality } from '@dcat/core';
 import type { ErdPalette } from './erd.ts';
 
 /**
@@ -58,6 +60,8 @@ export interface LineageEdge {
   relationshipCertainty: 'confirmed' | 'inferred' | 'unknown' | null;
   /** Source status for relationship edges; never inferred by DCAT. */
   relationshipStatus?: string | null;
+  /** Structured cardinality; set only on relationship edges (null elsewhere). */
+  cardinality?: NormalizedCardinality | null;
   fieldLinks: LineageFieldLink[];
   provenance: ResourceProvenance | null;
 }
@@ -149,8 +153,8 @@ function streamDataSpace(inventory: InventorySnapshot, stream: DataStream): stri
   return target?.dataSpace?.trim() || null;
 }
 
-function baseEdge(edge: Omit<LineageEdge, 'fieldLinks' | 'relationshipCertainty'>): LineageEdge {
-  return { ...edge, fieldLinks: [], relationshipCertainty: null };
+function baseEdge(edge: Omit<LineageEdge, 'fieldLinks' | 'relationshipCertainty' | 'cardinality'>): LineageEdge {
+  return { ...edge, fieldLinks: [], relationshipCertainty: null, cardinality: null };
 }
 
 /** Derives one grounded flow graph from the six metadata families in a snapshot. */
@@ -170,18 +174,18 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
 
   const ensureExternal = (
     name: string,
-    expectedKind: 'dlo' | 'dmo',
+    expectedKind: 'dlo' | 'dmo' | null,
     provenance: ResourceProvenance | null,
   ): LineageNode => {
-    const externalKey = `${expectedKind}:${key(name)}`;
+    const externalKey = `${expectedKind ?? 'object'}:${key(name)}`;
     const existing = externals.get(externalKey);
     if (existing) return existing;
     const node: LineageNode = {
-      id: nodeId('external', `${expectedKind}:${name}`),
+      id: nodeId('external', `${expectedKind ?? 'object'}:${name}`),
       kind: 'external',
       apiName: name,
       label: name,
-      subtitle: `Referenced ${expectedKind.toUpperCase()} not in this snapshot`,
+      subtitle: `Referenced ${expectedKind ? expectedKind.toUpperCase() : 'object'} not in this snapshot`,
       dataSpace: null,
       status: null,
       provenance,
@@ -318,7 +322,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
       const resolved = resolveObject(index, name);
       const inputNode = resolved
         ? nodeId(resolved.kind, resolved.value.apiName)
-        : ensureExternal(name, 'dlo', transform.provenance).id;
+        : ensureExternal(name, null, transform.provenance).id;
       addEdge(baseEdge({
         id: `transform-input:${transform.apiName}:${name}`,
         kind: 'transform-input',
@@ -339,7 +343,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
       const resolved = resolveObject(index, name);
       const outputNode = resolved
         ? nodeId(resolved.kind, resolved.value.apiName)
-        : ensureExternal(name, 'dmo', transform.provenance).id;
+        : ensureExternal(name, null, transform.provenance).id;
       addEdge(baseEdge({
         id: `transform-output:${transform.apiName}:${name}`,
         kind: 'transform-output',
@@ -416,6 +420,10 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     const targetNode = target
       ? nodeId(target.kind, target.value.apiName)
       : ensureExternal(relationship.target, 'dmo', relationship.provenance).id;
+    const cardinality = normalizeCardinality(relationship.cardinality);
+    const cardinalityText = cardinality.canonical
+      ? `Cardinality ${cardinality.canonical}`
+      : cardinalityLabel(cardinality);
     addEdge({
       ...baseEdge({
         id: `relationship:${relationship.id}`,
@@ -424,11 +432,12 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
         target: targetNode,
         label: text(relationship.label, relationship.certainty),
         detail: relationship.certainty === 'confirmed'
-          ? `Source-confirmed relationship${relationship.status ? ` · status ${relationship.status}` : ''}${relationship.cardinality ? ` · ${relationship.cardinality}` : ''}.`
-          : `DCAT-derived relationship (${relationship.certainty})${relationship.status ? ` · status ${relationship.status}` : ''}${relationship.cardinality ? ` · ${relationship.cardinality}` : ''}. Not a source fact.`,
+          ? `Source-confirmed relationship${relationship.status ? ` · status ${relationship.status}` : ''} · ${cardinalityText}.`
+          : `DCAT-derived relationship (${relationship.certainty})${relationship.status ? ` · status ${relationship.status}` : ''} · ${cardinalityText}. Not a source fact.`,
         confidence: relationship.certainty === 'confirmed' ? 'source' : 'derived',
         provenance: relationship.provenance,
       }),
+      cardinality,
       relationshipCertainty: relationship.certainty,
       relationshipStatus: relationship.status ?? null,
       fieldLinks: relationship.label && relationship.targetField

@@ -90,6 +90,50 @@ describe('lineage graph model', () => {
     expect(edge?.fieldLinks[0]).toMatchObject({ targetField: 'Id', transformation: null });
   });
 
+  it('carries structured cardinality on relationship edges only', () => {
+    const inventory = cloneDemo();
+    const relationship = inventory.relationships[0]!;
+    relationship.cardinality = 'ManyToOne';
+    const graph = buildLineageGraph(inventory);
+    const edge = graph.edges.find((candidate) => candidate.id === `relationship:${relationship.id}`);
+
+    expect(edge?.cardinality).toEqual({ canonical: 'N:1', raw: 'ManyToOne' });
+    expect(edge?.detail).toContain('Cardinality N:1');
+    expect(edge?.detail).not.toContain('ManyToOne');
+
+    const mapping = graph.edges.find((candidate) => candidate.kind === 'mapping');
+    expect(mapping?.cardinality).toBeNull();
+
+    relationship.cardinality = null;
+    const without = buildLineageGraph(inventory)
+      .edges.find((candidate) => candidate.id === `relationship:${relationship.id}`);
+    expect(without?.cardinality).toEqual({ canonical: null, raw: null });
+    expect(without?.detail).toContain('Cardinality not provided');
+  });
+
+  it('serializes structured cardinality in the lineage JSON export', () => {
+    const inventory = cloneDemo();
+    inventory.relationships[0]!.cardinality = 'OneToOne';
+    const parsed = JSON.parse(exportLineageJson(buildLineageGraph(inventory))) as {
+      edges: Array<{ kind: string; cardinality?: unknown }>;
+    };
+    const edge = parsed.edges.find((candidate) => candidate.kind === 'relationship');
+    expect(edge?.cardinality).toEqual({ canonical: '1:1', raw: 'OneToOne' });
+  });
+
+  it('labels unresolved transform outputs as OBJECT instead of guessing DLO or DMO', () => {
+    const inventory = cloneDemo();
+    inventory.dataTransforms[0]!.outputs = ['Missing_Output__dlm'];
+    const graph = buildLineageGraph(inventory);
+    const external = graph.nodes.find((node) => node.apiName === 'Missing_Output__dlm');
+
+    expect(external?.kind).toBe('external');
+    expect(external?.expectedKind).toBeNull();
+    expect(external?.id).toBe('external:object:Missing_Output__dlm');
+    expect(external?.subtitle).toContain('Referenced object not in this snapshot');
+    expect(graph.gaps.some((gap) => gap.label.includes('OBJECT'))).toBe(true);
+  });
+
   it('does not echo the source join field as a target field when none was supplied', () => {
     const inventory = cloneDemo();
     const relationship = inventory.relationships[0]!;
