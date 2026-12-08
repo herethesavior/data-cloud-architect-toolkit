@@ -32,33 +32,37 @@ function cloneDemo(): InventorySnapshot {
 }
 
 describe('lineage graph model', () => {
-  it('joins all six demo metadata families into one grounded graph', () => {
+  it('joins all seven demo metadata families into one grounded graph', () => {
     const graph = buildLineageGraph(demoInventory);
     expect(graph.org.alias).toBe('demo-uat');
     expect(graph.org.mode).toBe('demo');
-    expect(graph.nodes).toHaveLength(30);
-    expect(graph.edges).toHaveLength(43);
-    expect(graph.gaps).toHaveLength(0);
+    expect(graph.nodes).toHaveLength(34);
+    expect(graph.edges).toHaveLength(49);
+    // One deliberate demo gap: Credit_Limit_Risk names a missing source.
+    expect(graph.gaps).toHaveLength(1);
     expect(graph.dataSpaces).toEqual(['default', 'sales_space']);
 
     const byKind = (kind: string) => graph.nodes.filter((node) => node.kind === kind).length;
     expect(byKind('connector')).toBe(3);
     expect(byKind('stream')).toBe(6);
-    expect(byKind('dlo')).toBe(8);
+    expect(byKind('dlo')).toBe(9);
     expect(byKind('transform')).toBe(5);
     expect(byKind('dmo')).toBe(8);
-    expect(byKind('external')).toBe(0);
+    expect(byKind('insight')).toBe(2);
+    expect(byKind('external')).toBe(1);
 
     const edgeKinds = (kind: string) => graph.edges.filter((edge) => edge.kind === kind).length;
     expect(edgeKinds('ingestion')).toBe(12);
-    expect(edgeKinds('mapping')).toBe(7);
-    expect(edgeKinds('transform-input')).toBe(9);
+    expect(edgeKinds('mapping')).toBe(8);
+    expect(edgeKinds('transform-input')).toBe(10);
     expect(edgeKinds('transform-output')).toBe(6);
-    expect(edgeKinds('relationship')).toBe(9);
+    expect(edgeKinds('relationship')).toBe(10);
+    // Two sources on Account_Engagement_Score plus the missing Credit_Limit_Risk source.
+    expect(edgeKinds('insight-input')).toBe(3);
     expect(graph.nodes.every((node) => node.degree > 0)).toBe(true);
   });
 
-  it('keeps field-level mapping detail and marks DCAT-derived links', () => {
+  it('keeps field-level mapping detail and marks Derived by DCAT links', () => {
     const graph = buildLineageGraph(demoInventory);
     const mapping = graph.edges.find((edge) => edge.kind === 'mapping' && edge.label === 'OrderItem_MAP__dlm');
     expect(mapping?.confidence).toBe('source');
@@ -88,6 +92,83 @@ describe('lineage graph model', () => {
     expect(edge?.relationshipStatus).toBe('ACTIVE');
     expect(edge?.detail).toContain('status ACTIVE');
     expect(edge?.fieldLinks[0]).toMatchObject({ targetField: 'Id', transformation: null });
+  });
+
+  it('carries structured cardinality on relationship edges only', () => {
+    const inventory = cloneDemo();
+    const relationship = inventory.relationships[0]!;
+    relationship.cardinality = 'ManyToOne';
+    const graph = buildLineageGraph(inventory);
+    const edge = graph.edges.find((candidate) => candidate.id === `relationship:${relationship.id}`);
+
+    expect(edge?.cardinality).toEqual({ canonical: 'N:1', raw: 'ManyToOne' });
+    expect(edge?.detail).toContain('Cardinality N:1');
+    expect(edge?.detail).not.toContain('ManyToOne');
+
+    const mapping = graph.edges.find((candidate) => candidate.kind === 'mapping');
+    expect(mapping?.cardinality).toBeNull();
+
+    relationship.cardinality = null;
+    const without = buildLineageGraph(inventory)
+      .edges.find((candidate) => candidate.id === `relationship:${relationship.id}`);
+    expect(without?.cardinality).toEqual({ canonical: null, raw: null });
+    expect(without?.detail).toContain('Cardinality not provided');
+  });
+
+  it('connects Calculated Insights to their DMO sources and gaps missing ones', () => {
+    const graph = buildLineageGraph(demoInventory);
+    const score = graph.nodes.find((node) => node.kind === 'insight' && node.apiName === 'Account_Engagement_Score');
+    expect(score).toBeDefined();
+
+    const scoreEdges = graph.edges.filter((edge) => edge.kind === 'insight-input' && edge.target === score!.id);
+    expect(scoreEdges.map((edge) => edge.source).sort()).toEqual(['dmo:Account_DMO__dlm', 'dmo:Contact_DMO__dlm']);
+    expect(scoreEdges.every((edge) => edge.confidence === 'source' && edge.cardinality === null)).toBe(true);
+
+    const risk = graph.nodes.find((node) => node.apiName === 'Credit_Limit_Risk')!;
+    const riskEdges = graph.edges.filter((edge) => edge.kind === 'insight-input' && edge.target === risk.id);
+    expect(riskEdges).toHaveLength(1);
+    expect(riskEdges[0]).toMatchObject({ source: 'external:object:Missing_Source_DMO__dlm', confidence: 'missing' });
+    expect(graph.gaps).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        label: 'Unresolved OBJECT: Missing_Source_DMO__dlm',
+        focusNodeId: 'external:object:Missing_Source_DMO__dlm',
+      }),
+    ]));
+  });
+
+  it('serializes structured cardinality in the lineage JSON export', () => {
+    const inventory = cloneDemo();
+    inventory.relationships[0]!.cardinality = 'OneToOne';
+    const parsed = JSON.parse(exportLineageJson(buildLineageGraph(inventory))) as {
+      edges: Array<{ kind: string; cardinality?: unknown }>;
+    };
+    const edge = parsed.edges.find((candidate) => candidate.kind === 'relationship');
+    expect(edge?.cardinality).toEqual({ canonical: '1:1', raw: 'OneToOne' });
+  });
+
+  it('labels unresolved transform outputs as OBJECT instead of guessing DLO or DMO', () => {
+    const inventory = cloneDemo();
+    inventory.dataTransforms[0]!.outputs = ['Missing_Output__dlm'];
+    inventory.dataTransforms[0]!.inputs = ['Missing_Input__dlm'];
+    const graph = buildLineageGraph(inventory);
+    const external = graph.nodes.find((node) => node.apiName === 'Missing_Output__dlm');
+
+    expect(external?.kind).toBe('external');
+    expect(external?.expectedKind).toBeNull();
+    expect(external?.id).toBe('external:object:Missing_Output__dlm');
+    expect(external?.subtitle).toContain('Referenced object not in this snapshot');
+    // Gap labels name the missing object itself, for both missing outputs
+    // (target side) and missing inputs (source side), with no id prefix echo.
+    expect(graph.gaps).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        label: 'Unresolved OBJECT: Missing_Output__dlm',
+        focusNodeId: 'external:object:Missing_Output__dlm',
+      }),
+      expect.objectContaining({
+        label: 'Unresolved OBJECT: Missing_Input__dlm',
+        focusNodeId: 'external:object:Missing_Input__dlm',
+      }),
+    ]));
   });
 
   it('does not echo the source join field as a target field when none was supplied', () => {
@@ -198,10 +279,11 @@ describe('lineage exports', () => {
       'Data Lake Objects',
       'Data Transforms',
       'Data Model Objects',
+      'Calculated Insights',
       'Missing references',
     ]);
-    expect(leftToRight.nodes).toHaveLength(30);
-    expect(leftToRight.edges).toHaveLength(43);
+    expect(leftToRight.nodes).toHaveLength(34);
+    expect(leftToRight.edges).toHaveLength(49);
     expect(leftToRight.nodes[0]?.x).toBe(again.nodes[0]?.x);
     expect(buildLineageSvgLayout(graph, 'TB').columns[1]!.offset).toBeGreaterThan(
       buildLineageSvgLayout(graph, 'TB').columns[0]!.offset,
@@ -246,7 +328,9 @@ describe('lineage exports', () => {
     expect(markdown).toContain('| Named in metadata');
     expect(markdown).toContain('not a source fact');
     expect(markdown).toContain('## Integrity gaps');
-    expect(markdown).toContain('No unresolved references or unconnected objects in this view.');
+    // The demo deliberately names one missing insight source.
+    expect(markdown).toContain('Missing_Source_DMO__dlm');
+    expect(markdown).not.toContain('No unresolved references or unconnected objects in this view.');
   });
 
   it('escapes Markdown characters in gap details', () => {
@@ -270,9 +354,9 @@ describe('lineage exports', () => {
     };
     expect(graph.org).toMatchObject({ alias: 'demo-uat', mode: 'demo' });
     expect(graph.stages[0]).toEqual({ kind: 'connector', label: 'Source systems' });
-    expect(graph.nodes).toHaveLength(30);
+    expect(graph.nodes).toHaveLength(34);
     expect(graph.nodes[0]).not.toHaveProperty('entity');
-    expect(graph.edges).toHaveLength(43);
-    expect(graph.gaps).toEqual([]);
+    expect(graph.edges).toHaveLength(49);
+    expect(graph.gaps).toHaveLength(1);
   });
 });

@@ -9,7 +9,9 @@ import {
   resolveImpactTarget,
 } from '@dcat/exporters';
 import type { ImpactAnalysis, ImpactDirection, ImpactDepth, ImpactItem, ImpactTarget } from '@dcat/exporters';
+import { cardinalityLabel } from '@dcat/core';
 import type { InventorySnapshot } from '@dcat/core';
+import { EmptyState } from '../components/DataStates.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
@@ -78,9 +80,9 @@ function confidenceTone(confidence: ImpactItem['confidence']): BadgeTone {
 
 function certaintyLabel(item: ImpactItem): string | null {
   if (item.certainty) return item.certainty === 'confirmed' ? 'Confirmed' : 'Inferred';
-  if (item.confidence === 'derived') return 'DCAT-derived';
-  if (item.confidence === 'missing') return 'Missing';
-  if (item.confidence === 'source') return 'Source-named';
+  if (item.confidence === 'derived') return 'Derived by DCAT';
+  if (item.confidence === 'missing') return 'Missing reference';
+  if (item.confidence === 'source') return 'Named in metadata';
   return null;
 }
 
@@ -107,7 +109,7 @@ function readDepth(value: string | null): ImpactDepth {
 }
 
 function groupItems(items: ImpactItem[]): { group: ImpactItem['group']; label: string; items: ImpactItem[] }[] {
-  const order: ImpactItem['group'][] = ['mappings', 'transforms', 'streams', 'objects', 'relationships', 'gaps'];
+  const order: ImpactItem['group'][] = ['mappings', 'transforms', 'streams', 'objects', 'relationships', 'insights', 'gaps'];
   return order
     .map((group) => ({ group, label: IMPACT_GROUP_LABELS[group], items: items.filter((item) => item.group === group) }))
     .filter((entry) => entry.items.length > 0);
@@ -153,6 +155,14 @@ function ResultCard({
         </div>
       </div>
       <p className="mt-2 text-xs text-ink-soft">{item.why}</p>
+      {item.kind === 'relationship' && item.cardinality ? (
+        <p className="mt-1 text-xs text-ink-soft">
+          Cardinality:{' '}
+          <span className="font-semibold">
+            {item.cardinality.canonical ? item.cardinality.canonical : cardinalityLabel(item.cardinality)}
+          </span>
+        </p>
+      ) : null}
       {item.steps.length > 0 ? (
         <ol className="mt-2 space-y-1 border-l-2 border-line pl-3">
           {item.steps.map((step) => (
@@ -245,7 +255,7 @@ function AnalyzerView({
     <>
       <PageIntro
         title="Change Impact Analyzer"
-        description="Select a DLO, DMO, field, or relationship and see its upstream and downstream dependencies. Results are grounded in the current snapshot: direct and all-path counts are separate, inferred links stay labelled, and missing references appear as gaps."
+        description="Select a Data Lake Object (DLO), Data Model Object (DMO), field, or relationship and see its upstream and downstream dependencies. Results are grounded in the current snapshot: direct and all-path counts are separate, inferred links stay labelled, and missing references appear as gaps."
         actions={freshness}
         meta={selected && analysis ? (
           <>
@@ -372,9 +382,11 @@ function AnalyzerView({
               </Panel>
 
               {groups.length === 0 ? (
-                <Panel>
-                  <p className="text-sm text-ink-soft">No grounded dependencies were found in the current snapshot for this selection and scope. This can mean the object is isolated, the direction/depth excludes relevant paths, or the snapshot does not record the linkage.</p>
-                </Panel>
+                <EmptyState
+                  title="No grounded dependencies found"
+                  description="No grounded dependencies were found in the current snapshot for this selection and scope. This can mean the object is isolated, the direction/depth excludes relevant paths, or the snapshot does not record the linkage."
+                  icon="route"
+                />
               ) : groups.map((group) => (
                 <Panel key={group.group}>
                   <SectionHeading title={group.label} description={`${group.items.length} item${group.items.length === 1 ? '' : 's'} to review`} />

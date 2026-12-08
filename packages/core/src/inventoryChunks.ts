@@ -25,6 +25,7 @@ type ArrayField =
   | 'mappings'
   | 'dataStreams'
   | 'dataTransforms'
+  | 'calculatedInsights'
   | 'relationships';
 
 const ARRAY_FIELDS: readonly ArrayField[] = [
@@ -34,6 +35,7 @@ const ARRAY_FIELDS: readonly ArrayField[] = [
   'mappings',
   'dataStreams',
   'dataTransforms',
+  'calculatedInsights',
   'relationships',
 ];
 
@@ -44,6 +46,7 @@ const FAMILY_BY_FIELD: Record<ArrayField, string> = {
   mappings: 'mappings',
   dataStreams: 'data-streams',
   dataTransforms: 'data-transforms',
+  calculatedInsights: 'calculated-insights',
   relationships: 'relationships',
 };
 
@@ -56,10 +59,15 @@ function byteLength(value: unknown): number {
 }
 
 export function isInventorySnapshotLike(value: unknown): value is InventorySnapshot {
+  // Snapshots produced before Calculated Insights existed have no
+  // `calculatedInsights` field at all; they must still classify as inventory
+  // snapshots so older bridges keep chunking instead of failing oversized.
   return isRecord(value)
     && Array.isArray(value.capabilities)
     && Array.isArray(value.warnings)
-    && ARRAY_FIELDS.every((field) => Array.isArray(value[field]));
+    && ARRAY_FIELDS.every((field) => field === 'calculatedInsights'
+      ? value[field] === undefined || Array.isArray(value[field])
+      : Array.isArray(value[field]));
 }
 
 function emptySnapshot(snapshot: InventorySnapshot): InventorySnapshot {
@@ -213,7 +221,7 @@ export function chunkInventorySnapshot(
 ): InventorySnapshot[] {
   const chunks: PendingChunk[] = [];
   const totalRows = ARRAY_FIELDS.reduce((sum, field) =>
-    sum + (snapshot[field] as readonly unknown[]).length, 0);
+    sum + ((snapshot[field] as readonly unknown[] | undefined)?.length ?? 0), 0);
   const rowLimit = Math.max(1, Math.floor(maxRows), Math.ceil(totalRows / MAX_CHUNK_COUNT));
   let current = emptySnapshot(snapshot);
   let omitted = new Set<string>();
@@ -222,7 +230,7 @@ export function chunkInventorySnapshot(
   let rowsInChunk = 0;
 
   for (const field of ARRAY_FIELDS) {
-    const rows = snapshot[field] as readonly unknown[];
+    const rows = (snapshot[field] as readonly unknown[] | undefined) ?? [];
     for (const original of rows) {
       const fitted = fitRow(field, original, maxBytes);
       const row = fitted.row;

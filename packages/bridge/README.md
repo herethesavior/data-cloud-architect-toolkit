@@ -68,7 +68,7 @@ npx -y @dcat-toolkit/bridge@latest start --quiet     # warnings and errors only
 - The agent long-polls one outbound HTTPS endpoint; idle polls are held open by the site and only failures use a short backoff.
 - Each relay call has a deadline (45 seconds for a long poll), so a stalled socket cannot silently freeze the bridge.
 - Completed results are retried a few times if the response POST is dropped. An oversized result is reported to the site as a terminal result for that request; the bridge keeps serving new requests.
-- Salesforce CLI commands are serialized and bounded by the CLI wrapper. Installer and update commands now have deadlines too, and their captured output is capped.
+- Salesforce CLI commands are bounded by the CLI wrapper: read-only REST GETs run with bounded parallelism (up to 3 at a time, after a per-alias warm-up, with automatic fallback to serial on auth-style failures), and every other command remains serialized. Installer and update commands now have deadlines too, and their captured output is capped.
 - A revoked pairing stops the agent with an actionable message. A fresh code from the site is required to pair again.
 
 ## Updates

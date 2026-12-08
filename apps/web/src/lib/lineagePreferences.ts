@@ -50,11 +50,21 @@ function finite(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+/** Kinds that existed before Calculated Insights joined the lineage graph. */
+const LEGACY_NODE_KINDS: readonly LineageNodeKind[] = [
+  'connector', 'stream', 'dlo', 'transform', 'dmo', 'external',
+];
+
 function readKinds(value: unknown): LineageNodeKind[] {
   if (!Array.isArray(value)) return [...ALL_LINEAGE_NODE_KINDS];
   const kinds = value.filter((entry): entry is LineageNodeKind => typeof entry === 'string' && NODE_KINDS.has(entry));
   const unique = [...new Set(kinds)];
-  return unique.length > 0 ? unique : [...ALL_LINEAGE_NODE_KINDS];
+  if (unique.length === 0) return [...ALL_LINEAGE_NODE_KINDS];
+  // A pre-insights save holding exactly the old default set gains the new
+  // kind rather than hiding it forever; deliberate custom subsets round-trip.
+  const isLegacyDefault = unique.length === LEGACY_NODE_KINDS.length
+    && LEGACY_NODE_KINDS.every((kind) => unique.includes(kind));
+  return isLegacyDefault ? [...ALL_LINEAGE_NODE_KINDS] : unique;
 }
 
 function readConfidences(value: unknown): LineageConfidence[] {

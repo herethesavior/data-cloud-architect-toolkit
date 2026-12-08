@@ -72,6 +72,7 @@ const FAMILY_FIELDS = {
   mappings: 'mappings',
   'data-streams': 'dataStreams',
   'data-transforms': 'dataTransforms',
+  'calculated-insights': 'calculatedInsights',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 function liveInventory(org: OrgSummary, label: string): InventorySnapshot {
@@ -83,7 +84,7 @@ function liveInventory(org: OrgSummary, label: string): InventorySnapshot {
   };
 }
 
-/** Six cumulative snapshots so a hosted load must poll until every family settles. */
+/** One cumulative snapshot per family so a hosted load must poll until every family settles. */
 function progressiveInventorySnapshots(org: OrgSummary, label: string): InventorySnapshot[] {
   const complete = liveInventory(org, label);
   const counts = new Map<ResourceFamily, number>(

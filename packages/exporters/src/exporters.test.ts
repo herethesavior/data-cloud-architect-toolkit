@@ -60,7 +60,7 @@ describe('inventory exporters', () => {
     expect(layout.nodes).toHaveLength(demoInventory.dmos.length);
     expect(layout.nodes).toHaveLength(8);
     expect(layout.edges).toHaveLength(demoInventory.relationships.length);
-    expect(layout.edges).toHaveLength(9);
+    expect(layout.edges).toHaveLength(10);
   });
 
   it('keeps relationships whose endpoints differ only in casing from DMO names', () => {
@@ -126,7 +126,7 @@ describe('inventory exporters', () => {
     const mermaid = exportErdMermaid(demoInventory);
     expect(mermaid).toContain('erDiagram');
     expect(mermaid).toContain('accTitle: Data 360 entity relationships for demo-uat');
-    expect(mermaid).toContain('accDescr: 8 data model objects and 9 relationships.');
+    expect(mermaid).toContain('accDescr: 8 data model objects and 10 relationships.');
     expect(mermaid).toContain('direction LR');
     expect(mermaid).toContain('Account_DMO__dlm["Account DMO"]');
     expect(mermaid).toContain('String Id PK');
@@ -136,13 +136,93 @@ describe('inventory exporters', () => {
 
   it('keeps Mermaid certainty and filtering explicit', () => {
     const confirmed = exportErdMermaid(demoInventory, 'confirmed');
-    expect(confirmed).toContain('3 source-confirmed');
+    expect(confirmed).toContain('4 source-confirmed');
     expect(confirmed).not.toContain('(inferred)');
     expect(confirmed).not.toContain('String AccountId FK');
 
     const inferred = exportErdMermaid(demoInventory, 'inferred');
     expect(inferred).toContain('6 inferred or unknown');
     expect(inferred).toContain('(inferred)');
-    expect(inferred).toContain('..||');
+    // Inferred demo edges carry no cardinality, so they use the placeholder
+    // glyph pair on a dashed line.
+    expect(inferred).toContain('}o..o{');
+  });
+
+  describe('cardinality spellings (Phase 2)', () => {
+    function inventoryWithCardinality(
+      cardinality: string | null,
+      source = 'Contact_DMO__dlm',
+      target = 'Account_DMO__dlm',
+    ) {
+      const inventory = structuredClone(demoInventory);
+      inventory.relationships = [{
+        ...inventory.relationships[0]!,
+        id: 'cardinality-test',
+        source,
+        target,
+        label: 'AccountId',
+        targetField: 'Id',
+        cardinality,
+        status: undefined,
+        certainty: 'confirmed',
+      }];
+      return inventory;
+    }
+
+    it.each([
+      ['ManyToOne', 'Contact_DMO__dlm }o--|| Account_DMO__dlm : "AccountId"'],
+      ['many-to-one', 'Contact_DMO__dlm }o--|| Account_DMO__dlm : "AccountId"'],
+      ['OneToOne', 'Contact_DMO__dlm ||--|| Account_DMO__dlm : "AccountId"'],
+      ['1:N', 'Contact_DMO__dlm ||--o{ Account_DMO__dlm : "AccountId"'],
+      ['M:N', 'Contact_DMO__dlm }o--o{ Account_DMO__dlm : "AccountId"'],
+    ] as const)('renders %s with the right Mermaid glyphs', (cardinality, line) => {
+      expect(exportErdMermaid(inventoryWithCardinality(cardinality))).toContain(line);
+    });
+
+    it('marks a missing cardinality instead of claiming one', () => {
+      const mermaid = exportErdMermaid(inventoryWithCardinality(null));
+      expect(mermaid).toContain('Contact_DMO__dlm }o--o{ Account_DMO__dlm : "AccountId (cardinality not provided)"');
+      expect(mermaid).toContain("Relationships marked 'cardinality not provided' use placeholder end markers.");
+    });
+
+    it('marks an unrecognised cardinality with its raw value', () => {
+      const mermaid = exportErdMermaid(inventoryWithCardinality('weird'));
+      expect(mermaid).toContain('Contact_DMO__dlm }o--o{ Account_DMO__dlm : "AccountId (cardinality unrecognised: weird)"');
+    });
+
+    it('flips the glyph sides for the reversed pair with inverted cardinality', () => {
+      // Same fact, other direction: Account 1:N Contact is Contact N:1 Account.
+      const forward = exportErdMermaid(inventoryWithCardinality('1:N', 'Account_DMO__dlm', 'Contact_DMO__dlm'));
+      expect(forward).toContain('Account_DMO__dlm ||--o{ Contact_DMO__dlm : "AccountId"');
+      const reversed = exportErdMermaid(inventoryWithCardinality('ManyToOne', 'Contact_DMO__dlm', 'Account_DMO__dlm'));
+      expect(reversed).toContain('Contact_DMO__dlm }o--|| Account_DMO__dlm : "AccountId"');
+    });
+
+    it('adds the canonical suffix to SVG edge labels only when known', () => {
+      const known = buildErdLayout(inventoryWithCardinality('ManyToOne'));
+      expect(known.edges[0]).toMatchObject({
+        label: 'AccountId · N:1',
+        cardinality: 'ManyToOne',
+        cardinalityCanonical: 'N:1',
+      });
+
+      const unknown = buildErdLayout(inventoryWithCardinality(null));
+      expect(unknown.edges[0]).toMatchObject({
+        label: 'AccountId',
+        cardinality: '',
+        cardinalityCanonical: null,
+      });
+    });
+
+    it('renders normalized and raw cardinality in Markdown with a direction note', () => {
+      expect(exportInventoryMarkdown(inventoryWithCardinality('ManyToOne')))
+        .toContain('N:1 (ManyToOne)');
+      expect(exportInventoryMarkdown(inventoryWithCardinality(null)))
+        .toContain('Not provided');
+      expect(exportInventoryMarkdown(inventoryWithCardinality('weird')))
+        .toContain('Unrecognised (raw: weird)');
+      expect(exportInventoryMarkdown(inventoryWithCardinality('ManyToOne')))
+        .toContain('N:1 reads source → target: many source rows per one target row.');
+    });
   });
 });

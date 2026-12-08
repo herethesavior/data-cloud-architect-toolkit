@@ -1,6 +1,6 @@
 # DCAT architecture
 
-DCAT is a read-only workbench for Salesforce Data Cloud / Data 360 metadata. It runs Salesforce CLI commands on the user's own machine, turns their JSON output into one consistent inventory snapshot, and renders explorers, lineage, and impact views from that snapshot. It never asks for a password, token, auth URL, or client secret, and it never displays customer records.
+DCAT is a read-only workbench for Salesforce Data 360 metadata. It runs Salesforce CLI commands on the user's own machine, turns their JSON output into one consistent inventory snapshot, and renders explorers, lineage, and impact views from that snapshot. It never asks for a password, token, auth URL, or client secret, and it never displays customer records.
 
 This document explains how the pieces fit together. For setup instructions, start with the [README](../README.md); for hosted deployment details, see [Cloudflare Pages setup](CLOUDFLARE_PAGES_SETUP.md) and [Hosted onboarding](HOSTED_ONBOARDING.md).
 
@@ -57,7 +57,7 @@ It is defined in `apps/web/src/lib/workspace.ts` and used as the React Query key
 `InventorySnapshot` in `packages/core/src/domain.ts` is the single client-side contract. It contains:
 
 - `org` and API version metadata.
-- Six discovered families: `dataSpaces`, `dlos`, `dmos`, `mappings`, `dataStreams`, and `dataTransforms`.
+- Seven discovered families: `dataSpaces`, `dlos`, `dmos`, `mappings`, `dataStreams`, `dataTransforms`, and `calculatedInsights` (metadata only; the SQL expression is never stored).
 - Derived `relationships`.
 - `capabilities`, one retrieval result per family.
 - `warnings` for partial, unsupported, forbidden, omitted, and chunked results.
@@ -94,7 +94,7 @@ flowchart LR
 2. `apps/local-connector/src/app.ts` registers routes for health, session, compatibility, orgs, and transforms. `apps/local-connector/src/security.ts` binds to loopback and validates Host and Origin.
 3. `apps/local-connector/src/state.ts` holds connector state and discovery sessions (`discovery-sessions.ts`). Salesforce CLI calls are serialized because the CLI shares auth/config state.
 4. `packages/salesforce-cli/src/run.ts` spawns fixed commands with an argument array and `shell: false`. It resolves the Windows `sf.cmd` shim to its Node entry point so the same code works cross-platform. `redact.ts` strips tokens and noisy update output before results leave the connector.
-5. `packages/data360-api/src/discover.ts` and `progressive.ts` probe families independently. `pagination.ts` follows Salesforce `nextPageUrl` values and reads 100-row offset pages where no continuation cursor exists. `connectors.ts` resolves connector and connection labels; `transforms.ts` fetches lazy transform detail through three allowlisted GET candidates.
+5. `packages/data360-api/src/discover.ts` and `progressive.ts` probe families independently. `pagination.ts` follows Salesforce `nextPageUrl` values and reads measured offset pages (DMOs 25 rows) where no continuation cursor exists; oversized pages step down a fixed ladder instead of failing the family. `connectors.ts` resolves connector and connection labels; `transforms.ts` fetches lazy transform detail through three allowlisted GET candidates.
 6. The browser receives snapshots through `apps/web/src/lib/api.ts`. `useInventory.ts` merges partial results into an IndexedDB-backed React Query cache so rows appear as batches arrive.
 
 Local mode deliberately has no bridge pairing step. The browser and connector share a loopback origin, the connector validates Host and Origin and issues a per-run session token from `/api/session`, and starting `npm start` is the trust decision. Pairing in hosted mode exists for a different boundary: a remote Worker must bind one outbound agent to one browser session. The local connector logs org, inventory, transform, and CLI operations to its terminal with the same bounded inventory reporter as the bridge, so `npm start` previews those calls without a separate bridge process.
@@ -153,8 +153,8 @@ Large orgs can exceed the relay's 5 MiB response cap. The fix is split between t
 - **Dashboard** summarizes capabilities and discovery health; it does not compute a fake progress percentage.
 - **Data Spaces, DLO/DMO, Mapping, Stream, Transform, and Dictionary explorers** are filtered views of the snapshot with detail drawers and local exports.
 - **Object Explorer** joins fields, relationships, mappings, and streams for one object without inferring links from names.
-- **ERD Explorer** builds nodes and edges from snapshot relationships. Certainty distinguishes confirmed, inferred, and unknown links.
-- **Data Lineage Explorer** builds a grounded flow from sources through streams, DLOs, mappings/transforms, and DMOs. Solid, dashed, and dotted links mean source-named, derived, and missing-reference respectively.
+- **ERD Explorer** builds nodes and edges from snapshot relationships. Certainty distinguishes confirmed, inferred, and unknown links. The Objects selector (DMO only by default, DLO only, DLO + DMO) adds DLO nodes and dotted flow edges derived from mappings and transforms; flow edges show data moving and never carry cardinality. Relationship cardinality is normalized in `packages/core/src/cardinality.ts` (canonical `1:1`/`1:N`/`N:1`/`M:N`, raw value kept alongside) and displayed as text; unknown values are labelled "cardinality not provided", never guessed. Above 150 nodes the canvas is replaced by a narrow-the-view guard (Data Space selection or draw-all opt-in).
+- **Data Lineage Explorer** builds a grounded flow from sources through streams, DLOs, mappings/transforms, and DMOs. Solid, dashed, and dotted links mean Named in metadata, Derived by DCAT, and Missing reference respectively. Unresolved transform inputs/outputs carry no expected kind (gaps read OBJECT) rather than a guessed DLO or DMO.
 - **Change Impact Analyzer** computes upstream/downstream dependency groups in the browser. It separates direct from all-path results and never claims field-level continuity that the snapshot does not contain.
 - **Exporters** turn the same snapshot or derived graph into CSV, JSON, Markdown, Mermaid, or SVG. Exports are user-initiated and stay local.
 

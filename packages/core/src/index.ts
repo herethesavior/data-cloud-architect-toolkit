@@ -1,3 +1,4 @@
+export * from './cardinality.ts';
 export * from './compatibility.ts';
 export * from './domain.ts';
 export * from './inventoryChunks.ts';

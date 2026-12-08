@@ -1,4 +1,5 @@
 import type {
+  CalculatedInsight,
   DataField,
   DataLakeObject,
   DataMapping,
@@ -44,7 +45,7 @@ export function parseJsonResponse(raw: string, label: string): unknown {
 }
 
 const ENVELOPE_KEYS = ['records', 'items', 'results', 'entities', 'values', 'dataSpaces', 'spaces', 'dlos', 'dataLakeObjects', 'dmos', 'dataModelObject', 'dataModelObjects', 'relationships', 'mappings', 'dataModelObjectMappings', 'objectSourceTargetMaps', 'dataStreams', 'streams', 'dataTransforms', 'transforms', 'runs', 'runHistory', 'transformRuns', 'executions', 'connectorInfoList', 'connections'];
-const CONTAINER_KEYS = ['result', 'data', 'response', 'payload'];
+const CONTAINER_KEYS = ['result', 'data', 'response', 'payload', 'collection'];
 
 /**
  * Accept the common documented envelopes without assuming any of them.
@@ -597,6 +598,62 @@ export function normalizeDataTransforms(raw: unknown, context: NormalizeContext)
       modifiedAt: firstString(entry, ['modifiedAt', 'lastModifiedAt', 'modifiedDate', 'LastModifiedDate']),
       owner: firstString(entry, ['owner', 'ownerName', 'createdBy', 'CreatedBy']),
       raw: entry,
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+function insightSources(entry: JsonRecord): string[] {
+  const sources: string[] = [];
+  const seen = new Set<string>();
+  for (const section of ['dimensions', 'measures']) {
+    const rows = entry[section];
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      if (!isRecord(row) || !isRecord(row.dataSource)) continue;
+      const name = row.dataSource.sourceApiName;
+      if (typeof name !== 'string' || !name.trim() || seen.has(name)) continue;
+      seen.add(name);
+      sources.push(name);
+    }
+  }
+  return sources;
+}
+
+/**
+ * Calculated Insights metadata only: names, statuses, and the de-duplicated
+ * source objects its dimensions/measures read. The SQL `expression` is never
+ * copied into an inventory row.
+ */
+export function normalizeCalculatedInsights(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<CalculatedInsight> {
+  const entries = extractCollection(raw, 'Calculated Insights');
+  const items: CalculatedInsight[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const apiName = firstString(entry, ['apiName', 'name', 'developerName']);
+    if (!apiName) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      apiName,
+      label: firstString(entry, ['displayName', 'label']),
+      dataSpace: firstString(entry, ['dataSpace', 'dataSpaceName']),
+      status: firstString(entry, ['definitionStatus', 'status']),
+      calculatedInsightStatus: firstString(entry, ['calculatedInsightStatus']),
+      lastRunStatus: firstString(entry, ['lastRunStatus', 'lastRunState']),
+      lastRunAt: firstString(entry, ['lastRunDateTime', 'lastRunAt']),
+      sources: insightSources(entry),
       provenance: makeProvenance(context),
     });
   }

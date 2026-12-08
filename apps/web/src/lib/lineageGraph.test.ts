@@ -19,12 +19,12 @@ describe('lineage flow model', () => {
     const first = buildLineageFlow(graph, 'LR');
     const second = buildLineageFlow(graph, 'LR');
 
-    expect(first.nodes).toHaveLength(30);
-    expect(first.edges).toHaveLength(43);
+    expect(first.nodes).toHaveLength(34);
+    expect(first.edges).toHaveLength(49);
     expect(getLineagePositions(first.nodes)).toEqual(getLineagePositions(second.nodes));
     expect(first.nodes.every((node) =>
       Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
-    expect(new Set(first.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBe(30);
+    expect(new Set(first.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBe(34);
     expect(graph.nodes[0]?.degree).toBeGreaterThanOrEqual(0);
   });
 

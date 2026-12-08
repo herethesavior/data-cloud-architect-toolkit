@@ -54,7 +54,7 @@ describe('ChangeImpactAnalyzer', () => {
   it('prompts for a target and shows grounded results for a selected object', async () => {
     renderAnalyzer();
     expect(await screen.findByRole('heading', { name: 'Change Impact Analyzer' })).toBeInTheDocument();
-    expect(screen.getByText(/Select a DLO, DMO, field, or relationship and see its upstream and downstream dependencies/i)).toBeInTheDocument();
+    expect(screen.getByText(/Select a Data Lake Object \(DLO\), Data Model Object \(DMO\), field, or relationship and see its upstream and downstream dependencies/i)).toBeInTheDocument();
     expect(screen.getByText(/What could be affected if I change this field/i)).toBeInTheDocument();
 
     const targetList = screen.getByLabelText('Impact targets');

@@ -83,16 +83,87 @@ function resolveCliCommand(command: string): Promise<ResolvedCliCommand> {
 
 /**
  * Salesforce CLI commands share auth/config state and a single org token cache.
- * Run discovery reads one at a time so internal `Promise.all` fan-out cannot
- * spawn overlapping `sf` processes.
+ * Exclusive commands (the default: login, org list/display, everything that is
+ * not a plain read) therefore still run one at a time. Read-only REST GETs may
+ * opt into `shared` and run together up to {@link CLI_READ_CONCURRENCY}, but a
+ * shared command never starts while an exclusive one is running or queued
+ * ahead of it (strict FIFO, so exclusive work is never starved), and an
+ * exclusive command waits for every in-flight shared command to finish.
  */
-let commandTail: Promise<unknown> = Promise.resolve();
+export const CLI_READ_CONCURRENCY = 3;
 
-function enqueueCommand<T>(operation: () => Promise<T>): Promise<T> {
-  const result = commandTail.then(operation, operation);
-  // A rejected command must not wedge the queue for every later call.
-  commandTail = result.then(() => undefined, () => undefined);
-  return result;
+let cliReadConcurrency = CLI_READ_CONCURRENCY;
+
+/** Current bound on concurrent shared reads; 1 means fully serial. */
+export function getCliReadConcurrency(): number {
+  return cliReadConcurrency;
+}
+
+/**
+ * Fall back to serial reads for the rest of the process. Returns true only for
+ * the call that actually flipped the switch, so callers warn exactly once.
+ */
+export function disableSharedCliReads(): boolean {
+  if (cliReadConcurrency <= 1) return false;
+  cliReadConcurrency = 1;
+  return true;
+}
+
+/** Test-only reset: restore the default bound between scheduler tests. */
+export function resetCliReadConcurrencyForTests(): void {
+  cliReadConcurrency = CLI_READ_CONCURRENCY;
+}
+
+interface QueuedCommand {
+  shared: boolean;
+  operation: () => Promise<unknown>;
+  resolve: (value: never) => void;
+  reject: (error: unknown) => void;
+}
+
+const commandQueue: QueuedCommand[] = [];
+let runningExclusive = false;
+let runningShared = 0;
+
+function pumpCommandQueue(): void {
+  while (commandQueue.length > 0) {
+    const head = commandQueue[0]!;
+    if (head.shared) {
+      if (runningExclusive || runningShared >= cliReadConcurrency) return;
+      commandQueue.shift();
+      runningShared += 1;
+      void runQueuedCommand(head, true);
+    } else {
+      if (runningExclusive || runningShared > 0) return;
+      commandQueue.shift();
+      runningExclusive = true;
+      void runQueuedCommand(head, false);
+    }
+  }
+}
+
+async function runQueuedCommand(entry: QueuedCommand, shared: boolean): Promise<void> {
+  try {
+    entry.resolve(await entry.operation() as never);
+  } catch (error) {
+    entry.reject(error);
+  } finally {
+    if (shared) runningShared -= 1;
+    else runningExclusive = false;
+    pumpCommandQueue();
+  }
+}
+
+function enqueueCommand<T>(operation: () => Promise<T>, shared = false): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    commandQueue.push({
+      shared,
+      operation: operation as () => Promise<unknown>,
+      resolve: resolve as (value: never) => void,
+      reject,
+    });
+    pumpCommandQueue();
+  });
 }
 
 export interface ProcessRunResult {
@@ -115,6 +186,12 @@ export interface RunOptions {
    * out: its org-list probe must run while the browser login command is open.
    */
   queue?: boolean;
+  /**
+   * Run alongside other shared read-only calls (up to CLI_READ_CONCURRENCY).
+   * Only the adapter's GET-only `restGet` may opt in, after a per-alias warm-up;
+   * login/org/write paths must never set this.
+   */
+  shared?: boolean;
 }
 
 export interface ProcessRunner {
@@ -159,7 +236,7 @@ export class NodeProcessRunner implements ProcessRunner {
       const queued = enqueueCommand(async () => {
         if (signal?.aborted) throw cancelledRunError();
         return this.runCommand(args, options);
-      });
+      }, options.shared === true);
       return await Promise.race([queued, aborted]);
     } finally {
       signal?.removeEventListener('abort', onAbort);

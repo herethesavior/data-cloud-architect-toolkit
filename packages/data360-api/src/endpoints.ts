@@ -10,33 +10,52 @@ export const DATA360_ENDPOINT_REGISTRY: Record<ResourceFamily, string> = {
   mappings: '/ssot/data-model-object-mappings',
   'data-streams': '/ssot/data-streams',
   'data-transforms': '/ssot/data-transforms',
+  'calculated-insights': '/ssot/calculated-insights',
 };
 
 /**
- * Small verified DMO pages keep early batches useful. Larger pages can time out
- * and the endpoint has no next-page URL, so DCAT walks bounded offsets instead.
+ * Measured page sizes (see BUILD-PLAN Phase A): expected cost stays near the
+ * 3.6 s CLI floor, responses stay well below the 2 MB CLI output cap, and a
+ * family that still overflows steps down a fixed ladder instead of failing.
+ * DMOs have no next-page URL, so DCAT walks bounded offsets instead.
  */
-export const DMO_PAGE_SIZE = 10;
+export const DATA_SPACE_PAGE_SIZE = 100;
+export const DLO_PAGE_SIZE = 20;
+export const DATA_STREAM_PAGE_SIZE = 10;
+export const DMO_PAGE_SIZE = 25;
 
 /** Small pages expose transforms individually while staying below the documented maximum of 20. */
 export const DATA_TRANSFORM_PAGE_SIZE = 5;
+
+/** Shrink ladders: on OUTPUT_LIMIT (or a timeout where noted) retry the same offset one rung down. */
+export const DATA_SPACE_PAGE_LADDER = [100, 25, 5] as const;
+export const DLO_PAGE_LADDER = [20, 10, 5, 2, 1] as const;
+export const DMO_PAGE_LADDER = [25, 10, 5, 1] as const;
+export const DATA_STREAM_PAGE_LADDER = [10, 5, 2, 1] as const;
+export const DATA_TRANSFORM_PAGE_LADDER = [5, 2, 1] as const;
+export const RELATIONSHIP_PAGE_LADDER = [200, 100, 50, 25, 10] as const;
+
+/** Calculated Insights paginate by `batchSize` (spec max 200); 50 stays well under the output cap. */
+export const CALCULATED_INSIGHT_PAGE_SIZE = 50;
+export const CALCULATED_INSIGHT_PAGE_LADDER = [50, 25, 10, 1] as const;
 
 /**
  * The list endpoint defaults to the Big filter group, which includes full
  * transform definitions. Medium keeps inventory fields without pulling those
  * potentially multi-megabyte graphs through Salesforce CLI. Orgs whose Medium
- * payloads still exceed the CLI output cap fall back to one Small record per page.
+ * payloads still exceed the CLI output cap step down the Medium ladder and
+ * read a single oversized row once as Small (see DATA_TRANSFORM_PAGE_LADDER).
  */
 export const DATA_TRANSFORM_FILTER_GROUP = 'Medium';
 export const DATA_TRANSFORM_COMPACT_FILTER_GROUP = 'Small';
 export const DATA_TRANSFORM_COMPACT_PAGE_SIZE = 1;
 
 /**
- * Verified upper bound for the per-DMO relationship subresource. Requested pages
- * are deliberately smaller so relationship rows arrive in short batches.
+ * Verified upper bound for the per-DMO relationship subresource. Relationship
+ * latency is flat with page size, so fewer, larger pages are strictly better.
  */
 export const RELATIONSHIP_PAGE_SIZE = 500;
-export const RELATIONSHIP_REQUEST_PAGE_SIZE = 25;
+export const RELATIONSHIP_REQUEST_PAGE_SIZE = 200;
 
 const DMO_DEVELOPER_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
 const DATASPACE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
@@ -91,13 +110,27 @@ export function pageSizeForPath(family: ResourceFamily, path: string): number | 
   return configured;
 }
 
+/** First-page sizes for families that follow the server's own continuation URLs. */
+const FIRST_PAGE_SIZE: Partial<Record<ResourceFamily, number>> = {
+  'data-spaces': DATA_SPACE_PAGE_SIZE,
+  dlos: DLO_PAGE_SIZE,
+  'data-streams': DATA_STREAM_PAGE_SIZE,
+};
+
 /** Initial request path for a family. Offset-paginated families start at page zero. */
 export function buildFamilyPath(family: ResourceFamily, apiVersion: string): string {
   if (family === 'dmos') {
     return `${buildData360Path(family, apiVersion)}?limit=${DMO_PAGE_SIZE}&offset=0`;
   }
   if (family === 'data-transforms') return buildDataTransformPath(apiVersion, 0);
-  return buildData360Path(family, apiVersion);
+  // The spec requires `offset`; later pages follow the server's nextPageUrl,
+  // which carries offset plus an opaque pageToken.
+  if (family === 'calculated-insights') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=${CALCULATED_INSIGHT_PAGE_SIZE}&offset=0`;
+  }
+  const firstPageSize = FIRST_PAGE_SIZE[family];
+  const base = buildData360Path(family, apiVersion);
+  return firstPageSize === undefined ? base : `${base}?limit=${firstPageSize}`;
 }
 
 /**
@@ -107,6 +140,9 @@ export function buildFamilyPath(family: ResourceFamily, apiVersion: string): str
  */
 export function buildExpectedCountPath(family: ResourceFamily, apiVersion: string): string | null {
   if (family === 'dmos' || family === 'mappings') return null;
+  if (family === 'calculated-insights') {
+    return `${buildData360Path(family, apiVersion)}?batchSize=1&offset=0`;
+  }
   // A count probe contains no rows, but a Medium transform can still be large
   // enough to trip the CLI output cap. Small is sufficient for `totalSize`.
   if (family === 'data-transforms') return buildDataTransformPath(apiVersion, 0, true);

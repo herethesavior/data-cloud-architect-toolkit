@@ -20,6 +20,15 @@ export function extractHttpStatus(message: string): number | null {
 export const OUTPUT_LIMIT_MESSAGE =
   'Salesforce CLI could not read this response because it was too large. Start a new load to use smaller pages.';
 
+/** An older hosted bridge does not know the Calculated Insights operation yet. */
+export const CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE =
+  'Your bridge is too old to read Calculated Insights. Update the bridge to enable it.';
+
+/** True when a bridge rejected an operation it does not know yet. */
+export function isUnsupportedBridgeOperationMessage(message: string): boolean {
+  return /Unsupported bridge operation/i.test(message);
+}
+
 /** The CLI output cap is a size problem, not an access or capability failure. */
 export function isOutputLimitMessage(message: string): boolean {
   return /Salesforce CLI output exceeded the safe size limit|could not read this response because it was too large/i

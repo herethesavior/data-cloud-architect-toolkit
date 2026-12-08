@@ -24,6 +24,7 @@ const FAMILY_FIELDS = {
   mappings: 'mappings',
   'data-streams': 'dataStreams',
   'data-transforms': 'dataTransforms',
+  'calculated-insights': 'calculatedInsights',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 function progress(state: DiscoveryProgress['state'], overrides: FamilyOverrides = {}): DiscoveryProgress {

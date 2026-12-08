@@ -33,15 +33,17 @@ import type {
   LineageNodeKind,
   LineageTraceMode,
 } from '@dcat/exporters';
+import { cardinalityLabel } from '@dcat/core';
 import type { InventorySnapshot } from '@dcat/core';
 import { navigateFromLink } from '../components/AppShell.tsx';
 import { LineageNodeComponent } from '../components/lineage/LineageNode.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { EmptyState } from '../components/DataStates.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, DataTable, PaginatedList, Panel, SectionHeading } from '../components/ui/index.ts';
+import { Badge, Button, DataTable, PaginatedList, Panel, SectionHeading } from '../components/ui/index.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
 import {
   applyLineagePositions,
@@ -76,8 +78,8 @@ import type { WorkspaceContext } from '../lib/workspace.ts';
 const nodeTypes: NodeTypes = { lineageStep: LineageNodeComponent };
 
 const confidenceLabels: Record<LineageConfidence, string> = {
-  source: 'Source-named',
-  derived: 'DCAT-derived',
+  source: 'Named in metadata',
+  derived: 'Derived by DCAT',
   missing: 'Missing reference',
 };
 
@@ -87,6 +89,7 @@ const kindLabels: Record<LineageNodeKind, string> = {
   dlo: 'DLOs',
   transform: 'Transforms',
   dmo: 'DMOs',
+  insight: 'Insights',
   external: 'Gaps',
 };
 
@@ -126,7 +129,8 @@ function explorerFor(node: LineageNode): Page | null {
   if (node.kind === 'dlo') return 'dlos';
   if (node.kind === 'transform') return 'data-transforms';
   if (node.kind === 'dmo') return 'dmos';
-  if (node.kind === 'external') return node.expectedKind === 'dmo' ? 'dmos' : 'dlos';
+  // An unresolved reference with no expected kind is not guessed into an explorer.
+  if (node.kind === 'external') return node.expectedKind === 'dmo' ? 'dmos' : node.expectedKind === 'dlo' ? 'dlos' : null;
   return null;
 }
 
@@ -506,7 +510,7 @@ function DataLineageExplorerView({
       <ExportNotice mode={context?.mode ?? 'demo'} />
       <PageIntro
         title="Data Lineage Explorer"
-        description="Trace data from source systems through streams, DLOs, mappings and transforms to the DMOs that teams consume. Links come from snapshot metadata; missing references stay visible as gaps."
+        description="Trace data from source systems through streams, Data Lake Objects (DLOs), mappings and transforms to the Data Model Objects (DMOs) that teams consume. Links come from snapshot metadata; missing references stay visible as gaps."
         actions={
           <>
             <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">
@@ -664,12 +668,13 @@ function DataLineageExplorerView({
       <section ref={canvasRef} aria-label="Data lineage canvas" className="panel lineage-canvas-shell relative overflow-hidden">
         <div className="lineage-stage">
           {visibleGraph.nodes.length === 0 ? (
-            <div className="grid h-full place-items-center px-6 text-center">
-              <div>
-                <p className="text-sm font-medium text-ink">No lineage steps match these filters</p>
-                <p className="mt-1 text-xs text-ink-soft">Reset the view to show every object in the current snapshot.</p>
-                <button type="button" className="btn-secondary mt-3 px-3 text-xs" onClick={handleReset}>Reset view</button>
-              </div>
+            <div className="grid h-full place-items-center px-6 py-8">
+              <EmptyState
+                title="No lineage steps match these filters"
+                description="Reset the view to show every object in the current snapshot."
+                icon="route"
+                action={<Button variant="secondary" onClick={handleReset}>Reset view</Button>}
+              />
             </div>
           ) : (
             <ReactFlow
@@ -849,6 +854,16 @@ function DataLineageExplorerView({
                     Source certainty: <span className="font-semibold">{selectedGraphEdge.relationshipCertainty}</span>
                   </p>
                 ) : null}
+                {selectedGraphEdge.kind === 'relationship' && selectedGraphEdge.cardinality ? (
+                  <p className="text-xs text-ink-soft">
+                    Cardinality:{' '}
+                    <span className="font-semibold">
+                      {selectedGraphEdge.cardinality.canonical
+                        ? selectedGraphEdge.cardinality.canonical
+                        : cardinalityLabel(selectedGraphEdge.cardinality)}
+                    </span>
+                  </p>
+                ) : null}
                 {selectedGraphEdge.relationshipStatus ? (
                   <p className="text-xs text-ink-soft">
                     Source status: <span className="font-semibold">{selectedGraphEdge.relationshipStatus}</span>
@@ -902,7 +917,7 @@ function DataLineageExplorerView({
           <Panel>
             <SectionHeading
               title="Integrity gaps"
-              description="Unresolved references and unconnected objects are shown here instead of being silently dropped."
+              description="Missing references and unconnected objects are shown here instead of being silently dropped."
             />
             <PaginatedList
               items={gaps}

@@ -89,6 +89,31 @@ describe('change impact analysis', () => {
     expect(result.upstreamCount).toBeGreaterThan(0);
   });
 
+  it('carries structured cardinality on relationship items only', () => {
+    const inventory = structuredClone(demoInventory);
+    const relationship = inventory.relationships.find((entry) => entry.id === 'order-account')!;
+    relationship.cardinality = 'ManyToOne';
+    const resolved = resolveImpactTarget(inventory, 'relationship:order-account')!;
+    const result = analyzeImpact(inventory, resolved, { direction: 'both' });
+
+    const relationships = result.items.filter((item) => item.group === 'relationships');
+    expect(relationships.length).toBeGreaterThan(0);
+    expect(relationships[0]!.cardinality).toEqual({ canonical: 'N:1', raw: 'ManyToOne' });
+    expect(result.items.filter((item) => item.group !== 'relationships')
+      .every((item) => item.cardinality === null)).toBe(true);
+  });
+
+  it('groups Calculated Insights that read the changed DMO', () => {
+    const result = analyzeImpact(demoInventory, target('dmo:Account_DMO__dlm'), {
+      direction: 'downstream',
+      depth: 'all',
+    });
+    const insights = result.items.filter((item) => item.group === 'insights');
+    expect(insights.length).toBeGreaterThan(0);
+    expect(insights.some((item) => item.label.includes('Account Engagement Score'))).toBe(true);
+    expect(insights.every((item) => item.cardinality === null && item.explorer === 'lineage')).toBe(true);
+  });
+
   it('separates direct impact from the full reachable path', () => {
     const direct = analyzeImpact(demoInventory, target('dlo:Account_DLO__dll'), {
       direction: 'downstream',

@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cliVersionOutput, orgListJson } from '@dcat/test-fixtures';
 import { SalesforceCliAdapter, validateAlias, validateRestPath } from './adapter.ts';
 import { CliError } from './errors.ts';
 import { stripCliNotices } from './redact.ts';
+import { getCliReadConcurrency, resetCliReadConcurrencyForTests } from './run.ts';
 import type { ProcessRunner, RunOptions } from './run.ts';
 
 function fakeRunner(overrides: Partial<ProcessRunner> = {}): ProcessRunner {
@@ -46,7 +47,8 @@ describe('SalesforceCliAdapter', () => {
         '--target-org',
         'demo-uat',
       ],
-      { timeoutMs: 90_000, queue: true },
+      // First read for an alias is the exclusive warm-up (shared: false).
+      { timeoutMs: 90_000, queue: true, shared: false },
     );
     const args = vi.mocked(runner.run).mock.calls[0]?.[0].join(' ') ?? '';
     expect(args).not.toContain('--url');
@@ -68,7 +70,7 @@ describe('SalesforceCliAdapter', () => {
     await expect(adapter.restGet('demo-uat', path)).resolves.toBeTruthy();
     expect(runner.run).toHaveBeenCalledWith(
       ['api', 'request', 'rest', `/${path}`, '--method', 'GET', '--target-org', 'demo-uat'],
-      { timeoutMs: 90_000, queue: true },
+      { timeoutMs: 90_000, queue: true, shared: false },
     );
   });
 
@@ -156,6 +158,109 @@ describe('SalesforceCliAdapter', () => {
       .toBe('ERROR running api request: authentication expired');
   });
 
+});
+
+describe('bounded parallel reads (Phase B)', () => {
+  afterEach(() => {
+    resetCliReadConcurrencyForTests();
+  });
+
+  function sharedFlags(runner: ProcessRunner): Array<boolean | undefined> {
+    return vi.mocked(runner.run).mock.calls.map(([, options]) => options?.shared);
+  }
+
+  it('runs the first read per alias exclusively (warm-up), later reads shared', async () => {
+    const runner = fakeRunner();
+    const adapter = new SalesforceCliAdapter(runner);
+    await adapter.restGet('alias-a', 'services/data/v65.0/ssot/data-spaces');
+    await adapter.restGet('alias-a', 'services/data/v65.0/ssot/data-lake-objects');
+    await adapter.restGet('alias-b', 'services/data/v65.0/ssot/data-spaces');
+    await adapter.restGet('alias-b', 'services/data/v65.0/ssot/data-lake-objects');
+
+    expect(sharedFlags(runner)).toEqual([false, true, false, true]);
+  });
+
+  it('disables concurrency and retries once exclusively after an auth-style shared failure', async () => {
+    let call = 0;
+    const runner = fakeRunner({
+      run: vi.fn(async () => {
+        call += 1;
+        if (call === 2) {
+          throw new CliError('COMMAND_FAILED', 'Salesforce CLI command failed: ERROR running api request: authentication expired');
+        }
+        return { stdout: '{"ok":true}', stderr: '', exitCode: 0 };
+      }),
+    });
+    const adapter = new SalesforceCliAdapter(runner);
+    await adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-spaces');
+    await expect(adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-lake-objects'))
+      .resolves.toBe('{"ok":true}');
+
+    expect(sharedFlags(runner)).toEqual([false, true, false]);
+    expect(getCliReadConcurrency()).toBe(1);
+    expect(adapter.drainWarnings()).toEqual([expect.objectContaining({
+      code: 'CONCURRENCY_DISABLED',
+      severity: 'info',
+    })]);
+    expect(adapter.drainWarnings()).toEqual([]);
+
+    // Later reads stay serial for the rest of the process.
+    await adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-streams');
+    expect(sharedFlags(runner)).toEqual([false, true, false, false]);
+  });
+
+  it('disables concurrency after a shared read returns empty stdout', async () => {
+    let call = 0;
+    const runner = fakeRunner({
+      run: vi.fn(async () => {
+        call += 1;
+        if (call === 2) return { stdout: '', stderr: '', exitCode: 0 };
+        return { stdout: '{"ok":true}', stderr: '', exitCode: 0 };
+      }),
+    });
+    const adapter = new SalesforceCliAdapter(runner);
+    await adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-spaces');
+    await expect(adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-lake-objects'))
+      .resolves.toBe('{"ok":true}');
+
+    expect(sharedFlags(runner)).toEqual([false, true, false]);
+    expect(getCliReadConcurrency()).toBe(1);
+  });
+
+  it('does not fall back for HTTP-level failures', async () => {
+    let call = 0;
+    const runner = fakeRunner({
+      run: vi.fn(async () => {
+        call += 1;
+        if (call === 2) {
+          throw new CliError('COMMAND_FAILED', 'Salesforce CLI command failed: INTERNAL_ERROR: INTERNAL_ERROR');
+        }
+        return { stdout: '{"ok":true}', stderr: '', exitCode: 0 };
+      }),
+    });
+    const adapter = new SalesforceCliAdapter(runner);
+    await adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-spaces');
+    await expect(adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-lake-objects'))
+      .rejects.toThrow(/INTERNAL_ERROR/);
+
+    expect(sharedFlags(runner)).toEqual([false, true]);
+    expect(getCliReadConcurrency()).toBe(3);
+    expect(adapter.drainWarnings()).toEqual([]);
+  });
+
+  it('never marks login or org commands shared', async () => {
+    const runner = fakeRunner();
+    const adapter = new SalesforceCliAdapter(runner);
+    await adapter.listOrgs();
+    await adapter.displayOrg('demo-uat');
+    await adapter.status();
+    for (const [, options] of vi.mocked(runner.run).mock.calls) {
+      expect(options?.shared).toBeUndefined();
+    }
+  });
+});
+
+describe('SalesforceCliAdapter REST errors', () => {
   it('surfaces an unfiltered mapping INVALID_INPUT body verbatim', async () => {
     const stdout = JSON.stringify([{
       errorCode: 'INVALID_INPUT',

@@ -1,4 +1,5 @@
-import type { InventorySnapshot } from '@dcat/core';
+import type { CanonicalCardinality, InventorySnapshot } from '@dcat/core';
+import { normalizeCardinality } from '@dcat/core';
 
 export type ErdCertaintyFilter = 'all' | 'confirmed' | 'inferred';
 export type ErdLayoutDirection = 'LR' | 'TB';
@@ -29,7 +30,10 @@ export interface ErdEdgeLayout {
   source: string;
   target: string;
   label: string;
+  /** Raw cardinality exactly as the source stated it ('' when none). */
   cardinality: string;
+  /** Canonical `1:1`/`1:N`/`N:1`/`M:N`, or null when not provided/recognised. */
+  cardinalityCanonical: CanonicalCardinality | null;
   certainty: 'confirmed' | 'inferred' | 'unknown';
   path: string;
   labelX: number;
@@ -110,7 +114,10 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
     const target = byApiName.get(relationship.target.trim().toLowerCase());
     if (!source || !target) continue;
 
-    const label = [relationship.label ?? relationship.certainty, relationship.status].filter(Boolean).join(' · ');
+    const normalized = normalizeCardinality(relationship.cardinality);
+    const labelParts = [relationship.label ?? relationship.certainty, relationship.status].filter(Boolean);
+    if (normalized.canonical) labelParts.push(normalized.canonical);
+    const label = labelParts.join(' · ');
     let path: string;
     let labelX: number;
     let labelY: number;
@@ -155,6 +162,7 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
       target: target.id,
       label,
       cardinality: relationship.cardinality ?? '',
+      cardinalityCanonical: normalized.canonical,
       certainty: relationship.certainty,
       path,
       labelX,
@@ -243,25 +251,20 @@ function mermaidQuoted(value: string): string {
   return value.replace(/["\r\n]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function mermaidCardinality(cardinality: string | null | undefined): [string, string] {
-  switch (cardinality?.replace(/\s/g, '').toLowerCase()) {
+function mermaidCardinality(canonical: CanonicalCardinality | null): [string, string] {
+  switch (canonical) {
     case '1:1':
-    case 'one-to-one':
       return ['||', '||'];
-    case '1:n':
-    case '1:m':
-    case 'one-to-many':
+    case '1:N':
       return ['||', 'o{'];
-    case 'n:1':
-    case 'm:1':
-    case 'many-to-one':
+    case 'N:1':
       return ['}o', '||'];
-    case 'n:n':
-    case 'm:m':
-    case 'many-to-many':
+    case 'M:N':
       return ['}o', 'o{'];
     default:
-      // Do not claim a cardinality the snapshot did not provide.
+      // Mermaid has no "unknown" glyph and any glyph claims something, so
+      // unknown values use a placeholder pair and the text label carries
+      // the truth (see the accDescr note in exportErdMermaid).
       return ['}o', 'o{'];
   }
 }
@@ -273,10 +276,16 @@ function mermaidRelation(
   certainty: 'confirmed' | 'inferred' | 'unknown',
   label: string,
 ): string {
-  const [left, right] = mermaidCardinality(cardinality);
+  const normalized = normalizeCardinality(cardinality);
+  const [left, right] = mermaidCardinality(normalized.canonical);
   const line = certainty === 'confirmed' ? '--' : '..';
   const suffix = certainty === 'confirmed' ? '' : ` (${certainty})`;
-  return `  ${sourceId} ${left}${line}${right} ${targetId} : "${mermaidQuoted(label)}${suffix}"`;
+  const note = normalized.canonical
+    ? ''
+    : normalized.raw
+      ? ` (cardinality unrecognised: ${mermaidQuoted(normalized.raw)})`
+      : ' (cardinality not provided)';
+  return `  ${sourceId} ${left}${line}${right} ${targetId} : "${mermaidQuoted(label)}${suffix}${note}"`;
 }
 
 /** Generates a portable Mermaid ER definition. No Mermaid runtime is bundled. */
@@ -344,7 +353,7 @@ export function exportErdMermaid(
   const lines = [
     'erDiagram',
     `  accTitle: ${mermaidQuoted(`Data 360 entity relationships for ${inventory.org.alias}`)}`,
-    `  accDescr: ${objects.length} data model objects and ${relationships.length} relationships. ${confirmed} source-confirmed and ${inferred} inferred or unknown. Solid lines are confirmed; dashed lines are not source facts.`,
+    `  accDescr: ${objects.length} data model objects and ${relationships.length} relationships. ${confirmed} source-confirmed and ${inferred} inferred or unknown. Solid lines are confirmed; dashed lines are not source facts. Relationships marked 'cardinality not provided' use placeholder end markers.`,
     `  direction ${direction}`,
     '',
   ];

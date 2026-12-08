@@ -51,9 +51,9 @@ html[data-theme='dark'] {
   --color-surface-alt: #132b49;
   --color-ink: #edf5ff;
   --color-ink-soft: #a6b8ce;
-  --color-ink-faint: #8298b4;
+  --color-ink-faint: #8fa6c2;
   --color-line: #243b57;
-  --color-line-strong: #46617f;
+  --color-line-strong: #55779c;
   --color-brand: #59e1de;
   --color-brand-strong: #8cece8;
   --color-brand-soft: #103c45;
@@ -81,7 +81,7 @@ html[data-theme='dark'][data-palette='midnight'] {
   --color-surface-alt: #1d2639;
   --color-ink: #eef2fa;
   --color-ink-soft: #aab6cc;
-  --color-ink-faint: #8492ac;
+  --color-ink-faint: #8f9fb8;
   --color-line: #2a3448;
   --color-line-strong: #75839c;
   --color-brand: #7ba3ff;
@@ -742,6 +742,19 @@ html[data-theme='dark'] .dcat-mark {
     font-variant-numeric: tabular-nums;
   }
 
+  .erd-node-kind {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--color-line);
+    background: var(--color-surface);
+    color: var(--color-ink-soft);
+    font-size: calc(10px * var(--app-font-scale));
+    font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: 0.02em;
+  }
+
   .erd-node-fields {
     padding-block: 3px;
   }
@@ -829,6 +842,10 @@ html[data-theme='dark'] .dcat-mark {
 
   .erd-legend-dashed {
     border-top: 2px dashed var(--color-warning);
+  }
+
+  .erd-legend-flow {
+    border-top: 2px dotted var(--color-ink-soft);
   }
 
   .erd-minimap {

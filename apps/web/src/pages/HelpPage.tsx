@@ -273,17 +273,17 @@ const navigationTips = [
 
 const evidenceItems = [
   {
-    title: 'Source-named',
+    title: 'Named in metadata',
     icon: 'check' as const,
     body: 'The object or link is explicitly present in the metadata returned by Salesforce CLI.',
   },
   {
-    title: 'Derived',
+    title: 'Derived by DCAT',
     icon: 'route' as const,
     body: 'DCAT connected two grounded facts. Derived items are labelled and can be filtered out.',
   },
   {
-    title: 'Gap',
+    title: 'Missing reference',
     icon: 'warning' as const,
     body: 'A reference points to something the snapshot does not contain. DCAT shows the missing name instead of guessing.',
   },
@@ -342,6 +342,14 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
         term: 'Mapping',
         definition: 'A grounded source-to-target relationship, usually from DLO fields to DMO fields. DCAT does not infer mappings that metadata does not provide.',
       },
+      {
+        term: 'Calculated Insight',
+        definition: 'A computed metric over one or more Data Model Objects. DCAT stores only its name, status, run state, and source objects — never the SQL expression — and shows a source that is missing from the snapshot as a Missing reference.',
+      },
+      {
+        term: 'Cardinality',
+        definition: 'How many rows relate to how many: 1:1 one-to-one · 1:N one-to-many · N:1 many-to-one · M:N many-to-many · Not provided means Salesforce did not state it, so DCAT shows none. Salesforce currently documents ManyToOne and OneToOne; DCAT also reads 1:N and M:N spellings if a source supplies them. N:1 reads source → target — an observation from live data, not a documented guarantee.',
+      },
     ],
   },
   {
@@ -357,15 +365,19 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
       },
       {
         term: 'ERD Explorer',
-        definition: 'A relationship view that separates confirmed and inferred edges and lets you filter by certainty.',
+        definition: 'A relationship view that separates confirmed and inferred edges and lets you filter by certainty. The Objects selector switches between DMO only, DLO only, and DLO + DMO; dotted flow arrows show mappings and transforms moving data.',
       },
       {
         term: 'Data Lineage Explorer',
-        definition: 'An end-to-end view of source systems, streams, DLOs, mappings, transforms, and DMOs. Solid links are named in metadata, dashed links are derived, and missing references appear as gaps.',
+        definition: 'An end-to-end view of source systems, streams, DLOs, mappings, transforms, and DMOs. Solid links are Named in metadata, dashed links are Derived by DCAT, and missing references appear as gaps.',
+      },
+      {
+        term: 'Flow vs relationship',
+        definition: 'Mapping and transform arrows show data moving; they have no cardinality. Relationship arrows show object links and may carry a cardinality.',
       },
       {
         term: 'Change Impact Analyzer',
-        definition: 'A review of upstream and downstream dependencies for one selected DLO, DMO, field, or relationship. Choose 1 hop or all paths, see hop counts, and read labels that separate source-named, derived, inferred, and missing results.',
+        definition: 'A review of upstream and downstream dependencies for one selected DLO, DMO, field, or relationship. Choose 1 hop or all paths, see hop counts, and read labels that separate Named in metadata, Derived by DCAT, inferred, and missing results.',
       },
     ],
   },
@@ -385,7 +397,15 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
         definition: 'A metadata reference to an object that is not present in the loaded snapshot. Gaps are shown explicitly so a missing answer is never mistaken for an empty result.',
       },
       {
-        term: 'Source-named link',
+        term: 'Certainty',
+        definition: 'How sure DCAT is about a relationship: Confirmed means Salesforce metadata states it, Inferred means DCAT derived it from field naming patterns, and Unknown means the snapshot does not say. Certainty is separate from grounding and from cardinality.',
+      },
+      {
+        term: 'Grounding',
+        definition: 'Where a link comes from: Named in metadata means the snapshot states it directly, Derived by DCAT means DCAT connected two grounded facts, and Missing reference means something named in the metadata is not present in the snapshot.',
+      },
+      {
+        term: 'Named in metadata link',
         definition: 'A relationship written directly in the metadata, shown with a solid line in the explorers.',
       },
     ],
@@ -638,6 +658,14 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
           </Panel>
 
           <Panel>
+            <PanelTitle
+              icon="graph"
+              title="ERD objects, flow, and cardinality"
+              description="The ERD Objects selector switches between DMO only (the default), DLO only, and DLO + DMO, so medallion chains such as DLO → transform → cleaned DLO → mapping → DMO become visible. Dotted neutral arrows are flow — mappings and transforms moving data — and carry no cardinality; choosing a cardinality filter hides them. The legend under Relationship detail explains 1:1, 1:N, N:1, M:N, and Not provided; N:1 reads source → target. Above 150 objects the ERD asks you to narrow the view by Data Space instead of drawing everything at once."
+            />
+          </Panel>
+
+          <Panel>
             <PanelTitle icon="search" title="Get around faster" />
             <ul className="mt-4 grid gap-2 sm:grid-cols-2">
               {navigationTips.map((tip) => (
@@ -762,7 +790,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
     },
     {
       id: 'about',
-      label: 'Contact',
+      label: 'About & contact',
       content: (
         <div className="space-y-5">
           <Panel>

@@ -1,11 +1,14 @@
 import type {
+  CalculatedInsight,
   DataLakeObject,
   DataModelObject,
   DataStream,
   DataTransform,
   InventorySnapshot,
+  NormalizedCardinality,
   ResourceProvenance,
 } from '@dcat/core';
+import { cardinalityLabel, normalizeCardinality } from '@dcat/core';
 import type { ErdPalette } from './erd.ts';
 
 /**
@@ -15,15 +18,15 @@ import type { ErdPalette } from './erd.ts';
  * derived, and missing references stay visible as gaps.
  */
 
-export type LineageNodeKind = 'connector' | 'stream' | 'dlo' | 'transform' | 'dmo' | 'external';
-export type LineageEdgeKind = 'ingestion' | 'mapping' | 'transform-input' | 'transform-output' | 'relationship';
+export type LineageNodeKind = 'connector' | 'stream' | 'dlo' | 'transform' | 'dmo' | 'insight' | 'external';
+export type LineageEdgeKind = 'ingestion' | 'mapping' | 'transform-input' | 'transform-output' | 'relationship' | 'insight-input';
 export type LineageConfidence = 'source' | 'derived' | 'missing';
 export type LineageTraceMode = 'off' | 'both' | 'upstream' | 'downstream';
 export type LineageLayoutDirection = 'LR' | 'TB';
 
 export interface LineageEntity {
   kind: LineageNodeKind;
-  value: DataStream | DataLakeObject | DataTransform | DataModelObject | { name: string };
+  value: DataStream | DataLakeObject | DataTransform | DataModelObject | CalculatedInsight | { name: string };
 }
 
 export interface LineageNode {
@@ -58,6 +61,8 @@ export interface LineageEdge {
   relationshipCertainty: 'confirmed' | 'inferred' | 'unknown' | null;
   /** Source status for relationship edges; never inferred by DCAT. */
   relationshipStatus?: string | null;
+  /** Structured cardinality; set only on relationship edges (null elsewhere). */
+  cardinality?: NormalizedCardinality | null;
   fieldLinks: LineageFieldLink[];
   provenance: ResourceProvenance | null;
 }
@@ -90,6 +95,7 @@ export const LINEAGE_STAGES: { kind: LineageNodeKind; label: string }[] = [
   { kind: 'dlo', label: 'Data Lake Objects' },
   { kind: 'transform', label: 'Data Transforms' },
   { kind: 'dmo', label: 'Data Model Objects' },
+  { kind: 'insight', label: 'Calculated Insights' },
   { kind: 'external', label: 'Missing references' },
 ];
 
@@ -149,11 +155,11 @@ function streamDataSpace(inventory: InventorySnapshot, stream: DataStream): stri
   return target?.dataSpace?.trim() || null;
 }
 
-function baseEdge(edge: Omit<LineageEdge, 'fieldLinks' | 'relationshipCertainty'>): LineageEdge {
-  return { ...edge, fieldLinks: [], relationshipCertainty: null };
+function baseEdge(edge: Omit<LineageEdge, 'fieldLinks' | 'relationshipCertainty' | 'cardinality'>): LineageEdge {
+  return { ...edge, fieldLinks: [], relationshipCertainty: null, cardinality: null };
 }
 
-/** Derives one grounded flow graph from the six metadata families in a snapshot. */
+/** Derives one grounded flow graph from the seven metadata families in a snapshot. */
 export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
   const index = buildObjectIndex(inventory);
   const nodes: LineageNode[] = [];
@@ -170,18 +176,18 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
 
   const ensureExternal = (
     name: string,
-    expectedKind: 'dlo' | 'dmo',
+    expectedKind: 'dlo' | 'dmo' | null,
     provenance: ResourceProvenance | null,
   ): LineageNode => {
-    const externalKey = `${expectedKind}:${key(name)}`;
+    const externalKey = `${expectedKind ?? 'object'}:${key(name)}`;
     const existing = externals.get(externalKey);
     if (existing) return existing;
     const node: LineageNode = {
-      id: nodeId('external', `${expectedKind}:${name}`),
+      id: nodeId('external', `${expectedKind ?? 'object'}:${name}`),
       kind: 'external',
       apiName: name,
       label: name,
-      subtitle: `Referenced ${expectedKind.toUpperCase()} not in this snapshot`,
+      subtitle: `Referenced ${expectedKind ? expectedKind.toUpperCase() : 'object'} not in this snapshot`,
       dataSpace: null,
       status: null,
       provenance,
@@ -318,7 +324,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
       const resolved = resolveObject(index, name);
       const inputNode = resolved
         ? nodeId(resolved.kind, resolved.value.apiName)
-        : ensureExternal(name, 'dlo', transform.provenance).id;
+        : ensureExternal(name, null, transform.provenance).id;
       addEdge(baseEdge({
         id: `transform-input:${transform.apiName}:${name}`,
         kind: 'transform-input',
@@ -339,7 +345,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
       const resolved = resolveObject(index, name);
       const outputNode = resolved
         ? nodeId(resolved.kind, resolved.value.apiName)
-        : ensureExternal(name, 'dmo', transform.provenance).id;
+        : ensureExternal(name, null, transform.provenance).id;
       addEdge(baseEdge({
         id: `transform-output:${transform.apiName}:${name}`,
         kind: 'transform-output',
@@ -416,6 +422,10 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     const targetNode = target
       ? nodeId(target.kind, target.value.apiName)
       : ensureExternal(relationship.target, 'dmo', relationship.provenance).id;
+    const cardinality = normalizeCardinality(relationship.cardinality);
+    const cardinalityText = cardinality.canonical
+      ? `Cardinality ${cardinality.canonical}`
+      : cardinalityLabel(cardinality);
     addEdge({
       ...baseEdge({
         id: `relationship:${relationship.id}`,
@@ -424,11 +434,12 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
         target: targetNode,
         label: text(relationship.label, relationship.certainty),
         detail: relationship.certainty === 'confirmed'
-          ? `Source-confirmed relationship${relationship.status ? ` · status ${relationship.status}` : ''}${relationship.cardinality ? ` · ${relationship.cardinality}` : ''}.`
-          : `DCAT-derived relationship (${relationship.certainty})${relationship.status ? ` · status ${relationship.status}` : ''}${relationship.cardinality ? ` · ${relationship.cardinality}` : ''}. Not a source fact.`,
+          ? `Source-confirmed relationship${relationship.status ? ` · status ${relationship.status}` : ''} · ${cardinalityText}.`
+          : `Relationship derived by DCAT (${relationship.certainty})${relationship.status ? ` · status ${relationship.status}` : ''} · ${cardinalityText}. Not a source fact.`,
         confidence: relationship.certainty === 'confirmed' ? 'source' : 'derived',
         provenance: relationship.provenance,
       }),
+      cardinality,
       relationshipCertainty: relationship.certainty,
       relationshipStatus: relationship.status ?? null,
       fieldLinks: relationship.label && relationship.targetField
@@ -441,6 +452,42 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     });
   }
 
+  for (const insight of [...inventory.calculatedInsights].sort(byLabel)) {
+    const id = nodeId('insight', insight.apiName);
+    nodes.push({
+      id,
+      kind: 'insight',
+      apiName: insight.apiName,
+      label: text(insight.label, insight.apiName),
+      subtitle: text(insight.status, 'Calculated Insight'),
+      dataSpace: insight.dataSpace?.trim() || null,
+      status: insight.calculatedInsightStatus?.trim() ?? null,
+      provenance: insight.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'insight', value: insight },
+    });
+    for (const sourceName of insight.sources) {
+      const resolved = resolveObject(index, sourceName);
+      const sourceNode = resolved
+        ? nodeId(resolved.kind, resolved.value.apiName)
+        : ensureExternal(sourceName, null, insight.provenance).id;
+      addEdge(baseEdge({
+        id: `insight-input:${insight.apiName}:${sourceName}`,
+        kind: 'insight-input',
+        source: sourceNode,
+        target: id,
+        label: 'input',
+        detail: resolved
+          ? `Calculated Insight metadata names ${sourceName} as a source, and the object is present in the snapshot.`
+          : `Calculated Insight names source ${sourceName}, but that object is not in the snapshot.`,
+        confidence: resolved ? 'source' : 'missing',
+        provenance: insight.provenance,
+      }));
+    }
+  }
+
   const degree = new Map<string, number>();
   for (const edge of edges) {
     degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
@@ -451,15 +498,18 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   for (const edge of edges) {
     if (edge.confidence !== 'missing') continue;
-    const target = nodeById.get(edge.target);
-    const expected = target?.expectedKind?.toUpperCase() ?? 'OBJECT';
+    // Name the missing endpoint itself (it may be the source, e.g. a
+    // transform input), not whichever node the edge points at.
+    const missing = [nodeById.get(edge.source), nodeById.get(edge.target)]
+      .find((node) => node?.kind === 'external');
+    const expected = missing?.expectedKind?.toUpperCase() ?? 'OBJECT';
     gaps.push({
       id: `gap:${edge.id}`,
       kind: 'missing-reference',
       severity: 'warning',
-      label: `Unresolved ${expected}: ${edge.target.split(':').slice(1).join(':')}`,
+      label: `Unresolved ${expected}: ${missing?.apiName ?? edge.target}`,
       detail: edge.detail,
-      focusNodeId: edge.target,
+      focusNodeId: missing?.id ?? edge.target,
     });
   }
   for (const node of nodes) {
@@ -801,7 +851,7 @@ export function exportLineageSvg(
   const legendY = layout.height - 22;
   const legend: { confidence: LineageConfidence; label: string }[] = [
     { confidence: 'source', label: 'Named in metadata' },
-    { confidence: 'derived', label: 'DCAT-derived' },
+    { confidence: 'derived', label: 'Derived by DCAT' },
     { confidence: 'missing', label: 'Missing reference' },
   ];
   legend.forEach((item, index) => {
@@ -841,7 +891,7 @@ export function exportLineageMermaid(
   const lines = [
     `flowchart ${direction}`,
     `  accTitle: ${mermaidQuoted(`Data lineage for ${graph.org.alias}`)}`,
-    `  accDescr: ${ordered.length} steps and ${graph.edges.length} links. Solid links are named in metadata, dashed links are DCAT-derived, and dotted links name objects missing from the snapshot. ${graph.gaps.filter((gap) => gap.severity === 'warning').length} integrity gaps.`,
+    `  accDescr: ${ordered.length} steps and ${graph.edges.length} links. Solid links are Named in metadata, dashed links are Derived by DCAT, and dotted links name objects missing from the snapshot. ${graph.gaps.filter((gap) => gap.severity === 'warning').length} integrity gaps.`,
     '',
   ];
   for (const stage of LINEAGE_STAGES) {
@@ -896,7 +946,7 @@ function markdownCell(value: string): string {
 
 const LINEAGE_CONFIDENCE_LABELS: Record<LineageConfidence, string> = {
   source: 'Named in metadata',
-  derived: 'DCAT-derived',
+  derived: 'Derived by DCAT',
   missing: 'Missing reference',
 };
 
@@ -909,7 +959,7 @@ export function exportLineageMarkdown(graph: LineageGraph): string {
     `Derived from the ${graph.org.mode} snapshot retrieved ${markdownCell(graph.org.generatedAt)}.`,
     graph.org.apiVersion ? `API version: ${markdownCell(graph.org.apiVersion)}.` : '',
     '',
-    '> Links below come only from references in the current metadata snapshot. DCAT does not infer lineage from similar names. Dashed/derived links are marked explicitly, and unresolved references remain visible as gaps.',
+    '> Links below come only from references in the current metadata snapshot. DCAT does not infer lineage from similar names. Dashed/derived links are marked explicitly, and missing references remain visible as gaps.',
     '',
     '## Summary',
     '',

@@ -383,11 +383,11 @@ function MockScreen() {
 const chapters: Chapter[] = [
   {
     id: 'idea',
-    eyebrow: 'A clearer view of Data Cloud',
+    eyebrow: 'A clearer view of Data 360',
     shortTitle: 'Big idea',
     title: <>See the <Accent>architecture</Accent> behind the data.</>,
-    lead: 'DCAT helps Salesforce Data Cloud architects discover how an environment is put together, trace how data moves, and explain the architecture with confidence.',
-    presentLead: 'DCAT helps Salesforce Data Cloud architects discover how an environment is put together, trace how data moves, and explain the architecture with confidence.',
+    lead: 'DCAT helps Salesforce Data 360 architects discover how an environment is put together, trace how data moves, and explain the architecture with confidence.',
+    presentLead: 'DCAT helps Salesforce Data 360 architects discover how an environment is put together, trace how data moves, and explain the architecture with confidence.',
     body: (
       <div className="story-cover">
         <div>
@@ -404,7 +404,7 @@ const chapters: Chapter[] = [
         <ArchitectureArt />
       </div>
     ),
-    presentNote: 'A local-first, read-only way to see how a Data Cloud org fits together.',
+    presentNote: 'A local-first, read-only way to see how a Data 360 org fits together.',
     presentLayout: 'cover',
     presentBody: (
       <div className="slide-cover">
@@ -415,7 +415,7 @@ const chapters: Chapter[] = [
             { label: 'Evidence-led', tone: 'violet' },
           ]} />
           <p className="slide-cover-summary">
-            Trace the Data Cloud architecture from source to insight, with the evidence behind every connection.
+            Trace the Data 360 architecture from source to insight, with the evidence behind every connection.
           </p>
           <div className="slide-cover-steps">
             <span>Discover</span><span>Understand</span><span>Validate</span>
@@ -430,7 +430,7 @@ const chapters: Chapter[] = [
     eyebrow: 'The problem',
     shortTitle: 'Problem',
     title: <>The architecture exists. <Accent>Understanding it takes work.</Accent></>,
-    lead: 'Data Cloud brings together many connected building blocks. Understanding the whole picture often means moving between screens, metadata, queries, spreadsheets, and tribal knowledge.',
+    lead: 'Data 360 brings together many connected building blocks. Understanding the whole picture often means moving between screens, metadata, queries, spreadsheets, and tribal knowledge.',
     presentLead: 'Metadata is scattered; understanding it takes work.',
     presentNote: 'Architects need connected metadata, not another screen to search.',
     presentLayout: 'diagnosis',
@@ -465,7 +465,7 @@ const chapters: Chapter[] = [
     eyebrow: 'The answer',
     shortTitle: 'What it is',
     title: <>One workbench. <Accent>A connected view.</Accent></>,
-    lead: 'DCAT is a local-first, read-only discovery workbench for Salesforce Data Cloud / Data 360 metadata. It helps teams inspect the structure and relationships behind an implementation.',
+    lead: 'DCAT is a local-first, read-only discovery workbench for Salesforce Data 360 metadata. It helps teams inspect the structure and relationships behind an implementation.',
     presentLead: 'A read-only workbench for connected metadata.',
     presentNote: 'Built for discovery and assessment, not org configuration.',
     presentLayout: 'capabilities',
@@ -520,7 +520,7 @@ const chapters: Chapter[] = [
         <div className="slide-flow-track">
           <SlideStage icon="plug" title="Source systems" detail="Where business data originates" />
           <SlideStage icon="stream" title="Data Streams" detail="Ingestion configuration and source" />
-          <SlideStage icon="database" title="DLOs" detail="Data landing objects" />
+          <SlideStage icon="database" title="DLOs" detail="Data Lake Objects" />
           <SlideStage icon="route" title="Mappings & transforms" detail="How data is shaped" />
           <SlideStage icon="cube" title="DMOs" detail="Harmonized data model" />
           <SlideStage icon="graph" title="Downstream use" detail="Business and activation context" />
@@ -536,7 +536,7 @@ const chapters: Chapter[] = [
         <div className="story-pipeline">
           <FlowNode icon="plug" title="Source systems" detail="Where business data originates" />
           <FlowNode icon="stream" title="Data Streams" detail="Ingestion configuration and source" />
-          <FlowNode icon="database" title="DLOs" detail="Data landing objects" />
+          <FlowNode icon="database" title="DLOs" detail="Data Lake Objects" />
           <FlowNode icon="route" title="Mappings & transforms" detail="How data is shaped" />
           <FlowNode icon="cube" title="DMOs" detail="Harmonized data model" />
           <FlowNode icon="graph" title="Downstream use" detail="Business and activation context" />
@@ -553,7 +553,7 @@ const chapters: Chapter[] = [
     id: 'workflow',
     eyebrow: 'Use case 01 · Architecture discovery',
     shortTitle: 'Workflow',
-    title: <>Understand an unfamiliar <Accent>Data Cloud org faster.</Accent></>,
+    title: <>Understand an unfamiliar <Accent>Data 360 org faster.</Accent></>,
     lead: 'Useful when joining a project, taking over an implementation, preparing an assessment, or reviewing an existing design.',
     presentLead: 'Faster discovery for an unfamiliar org.',
     presentLayout: 'process',
@@ -744,9 +744,9 @@ const chapters: Chapter[] = [
           <p className="slide-panel-emphasis">Architecture with evidence, not guesswork: clearer reviews, more honest diagrams, and better technical conversations.</p>
         </div>
         <div className="slide-evidence-legend">
-          <LegendRow line="line-solid" title="Confirmed by metadata" detail="Grounded in retrieved source metadata" />
+          <LegendRow line="line-solid" title="Named in metadata" detail="Grounded in retrieved source metadata" />
           <LegendRow line="line-dashed" title="Derived by DCAT" detail="Explicitly inferred from available metadata" />
-          <LegendRow line="line-dotted" title="Unresolved reference" detail="Referenced but missing from the snapshot" />
+          <LegendRow line="line-dotted" title="Missing reference" detail="Referenced but missing from the snapshot" />
         </div>
       </div>
     ),
@@ -757,9 +757,9 @@ const chapters: Chapter[] = [
           <p className="story-card-text">Architectural diagrams should not make inferred information look authoritative. DCAT separates what the org returned from what the toolkit derived and what could not be resolved.</p>
         </div>
         <div className="story-legend">
-          <LegendRow line="line-solid" title="Confirmed by metadata" detail="Grounded in retrieved source metadata" />
+          <LegendRow line="line-solid" title="Named in metadata" detail="Grounded in retrieved source metadata" />
           <LegendRow line="line-dashed" title="Derived by DCAT" detail="Explicitly inferred from available metadata" />
-          <LegendRow line="line-dotted" title="Unresolved reference" detail="Referenced but missing from the snapshot" />
+          <LegendRow line="line-dotted" title="Missing reference" detail="Referenced but missing from the snapshot" />
         </div>
       </div>
     ),
@@ -1048,7 +1048,7 @@ const chapters: Chapter[] = [
         </div>
       </div>
     ),
-    note: 'A local-first, read-only discovery workbench for Salesforce Data Cloud / Data 360.',
+    note: 'A local-first, read-only discovery workbench for Salesforce Data 360.',
   },
 ];
 

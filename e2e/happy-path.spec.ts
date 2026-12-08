@@ -157,7 +157,7 @@ async function openDemo(page: Page) {
   await page.goto('/');
 }
 
-const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v1';
+const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v2';
 
 async function readPersistedCache(page: Page): Promise<string | null> {
   return page.evaluate((key) => new Promise<string | null>((resolve, reject) => {
@@ -1154,7 +1154,7 @@ test('live export surfaces the metadata sharing notice', async ({ page }) => {
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('30 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('34 steps', { exact: true })).toBeVisible();
   await expect(page.getByText(notice)).toBeVisible();
 });
 
@@ -1292,10 +1292,10 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
 
   await expect(page.locator('h1')).toHaveText('ERD Explorer');
   await expect(page.getByText('8 objects', { exact: true })).toBeVisible();
-  await expect(page.getByText('9 visible edges', { exact: true })).toBeVisible();
+  await expect(page.getByText('10 visible edges', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'ERD canvas' })).toBeVisible();
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(9);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(10);
   await expect(page.locator('.react-flow__node-erdObject').getByText('Order Item DMO', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Full screen' }).click();
@@ -1306,14 +1306,61 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
   await page.getByRole('button', { name: 'Confirmed', exact: true }).click();
-  await expect(page.getByText('3 visible edges', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(3);
+  await expect(page.getByText('4 visible edges', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(4);
 
   await page.reload();
   await page.locator('.react-flow__node-erdObject').first().waitFor();
   await expect(page.getByRole('button', { name: 'Confirmed', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('3 visible edges', { exact: true })).toBeVisible();
+  await expect(page.getByText('4 visible edges', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(4);
+
+  // Cardinality notation legend is visible beside the relationship list.
+  await expect(page.getByText(/N:1 reads source/)).toBeVisible();
+  await expect(page.getByText(/Mapping and transform arrows show data flow, not cardinality/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'All edges' }).click();
+  await page.getByRole('button', { name: 'N:1 (3)' }).click();
   await expect(page.locator('.react-flow__edge')).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Not provided (6)' }).click();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(6);
+  await expect(page.getByText('Cardinality not provided', { exact: true }).first()).toBeVisible();
+
+  // Selecting the OneToOne edge shows normalized and raw cardinality as separate facts.
+  await page.getByRole('button', { name: '1:1 (1)' }).click();
+  await page.getByRole('button', { name: /Campaign_DMO__dlm/ }).first().click();
+  await expect(page.getByText('1:1 (raw: OneToOne)', { exact: true })).toBeVisible();
+
+  // The object-type selector reveals the DLO→DMO medallion chain as flow edges.
+  await page.getByRole('button', { name: 'All cardinalities (10)' }).click();
+  await page.getByRole('button', { name: 'DLO + DMO' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(31);
+  await expect(page.locator('.react-flow__node-erdObject').getByText('Account DLO (cleaned)', { exact: true })).toBeVisible();
+
+  // A flow edge is not an impact target: no dead Analyze impact link.
+  await page.getByRole('button', { name: /Account_Clean_Map/ }).first().click();
+  await expect(page.getByRole('link', { name: 'Analyze impact' })).toHaveCount(0);
+  // A relationship edge still offers it.
+  await page.getByRole('button', { name: /Campaign_DMO__dlm/ }).first().click();
+  await expect(page.getByRole('link', { name: 'Analyze impact' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(9);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+  // Certainty/cardinality filters describe relationships only; hidden in DLO-only mode.
+  await expect(page.getByRole('button', { name: 'Confirmed', exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'DMO only' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
+
+  // The object-type choice persists across reload.
+  await page.getByRole('button', { name: 'DLO + DMO' }).click();
+  await page.reload();
+  await page.locator('.react-flow__node-erdObject').first().waitFor();
+  await expect(page.getByRole('button', { name: 'DLO + DMO' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
 });
 
 test('ERD canvas catches up when progressive discovery adds objects after mount', async ({ page }) => {
@@ -1352,6 +1399,41 @@ test('ERD canvas catches up when progressive discovery adds objects after mount'
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
   await expect(page.getByText('8 objects', { exact: true })).toBeVisible();
   expect(sessionCalls).toBeGreaterThanOrEqual(2);
+});
+
+test('ERD large-org guard asks to narrow the view instead of drawing everything', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+    dataSpace: index < 160 ? 'default' : 'sales_space',
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(0);
+
+  // Narrowing by Data Space draws just that space's objects.
+  await page.getByLabel('Data Space').selectOption('sales_space');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(20);
+  await expect(page.getByRole('button', { name: 'Show all Data Spaces' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show all Data Spaces' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+
+  // Switching object type resets the narrowing; drawing everything is opt-in.
+  await page.getByRole('button', { name: 'DMO only' }).click();
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+  await page.getByRole('button', { name: 'Draw all 180 anyway' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(180, { timeout: 15_000 });
 });
 
 test('navigating pages does not restart a fully loaded live inventory with gapped families', async ({ page }) => {
@@ -1401,12 +1483,14 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
 
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('30 steps', { exact: true })).toBeVisible();
-  await expect(page.getByText('43 visible links', { exact: true })).toBeVisible();
-  await expect(page.getByText('0 gaps', { exact: true })).toBeVisible();
+  await expect(page.getByText('34 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('49 visible links', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 gap', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Data lineage canvas' })).toBeVisible();
-  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(30);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(43);
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(34);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(49);
+  await expect(page.locator('.react-flow__node-lineageStep').getByText('Account Engagement Score', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__node-lineageStep').getByText('Credit Limit Risk', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Normalize Contacts', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Full screen' }).click();
@@ -1416,16 +1500,16 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
     .click();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
-  await page.getByRole('button', { name: 'Source-named', exact: true }).click();
-  await expect(page.getByText('37 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(37);
-  await expect(page.getByRole('button', { name: 'DCAT-derived', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Named in metadata', exact: true }).click();
+  await expect(page.getByText('42 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(42);
+  await expect(page.getByRole('button', { name: 'Derived by DCAT', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   await page.reload();
   await page.locator('.react-flow__node-lineageStep').first().waitFor();
-  await expect(page.getByRole('button', { name: 'Source-named', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('37 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(37);
+  await expect(page.getByRole('button', { name: 'Named in metadata', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('42 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(42);
 });
 
 test('Change Impact Analyzer shows grounded impact for a deep-linked target and supports scope controls', async ({ page }) => {
@@ -1535,7 +1619,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('Data Lake Object (DLO)')).toBeVisible();
   await expect(page.getByText('Discovery Health')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Filter glossary terms' }).fill('unified model');
-  await expect(page.getByText(/Showing 1 of 13 terms/)).toBeVisible();
+  await expect(page.getByText(/Showing 1 of 18 terms/)).toBeVisible();
   await expect(page).toHaveURL(/topic=glossary/);
 
   await page.reload();
@@ -1546,7 +1630,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('No hosted OAuth')).toBeVisible();
   await expect(page.getByText(/\/api\/auth\/\* routes are intentionally removed and return 404/)).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Contact' }).click();
+  await page.getByRole('tab', { name: 'About & contact' }).click();
   await expect(page.getByText('Ryan Joshua Dela Cruz')).toBeVisible();
   await expect(page.getByText('Technical Architect at Salesforce')).toBeVisible();
   await expect(page.getByText(/Created in a personal capacity/)).toBeVisible();
@@ -1605,7 +1689,7 @@ test('help tabs wrap on a phone and stay reachable by keyboard', async ({ page }
 
   await page.getByRole('tab', { name: 'Start here' }).focus();
   await page.keyboard.press('End');
-  await expect(page.getByRole('tab', { name: 'Contact' })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'About & contact' })).toBeFocused();
   await expect(page).toHaveURL(/topic=about/);
 });
 
@@ -2238,7 +2322,7 @@ test('about deck icon and text scale stays consistent across repeated motifs', a
     expect(new Set(metrics.cardAlignments), `${layout} card content alignment`).toEqual(new Set(['center']));
     expect(new Set(metrics.cardTextAlignments), `${layout} card text alignment`).toEqual(new Set(['center']));
   }
-  expect(byLayout.get('cover')!.coverSummary, 'cover DCAT summary').toMatch(/Data Cloud architecture/i);
+  expect(byLayout.get('cover')!.coverSummary, 'cover DCAT summary').toMatch(/Data 360 architecture/i);
   const cover = byLayout.get('cover')!;
   expect(cover.artClipped, 'cover diagram clipping').toBe(false);
   expect(cover.artWidthRatio, 'cover diagram width use').toBeGreaterThan(0.9);

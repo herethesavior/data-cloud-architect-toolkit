@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
   dataSpacesJson,
@@ -42,8 +43,8 @@ import {
 
 const org = demoOrgs[0]!;
 const base = 'services/data/v65.0/ssot';
-const dloPath = `${base}/data-lake-objects`;
-const dmoPath = `${base}/data-model-objects?limit=10&offset=0`;
+const dloPath = `${base}/data-lake-objects?limit=20`;
+const dmoPath = `${base}/data-model-objects?limit=25&offset=0`;
 const transformPath = buildFamilyPath('data-transforms', '65.0');
 const dmoNames = ['Account_DMO__dlm', 'Contact_DMO__dlm', 'Order_DMO__dlm'];
 const dmoSpaces: Record<string, string> = {
@@ -70,7 +71,7 @@ function pagedDlos(total = 200, perPage = 10): Record<string, string> {
   const pages: Record<string, string> = {};
   const pageCount = total / perPage;
   for (let page = 0; page < pageCount; page += 1) {
-    const path = page === 0 ? dloPath : `${dloPath}?pageToken=${page + 1}`;
+    const path = page === 0 ? dloPath : `${dloPath}&pageToken=${page + 1}`;
     const records = Array.from({ length: perPage }, (_, index) => ({
       apiName: `DLO_${String(page * perPage + index).padStart(3, '0')}__dll`,
       fields: [],
@@ -111,6 +112,7 @@ function fakeCli(
     dlos: pagedDlos()[dloPath]!,
     'data-streams': dataStreamsJson,
     'data-transforms': dataTransformsJson,
+    'calculated-insights': calculatedInsightsJson,
   } as const;
 
   const countPaths = Object.fromEntries(Object.entries(countFixtures).map(([family, response]) => [
@@ -119,14 +121,15 @@ function fakeCli(
   ]));
   const paths: Record<string, string> = {
     'services/data/': versionsJson,
-    [`${base}/data-spaces`]: dataSpacesJson,
+    [`${base}/data-spaces?limit=100`]: dataSpacesJson,
     [dloPath]: pagedDlos()[dloPath]!,
     ...pagedDlos(),
     [dmoPath]: dmosJson,
-    [`${base}/data-streams`]: dataStreamsJson,
+    [`${base}/data-streams?limit=10`]: dataStreamsJson,
     [buildConnectorCatalogPath('65.0')]: connectorCatalogJson,
     [buildConnectorConnectionsPath('65.0', 'SalesforceDotCom')]: connectorConnectionsJson,
     [transformPath]: dataTransformsJson,
+    [`${base}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
     ...countPaths,
     ...Object.fromEntries(dmoNames.map((name) => [
       buildMappingPath(name, '65.0', dmoSpaces[name]), mappingsJson,
@@ -176,7 +179,7 @@ describe('progressive discovery', () => {
       hasMore: true,
       status: 'partial',
     });
-    expect(cli.calls.filter((path) => path === dloPath || path.startsWith(`${dloPath}?pageToken`))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === dloPath || path.startsWith(`${dloPath}&pageToken`))).toHaveLength(1);
 
     await drain(state);
     const complete = progressiveSnapshot(state);
@@ -189,7 +192,33 @@ describe('progressive discovery', () => {
       status: 'available',
       itemCount: 200,
     });
-    expect(cli.calls.filter((path) => path === dloPath || path.startsWith(`${dloPath}?pageToken`))).toHaveLength(20);
+    expect(cli.calls.filter((path) => path === dloPath || path.startsWith(`${dloPath}&pageToken`))).toHaveLength(20);
+  });
+
+  it('fetches active families concurrently and still commits them in page order', async () => {
+    const baseCli = fakeCli();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const cli: RestClient = {
+      restGet: async (alias, path) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return baseCli.restGet(alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    // The first advance puts one page per active family in flight together.
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(snapshot.dlos.map((dlo) => dlo.apiName)).toEqual(
+      Array.from({ length: 200 }, (_, index) => `DLO_${String(index).padStart(3, '0')}__dll`),
+    );
+    expect(snapshot.dmos.map((dmo) => dmo.apiName)).toEqual(dmoNames);
+    expect(snapshot.progress?.state).toBe('complete');
   });
 
   it('finishes a 350-DMO org and all of its mappings in small batches', async () => {
@@ -281,8 +310,9 @@ describe('progressive discovery', () => {
           current.families.dmos.degraded = true;
           expect(activityTotal()).toBeNull();
           current.families.dmos.degraded = false;
-          // An expected-count repair can still add DMOs after this point.
-          current.families.dmos.expectedTotal = dmoNames.length + 1;
+          // An expected-count repair can still add DMOs after this point. The
+          // gap must exceed count tolerance (max 2, 1%) or no repair is queued.
+          current.families.dmos.expectedTotal = dmoNames.length + 10;
           current.families.dmos.expectedTotalSource = 'response';
           expect(activityTotal()).toBeNull();
           current.families.dmos.expectedTotal = null;
@@ -442,10 +472,24 @@ describe('progressive discovery', () => {
     expect(snapshot.warnings.some((warning) => warning.code === 'OUTPUT_LIMIT')).toBe(false);
   });
 
-  it('reloads Data Transforms in smaller pages after a CLI output limit', async () => {
-    const compactPages = pagedTransforms(22, 1, true);
-    const cli = fakeCli(compactPages, {}, {}, {
-      [transformPath]: new CliError('OUTPUT_LIMIT', 'Salesforce CLI output exceeded the safe size limit.'),
+  it('steps Data Transform pages down 5 → 2 → 1 after output limits and grows back', async () => {
+    const overflow = new CliError('OUTPUT_LIMIT', 'Salesforce CLI output exceeded the safe size limit.');
+    const mediumPath = (limit: number, offset: number) =>
+      `${base}/data-transforms?filterGroup=Medium&limit=${limit}&offset=${offset}`;
+    const page = (names: string[]) => JSON.stringify({
+      dataTransforms: names.map((apiName) => ({ apiName, label: apiName, type: 'BATCH' })),
+      totalSize: 6,
+    });
+    const names = ['Transform_001', 'Transform_002', 'Transform_003', 'Transform_004', 'Transform_005', 'Transform_006'];
+    const cli = fakeCli({
+      [mediumPath(1, 0)]: page([names[0]!]),
+      [mediumPath(1, 1)]: page([names[1]!]),
+      [mediumPath(1, 2)]: page([names[2]!]),
+      [mediumPath(2, 3)]: page([names[3]!, names[4]!]),
+      [mediumPath(2, 5)]: page([names[5]!]),
+    }, {}, {}, {
+      [mediumPath(5, 0)]: overflow,
+      [mediumPath(2, 0)]: overflow,
     });
     const state = await createProgressiveDiscovery({
       cli,
@@ -457,29 +501,72 @@ describe('progressive discovery', () => {
     await drain(state);
     const snapshot = progressiveSnapshot(state);
 
-    expect(snapshot.dataTransforms.map((transform) => transform.apiName)).toEqual(
-      Array.from({ length: 22 }, (_, index) => `Transform_${String(index + 1).padStart(3, '0')}`),
-    );
+    expect(snapshot.dataTransforms.map((transform) => transform.apiName)).toEqual(names);
     expect(snapshot.capabilities.find((capability) => capability.family === 'data-transforms')).toMatchObject({
       status: 'available',
-      itemCount: 22,
+      itemCount: 6,
     });
-    expect(cli.calls).toContain(buildDataTransformPath('65.0', 0, true));
-    expect(cli.calls).toContain(buildDataTransformPath('65.0', 21, true));
+    // Three clean pages at limit=1 grow one rung back for the next offset.
+    expect(cli.calls).toContain(mediumPath(2, 3));
+    expect(snapshot.warnings.filter((warning) => warning.code === 'PAGE_SIZE_REDUCED')).toHaveLength(1);
+    expect(snapshot.warnings.some((warning) => warning.code === 'OUTPUT_LIMIT')).toBe(false);
+    expect(snapshot.warnings.some((warning) => warning.code === 'TRANSFORM_ROW_COMPACT')).toBe(false);
+  });
+
+  it('reads one oversized Data Transform row as Small and resumes Medium, keeping earlier rows', async () => {
+    const overflow = new CliError('OUTPUT_LIMIT', 'Salesforce CLI output exceeded the safe size limit.');
+    const mediumPath = (limit: number, offset: number) =>
+      `${base}/data-transforms?filterGroup=Medium&limit=${limit}&offset=${offset}`;
+    const page = (names: string[]) => JSON.stringify({
+      dataTransforms: names.map((apiName) => ({ apiName, label: apiName, type: 'BATCH' })),
+      totalSize: 4,
+    });
+    const names = ['Transform_001', 'Transform_002', 'Transform_003', 'Transform_004'];
+    const cli = fakeCli({
+      [mediumPath(5, 0)]: page([names[0]!, names[1]!]),
+      [buildDataTransformPath('65.0', 2, true)]: page([names[2]!]),
+      [mediumPath(1, 3)]: page([names[3]!]),
+    }, {}, {}, {
+      [mediumPath(5, 2)]: overflow,
+      [mediumPath(2, 2)]: overflow,
+      [mediumPath(1, 2)]: overflow,
+    });
+    const state = await createProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dataTransforms.map((transform) => transform.apiName)).toEqual(names);
+    expect(cli.calls).toContain(buildDataTransformPath('65.0', 2, true));
+    expect(cli.calls).toContain(mediumPath(1, 3));
     expect(snapshot.warnings).toEqual(expect.arrayContaining([
       expect.objectContaining({
         family: 'data-transforms',
-        code: 'OUTPUT_LIMIT_SMALLER_PAGES',
+        code: 'TRANSFORM_ROW_COMPACT',
+        message: expect.stringMatching(/1 Data Transform row\(s\)/),
       }),
     ]));
-    expect(snapshot.warnings.some((warning) => warning.code === 'OUTPUT_LIMIT')).toBe(false);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'data-transforms')).toMatchObject({
+      status: 'available',
+      itemCount: 4,
+    });
   });
 
   it('reports an actionable gap when even a single compact Data Transform is too large', async () => {
     const compactPath = buildDataTransformPath('65.0', 0, true);
+    const mediumPath = (limit: number, offset: number) =>
+      `${base}/data-transforms?filterGroup=Medium&limit=${limit}&offset=${offset}`;
+    const overflow = new CliError('OUTPUT_LIMIT', 'Salesforce CLI output exceeded the safe size limit.');
     const cli = fakeCli({}, {}, {}, {
-      [transformPath]: new CliError('OUTPUT_LIMIT', 'Salesforce CLI output exceeded the safe size limit.'),
-      [compactPath]: new CliError('OUTPUT_LIMIT', 'Salesforce CLI output exceeded the safe size limit.'),
+      [mediumPath(5, 0)]: overflow,
+      [mediumPath(2, 0)]: overflow,
+      [mediumPath(1, 0)]: overflow,
+      [compactPath]: overflow,
     });
     const state = await createProgressiveDiscovery({
       cli,
@@ -528,6 +615,195 @@ describe('progressive discovery', () => {
     expect(cli.calls.filter((path) => path === dloPath).length).toBeLessThanOrEqual(3);
   });
 
+  it('loads all DLOs when the server caps pages at 19 rows despite limit=20', async () => {
+    const pages: Record<string, string> = {};
+    for (let offset = 0; offset < 100; offset += 19) {
+      const records = Array.from({ length: Math.min(19, 100 - offset) }, (_, index) => ({
+        apiName: `DLO_${String(offset + index).padStart(3, '0')}__dll`,
+        fields: [],
+      }));
+      const nextOffset = offset + records.length;
+      const path = offset === 0 ? dloPath : `${base}/data-lake-objects?limit=20&offset=${offset}`;
+      pages[path] = JSON.stringify({
+        records,
+        totalSize: 100,
+        ...(nextOffset < 100
+          ? { nextPageUrl: `/services/data/v65.0/ssot/data-lake-objects?limit=20&offset=${nextOffset}` }
+          : {}),
+      });
+    }
+    const cli = fakeCli(pages);
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dlos).toHaveLength(100);
+    expect(new Set(snapshot.dlos.map((dlo) => dlo.apiName)).size).toBe(100);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'dlos')).toMatchObject({
+      status: 'available',
+      itemCount: 100,
+    });
+    expect(cli.calls.filter((path) => path.startsWith(`${base}/data-lake-objects`))).toHaveLength(6);
+  });
+
+  it('ends a 681-vs-679 DLO gap as available with no whole-family replay', async () => {
+    const pages: Record<string, string> = {};
+    for (let offset = 0; offset < 679; offset += 19) {
+      const records = Array.from({ length: Math.min(19, 679 - offset) }, (_, index) => ({
+        apiName: `DLO_${String(offset + index).padStart(3, '0')}__dll`,
+        fields: [],
+      }));
+      const nextOffset = offset + records.length;
+      const path = offset === 0 ? dloPath : `${base}/data-lake-objects?limit=20&offset=${offset}`;
+      pages[path] = JSON.stringify({
+        records,
+        totalSize: 681,
+        ...(nextOffset < 679
+          ? { nextPageUrl: `/services/data/v65.0/ssot/data-lake-objects?limit=20&offset=${nextOffset}` }
+          : {}),
+      });
+    }
+    const cli = fakeCli(pages);
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' }, maxPages: 10,
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    const dlos = snapshot.progress!.families.find((family) => family.family === 'dlos')!;
+
+    expect(snapshot.dlos).toHaveLength(679);
+    expect(new Set(snapshot.dlos.map((dlo) => dlo.apiName)).size).toBe(679);
+    expect(dlos).toMatchObject({ expectedTotal: 681, status: 'complete', hasMore: false });
+    expect(snapshot.capabilities.find((capability) => capability.family === 'dlos')?.status).toBe('available');
+    expect(snapshot.warnings.filter((warning) => warning.code === 'EXPECTED_COUNT_SMALL_GAP')).toHaveLength(1);
+    expect(snapshot.warnings.some((warning) => warning.code === 'EXPECTED_COUNT_MISMATCH')).toBe(false);
+    // 36 pages of 19 rows, first page fetched exactly once: no replay, and the
+    // scaled page cap (max(10, ceil(681/20)+10)) let the family finish.
+    expect(cli.calls.filter((path) => path === dloPath)).toHaveLength(1);
+    expect(cli.calls.filter((path) => path.startsWith(`${base}/data-lake-objects`))).toHaveLength(36);
+  });
+
+  it('stops a streams family after one empty page that still advertises more', async () => {
+    const streamsPath = `${base}/data-streams?limit=10`;
+    const cli = fakeCli({
+      [streamsPath]: JSON.stringify({
+        dataStreams: [],
+        totalSize: 181,
+        nextPageUrl: '/services/data/v65.0/ssot/data-streams?limit=10&offset=10',
+      }),
+    });
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    const streams = snapshot.progress!.families.find((family) => family.family === 'data-streams')!;
+
+    expect(snapshot.dataStreams).toHaveLength(0);
+    expect(streams).toMatchObject({ status: 'partial', hasMore: false });
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        family: 'data-streams',
+        code: 'EMPTY_PAGE_WITH_MORE',
+        message: expect.stringMatching(/reports 181/),
+      }),
+    ]));
+    expect(cli.calls.filter((path) => path === streamsPath)).toHaveLength(1);
+    expect(cli.calls.some((path) => path.includes('offset=10'))).toBe(false);
+  });
+
+  it('shrinks streams from limit=10 to limit=5 after an output limit and keeps that size', async () => {
+    const overflow = new CliError('OUTPUT_LIMIT', 'Salesforce CLI output exceeded the safe size limit.');
+    const streamPage = (offset: number, count: number) => JSON.stringify({
+      dataStreams: Array.from({ length: count }, (_, index) => ({
+        apiName: `Stream_${String(offset + index).padStart(3, '0')}`,
+      })),
+      totalSize: 12,
+      // The server URL carries the original limit=10; DCAT must keep limit=5.
+      ...(offset + count < 12
+        ? { nextPageUrl: `/services/data/v65.0/ssot/data-streams?limit=10&offset=${offset + count}` }
+        : {}),
+    });
+    const cli = fakeCli({
+      [`${base}/data-streams?limit=5`]: streamPage(0, 5),
+      [`${base}/data-streams?limit=5&offset=5`]: streamPage(5, 5),
+      [`${base}/data-streams?limit=5&offset=10`]: streamPage(10, 2),
+    }, {}, {}, {
+      [`${base}/data-streams?limit=10`]: overflow,
+    });
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dataStreams.map((stream) => stream.apiName)).toEqual(
+      Array.from({ length: 12 }, (_, index) => `Stream_${String(index).padStart(3, '0')}`),
+    );
+    expect(snapshot.capabilities.find((capability) => capability.family === 'data-streams')).toMatchObject({
+      status: 'available',
+      itemCount: 12,
+    });
+    expect(cli.calls).toContain(`${base}/data-streams?limit=5&offset=10`);
+    expect(snapshot.warnings.filter((warning) => warning.code === 'PAGE_SIZE_REDUCED')).toHaveLength(1);
+  });
+
+  it('ends available when a count-gap repair replay finds the missing rows', async () => {
+    // First pass serves 90 of a reported 100 in one page. The single repair
+    // replay serves the same 90 (deduped by seen keys) and then the missing
+    // 10 on its second page — the family must end `available`, not `partial`
+    // from a mismatch recorded while the replay was still in flight.
+    const rows = (from: number, count: number) => Array.from({ length: count }, (_, index) => ({
+      apiName: `Gap_DLO_${String(from + index).padStart(3, '0')}__dll`,
+      fields: [],
+    }));
+    const baseCli = fakeCli();
+    let dloCalls = 0;
+    const cli: RestClient = {
+      restGet: async (alias, path) => {
+        if (path.startsWith(`${base}/data-lake-objects`)) {
+          dloCalls += 1;
+          if (dloCalls === 1) {
+            return JSON.stringify({ records: rows(0, 90), totalSize: 100 });
+          }
+          if (dloCalls === 2) {
+            return JSON.stringify({
+              records: rows(0, 90),
+              totalSize: 100,
+              nextPageUrl: '/services/data/v65.0/ssot/data-lake-objects?limit=20&offset=90',
+            });
+          }
+          return JSON.stringify({ records: rows(90, 10), totalSize: 100 });
+        }
+        return baseCli.restGet(alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dlos).toHaveLength(100);
+    expect(new Set(snapshot.dlos.map((dlo) => dlo.apiName)).size).toBe(100);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'dlos')?.status).toBe('available');
+    expect(snapshot.warnings.some((warning) => warning.code === 'EXPECTED_COUNT_MISMATCH')).toBe(false);
+    expect(snapshot.progress?.state).toBe('complete');
+  });
+
+  it('reports Calculated Insights as unsupported with update guidance on an older bridge', async () => {
+    const insightsPath = `${base}/calculated-insights?batchSize=50&offset=0`;
+    const cli = fakeCli({}, {}, {}, {
+      [insightsPath]: new CliError('COMMAND_FAILED', 'Unsupported bridge operation: calculated-insights'),
+    });
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    const insights = snapshot.capabilities.find((capability) => capability.family === 'calculated-insights');
+    expect(insights).toMatchObject({ status: 'unsupported' });
+    expect(insights?.message).toMatch(/bridge is too old to read Calculated Insights/i);
+    expect(snapshot.calculatedInsights).toEqual([]);
+    expect(snapshot.dmos.length).toBeGreaterThan(0);
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'warning' }),
+    ]));
+  });
+
   it('uses cursor completion when no trustworthy count is available', async () => {
     const countPath = buildExpectedCountPath('dlos', '65.0')!;
     const records = Array.from({ length: 8 }, (_, index) => ({
@@ -536,7 +812,7 @@ describe('progressive discovery', () => {
     }));
     const cli = fakeCli({
       [dloPath]: JSON.stringify({ records, pagination: { pageToken: '2' } }),
-      [`${dloPath}?pageToken=2`]: JSON.stringify({ records: [] }),
+      [`${dloPath}&pageToken=2`]: JSON.stringify({ records: [] }),
     }, {}, { [countPath]: 'ERROR running api request rest: 403 Forbidden' });
     const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
     await drain(state);
@@ -570,7 +846,7 @@ describe('progressive discovery', () => {
   });
 
   it('keeps earlier pages when a late page fails and resumes from the checkpoint', async () => {
-    const page2 = `${dloPath}?pageToken=2`;
+    const page2 = `${dloPath}&pageToken=2`;
     const failures: Record<string, number> = { [page2]: retry.maxAttempts };
     const cli = fakeCli({}, failures);
     const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
@@ -598,7 +874,7 @@ describe('progressive discovery', () => {
     });
     const cli = fakeCli({
       [dloPath]: page1,
-      [`${dloPath}?nextToken=loop-token`]: page1,
+      [`${dloPath}&nextToken=loop-token`]: page1,
     });
     const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
     await drain(state);
@@ -692,7 +968,7 @@ describe('progressive discovery', () => {
         fields: [],
       })),
     });
-    const nextPath = `${base}/data-model-objects?limit=10&offset=100`;
+    const nextPath = `${base}/data-model-objects?limit=25&offset=100`;
     const cli = fakeCli({
       [dmoPath]: fullPage,
       [nextPath]: dmosOffsetPage2Json,
@@ -724,7 +1000,7 @@ describe('progressive discovery', () => {
         })),
       ],
     });
-    const nextPath = `${base}/data-model-objects?limit=10&offset=100`;
+    const nextPath = `${base}/data-model-objects?limit=25&offset=100`;
     const secondPage = JSON.stringify({
       dataModelObject: Array.from({ length: 100 }, (_, index) => ({
         name: `Later_${index}__dlm`,
@@ -767,7 +1043,7 @@ describe('progressive discovery', () => {
       totalSize: 2,
     });
     const cli = fakeCli({
-      [`${base}/data-streams`]: streamPage1,
+      [`${base}/data-streams?limit=10`]: streamPage1,
       [`${base}/data-streams?limit=10&offset=11`]: streamPage2,
     });
     const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });

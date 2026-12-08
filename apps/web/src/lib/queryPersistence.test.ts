@@ -1,9 +1,13 @@
 import { dehydrate, QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { orgsQueryKey } from './workspace.ts';
-import { orgsQueryOptions, shouldPersistQuery } from './queryPersistence.ts';
+import { orgsQueryOptions, PERSISTED_CACHE_KEY, shouldPersistQuery } from './queryPersistence.ts';
 
 describe('inventory cache persistence', () => {
+  it('uses the v2 cache key so pre-insights snapshots are discarded', () => {
+    expect(PERSISTED_CACHE_KEY).toBe('dcat.inventory-cache.v2');
+  });
+
   it('persists only successful org and inventory snapshots', () => {
     const client = new QueryClient();
     const contextId = 'live:prod-org:00DXX0000001PROD';

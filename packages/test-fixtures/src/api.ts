@@ -151,6 +151,33 @@ export const dataTransformsJson = JSON.stringify({
   totalSize: 1,
 });
 
+// Live-shaped Calculated Insights page: items nest under `collection`, and
+// the SQL `expression` must never be copied into an inventory row.
+export const calculatedInsightsJson = JSON.stringify({
+  collection: {
+    items: [
+      {
+        apiName: 'Account_Engagement_Score',
+        displayName: 'Account Engagement Score',
+        dataSpace: 'default',
+        definitionStatus: 'Active',
+        calculatedInsightStatus: 'Active',
+        lastRunStatus: 'Succeeded',
+        lastRunDateTime: '2026-11-17T03:00:00.000Z',
+        dimensions: [
+          { dataSource: { sourceApiName: 'Account_DMO__dlm', type: 'DATA_MODEL' } },
+        ],
+        measures: [
+          { dataSource: { sourceApiName: 'Contact_DMO__dlm', type: 'DATA_MODEL' } },
+          { dataSource: { sourceApiName: 'Account_DMO__dlm', type: 'DATA_MODEL' } },
+        ],
+        expression: 'SELECT Id, COUNT(*) FROM Account_DMO__dlm GROUP BY Id',
+      },
+    ],
+    total: 1,
+  },
+});
+
 export const transformDetailJson = JSON.stringify({
   result: {
     id: '0TfTEST000000001AAA',

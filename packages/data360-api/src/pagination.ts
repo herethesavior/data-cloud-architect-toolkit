@@ -41,6 +41,7 @@ const TOKEN_KEYS = [
 ] as const;
 
 const NESTED_KEYS = [
+  'collection',
   'pagination',
   'pageInfo',
   'paging',
@@ -308,6 +309,82 @@ export function offsetContinuation(
     hasMore,
     uncertain: false,
   };
+}
+
+/** One shared wording for a page-size reduction, so the info warning fires once per family. */
+export const PAGE_SIZE_REDUCED_MESSAGE =
+  'Page size was reduced after a response was too large or timed out; loading continues with smaller pages.';
+
+/** Honest wording for an empty page that still advertises more results. */
+export function emptyPageMessage(label: string, reported: number | null): string {
+  const tail = 'This often means the signed-in user can see the count but not the records.';
+  return reported !== null
+    ? `Salesforce reports ${reported} ${label} records but returned an empty page, so loading stopped. ${tail}`
+    : `Salesforce returned an empty page but indicated more ${label} records, so loading stopped. ${tail}`;
+}
+
+/** Replace one query parameter on an allowlisted path, preserving the rest. */
+export function replaceQueryParam(path: string, param: string, value: string): string {
+  try {
+    const url = new URL(path, 'https://dcat.local');
+    url.searchParams.set(param, value);
+    return `${url.pathname.replace(/^\//, '')}${url.search}`;
+  } catch {
+    return path;
+  }
+}
+
+/** The page-size parameter carried by a path, if it has one (`limit` or `batchSize`). */
+export function pageSizeParamForPath(path: string): { param: string; value: number } | null {
+  try {
+    const params = new URL(path, 'https://dcat.local').searchParams;
+    for (const param of ['limit', 'batchSize']) {
+      const raw = params.get(param);
+      if (raw === null) continue;
+      const value = Number(raw);
+      if (Number.isSafeInteger(value) && value >= 1) return { param, value };
+      return null;
+    }
+  } catch {
+    // A malformed path simply has no readable page size.
+  }
+  return null;
+}
+
+/** Rewrite only the page-size parameter (`limit` or `batchSize`) to a fixed value. */
+export function setPageSizeParam(path: string, value: number): string | null {
+  const current = pageSizeParamForPath(path);
+  if (!current || !Number.isSafeInteger(value) || value < 1) return null;
+  return replaceQueryParam(path, current.param, String(value));
+}
+
+/**
+ * Step the page size one rung down a fixed ladder, keeping `offset`, tokens and
+ * filters untouched. Returns null when already at (or below) the smallest rung.
+ */
+export function stepDownLimit(path: string, ladder: readonly number[]): string | null {
+  const current = pageSizeParamForPath(path)?.value;
+  if (current === undefined) return null;
+  const next = ladder.filter((rung) => rung < current).sort((a, b) => b - a)[0];
+  return next === undefined ? null : setPageSizeParam(path, next);
+}
+
+/** Step the page size one rung up a fixed ladder; null when already at the top. */
+export function stepUpLimit(path: string, ladder: readonly number[]): string | null {
+  const current = pageSizeParamForPath(path)?.value;
+  if (current === undefined) return null;
+  const next = ladder.filter((rung) => rung > current).sort((a, b) => a - b)[0];
+  return next === undefined ? null : setPageSizeParam(path, next);
+}
+
+/**
+ * Page cap scaled to the data: the configured cap is a floor, and a family with
+ * a known total always gets at least enough pages to reach it (plus slack for
+ * short or repeated pages). Loop guards still stop a runaway continuation.
+ */
+export function effectiveMaxPages(floor: number, total: number | null, pageSize: number | null): number {
+  if (total === null || pageSize === null || total < 0 || pageSize < 1) return floor;
+  return Math.max(floor, Math.ceil(total / pageSize) + 10);
 }
 
 function endpointOf(path: string): string {

@@ -1,5 +1,5 @@
 import type { ErdCertaintyFilter, ErdLayoutDirection } from '@dcat/exporters';
-import type { ErdPosition, ErdSortMode } from './erdGraph.ts';
+import type { ErdCardinalityFilter, ErdObjectType, ErdPosition, ErdSortMode } from './erdGraph.ts';
 
 export interface ErdViewport {
   x: number;
@@ -9,6 +9,8 @@ export interface ErdViewport {
 
 export interface ErdViewState {
   filter: ErdCertaintyFilter;
+  cardinality: ErdCardinalityFilter;
+  objectType: ErdObjectType;
   direction: ErdLayoutDirection;
   sortMode: ErdSortMode;
   grid: boolean;
@@ -22,6 +24,8 @@ const STORAGE_PREFIX = 'dcat.erd.v1.';
 export function defaultErdViewState(): ErdViewState {
   return {
     filter: 'all',
+    cardinality: 'all',
+    objectType: 'dmo',
     direction: 'LR',
     sortMode: 'connected',
     grid: true,
@@ -70,10 +74,19 @@ export function loadErdViewState(contextId: string): ErdViewState {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return fallback;
     const filter = parsed.filter;
+    const cardinality = parsed.cardinality;
+    const objectType = parsed.objectType;
     const direction = parsed.direction;
     const sortMode = parsed.sortMode;
     return {
       filter: filter === 'all' || filter === 'confirmed' || filter === 'inferred' ? filter : fallback.filter,
+      cardinality: cardinality === 'all' || cardinality === '1:1' || cardinality === '1:N'
+        || cardinality === 'N:1' || cardinality === 'M:N' || cardinality === 'none'
+        ? cardinality
+        : fallback.cardinality,
+      objectType: objectType === 'dmo' || objectType === 'dlo' || objectType === 'both'
+        ? objectType
+        : fallback.objectType,
       direction: direction === 'LR' || direction === 'TB' ? direction : fallback.direction,
       sortMode: sortMode === 'connected' || sortMode === 'alphabetical' ? sortMode : fallback.sortMode,
       grid: typeof parsed.grid === 'boolean' ? parsed.grid : fallback.grid,

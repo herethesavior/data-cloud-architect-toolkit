@@ -52,8 +52,14 @@ export function ErdObjectNodeComponent({ data, selected }: NodeProps<ErdObjectNo
         <span className="erd-node-dot" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-semibold leading-tight text-ink" title={data.label}>{data.label}</p>
-          <p className="mono mt-0.5 truncate text-[11px] leading-tight text-ink-faint" title={data.apiName}>{data.apiName}</p>
+          <p
+            className="mono mt-0.5 truncate text-[11px] leading-tight text-ink-faint"
+            title={[data.apiName, data.category, data.dataSpace].filter(Boolean).join(' · ')}
+          >
+            {[data.apiName, data.category, data.dataSpace].filter(Boolean).join(' · ')}
+          </p>
         </div>
+        <span className="erd-node-kind" aria-hidden="true">{data.kind === 'dlo' ? 'DLO' : 'DMO'}</span>
         <span
           className="erd-node-count"
           title={`${data.connectionCount} relationship${data.connectionCount === 1 ? '' : 's'}`}

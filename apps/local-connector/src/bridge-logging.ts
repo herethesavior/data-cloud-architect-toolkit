@@ -161,6 +161,7 @@ const FAMILY_LABELS: Record<ResourceFamily, string> = {
   mappings: 'mappings',
   'data-streams': 'data streams',
   'data-transforms': 'data transforms',
+  'calculated-insights': 'calculated insights',
 };
 
 export function familyScope(families: readonly ResourceFamily[] | undefined): string {

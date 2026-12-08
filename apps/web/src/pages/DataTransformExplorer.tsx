@@ -250,7 +250,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
               <Badge tone="neutral">Read-only</Badge>
             </div>
             {preview ? (
-              <p className="mt-3 text-xs text-ink-soft">Loading schedule from this org…</p>
+              <p role="status" className="mt-3 text-xs text-ink-soft">Loading schedule from this org…</p>
             ) : (
               <dl className="mt-3 grid gap-2 text-xs text-ink-soft sm:grid-cols-2">
                 <div className="flex justify-between gap-3"><dt>Enabled</dt><dd>{schedule?.enabled === true ? 'Yes' : schedule?.enabled === false ? 'No' : 'Not provided'}</dd></div>
@@ -269,7 +269,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
           <div className="rounded-lg border border-line p-4">
             <p className="label-xs">Provenance</p>
             {preview ? (
-              <p className="mt-2 text-xs text-ink-soft">Loading live provenance…</p>
+              <p role="status" className="mt-2 text-xs text-ink-soft">Loading live provenance…</p>
             ) : (
               <dl className="mt-2 grid gap-1.5 text-xs text-ink-soft">
                 <div className="flex justify-between gap-3"><dt>Endpoint</dt><dd className="mono truncate">{detail.provenance.sourceEndpoint}</dd></div>
@@ -286,7 +286,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'lineage',
       label: 'Flow & Lineage',
       content: preview ? (
-        <p className="text-sm text-ink-soft">Loading live lineage…</p>
+        <p role="status" className="text-sm text-ink-soft">Loading live lineage…</p>
       ) : (
         <div className="grid gap-5 md:grid-cols-2">
           <div>
@@ -317,7 +317,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'visual-definition',
       label: 'Visual Definition',
       content: preview ? (
-        <p className="text-sm text-ink-soft">Loading live visual definition…</p>
+        <p role="status" className="text-sm text-ink-soft">Loading live visual definition…</p>
       ) : detail.visualDefinition ? (
         <div className="space-y-3">
           <TransformDefinitionViewer definition={detail.visualDefinition} />
@@ -335,7 +335,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'definition',
       label: 'Definition',
       content: preview ? (
-        <p className="text-sm text-ink-soft">Loading live definition…</p>
+        <p role="status" className="text-sm text-ink-soft">Loading live definition…</p>
       ) : shown(detail.definition, '') ? (
         <div>
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -354,7 +354,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'runs',
       label: preview ? 'Run History' : `Run History (${runs.length})`,
       content: preview ? (
-        <p className="text-sm text-ink-soft">Loading run history from this org…</p>
+        <p role="status" className="text-sm text-ink-soft">Loading run history from this org…</p>
       ) : sections.runHistory === 'available' || sections.runHistory === 'partial' ? (
         <div className="overflow-x-auto rounded-lg border border-line">
           <DataTable
@@ -378,7 +378,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'raw',
       label: 'Raw Metadata',
       content: preview ? (
-        <p className="text-sm text-ink-soft">Loading live metadata…</p>
+        <p role="status" className="text-sm text-ink-soft">Loading live metadata…</p>
       ) : (
         <pre className="overflow-x-auto rounded-lg border border-line bg-surface-alt p-3 text-xs text-ink-soft">
           {JSON.stringify(rawMetadata, null, 2)}
