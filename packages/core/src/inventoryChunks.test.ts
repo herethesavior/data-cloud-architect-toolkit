@@ -259,6 +259,22 @@ describe('inventory relay chunks', () => {
     expect(chunks!.every((chunk) => chunk.sessionId === 'session-1')).toBe(true);
   });
 
+  it('still chunks snapshots written before Calculated Insights existed', () => {
+    const legacy = inventoryWithRows(12) as unknown as Record<string, unknown>;
+    delete legacy.calculatedInsights;
+
+    const chunks = chunkRelayResult(legacy, 8_000);
+
+    expect(chunks).not.toBeNull();
+    expect(chunks!.length).toBeGreaterThan(1);
+    expect(chunks!.reduce((total, chunk) => total + ((chunk as { dlos: unknown[] }).dlos.length), 0)).toBe(12);
+    expect(chunks!.every((chunk) => Array.isArray((chunk as { calculatedInsights?: unknown }).calculatedInsights))).toBe(true);
+
+    const small = inventoryWithRows(1) as unknown as Record<string, unknown>;
+    delete small.calculatedInsights;
+    expect(chunkRelayResult(small, 8_000)).toBeNull();
+  });
+
   it('leaves small results unchanged', () => {
     expect(chunkInventorySnapshot(inventoryWithRows(1), 8_000)).toHaveLength(1);
     expect(chunkRelayResult({ sessionId: 'session-1', snapshot: inventoryWithRows(1) }, 8_000)).toBeNull();
