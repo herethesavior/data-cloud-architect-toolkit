@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { InventorySnapshot } from '@dcat/core';
 import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
@@ -70,6 +70,41 @@ describe('Dashboard discovery health', () => {
     expect(screen.queryByText('Inventory loaded with gaps')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
     expect(screen.getByText(/no retry is needed/)).toBeInTheDocument();
+  });
+
+  it('orders the inventory path by how data actually flows', async () => {
+    vi.spyOn(api, 'inventory').mockResolvedValue(structuredClone(demoInventory));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <InventoryActionsProvider value={{
+          context,
+          mode: 'live',
+          orgList: { status: 'idle' },
+          onGoToOrgs: vi.fn(),
+          onToggleMode: vi.fn(),
+          isTogglingMode: false,
+          refreshInventory: vi.fn(),
+          cancelRefresh: vi.fn(),
+          isRefreshingInventory: false,
+          refreshError: '',
+        }}>
+          <Dashboard context={context} mode="live" onNavigate={vi.fn()} />
+        </InventoryActionsProvider>
+      </QueryClientProvider>,
+    );
+
+    const path = await screen.findByRole('list', { name: /Inventory path/ });
+    const steps = within(path).getAllByRole('listitem').map((item) => item.textContent ?? '');
+    expect(steps.map((step) => step.replace(/[0-9,+]+/g, '').trim())).toEqual([
+      'Data Spaces',
+      'Data Streams',
+      'Data Lake Objects',
+      'Mappings',
+      'Data Model Objects',
+      'Data Transforms',
+    ]);
   });
 
   it('shows an org-check skeleton instead of the idle no-org state while discovery is running', () => {

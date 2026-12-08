@@ -11,6 +11,12 @@ import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, Button, CopyButton, DataTable, DetailDrawer, PaginatedList, SearchField, Tabs } from '../components/ui/index.ts';
 import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+} from '../lib/focusLink.ts';
 import { filterByQuery, sameName } from '../lib/inventory.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
@@ -19,10 +25,10 @@ import {
   streamDateText,
   streamRowKey,
   streamSearchValues,
-  streamStatusTone,
   streamTargetKnown,
   streamValue,
 } from '../lib/streamDetail.ts';
+import { statusTone } from '../lib/statusTone.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 
@@ -30,6 +36,7 @@ interface DataStreamExplorerProps {
   context: WorkspaceContext | null;
   focusObject?: FocusObject | null;
   onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
 function OverviewField({ label, value, hint, mono = false }: {
@@ -218,10 +225,11 @@ function StreamDetail({ stream, inventory, onClose }: {
   );
 }
 
-export function DataStreamExplorer({ context, focusObject, onFocusHandled }: DataStreamExplorerProps) {
+export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFocusObject }: DataStreamExplorerProps) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [spaceFilter, setSpaceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState('');
   const focusHandledRef = useRef(onFocusHandled);
@@ -229,13 +237,17 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
 
   useEffect(() => {
     if (!focusObject || focusObject.kind !== 'stream' || !query.isSuccess) return;
-    const stream = query.data?.dataStreams.find((entry) => entry.apiName === focusObject.apiName);
+    const stream = query.data?.dataStreams.find((entry) => sameName(entry.apiName, focusObject.apiName));
     if (stream) {
       setSelectedKey(streamRowKey(stream));
       setSearch('');
       setStatusFilter('all');
+      setSpaceFilter('all');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
+      setExportMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
     }
-    focusHandledRef.current?.();
   }, [focusObject, query.isSuccess, query.data]);
 
   return (
@@ -245,9 +257,22 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
         const statusOptions = [...new Set(
           inventory.dataStreams.map((stream) => streamValue(stream.status, 'Status unknown')),
         )].sort((left, right) => left.localeCompare(right));
+        const spaceOptions = [...new Set(
+          inventory.dataStreams
+            .map((stream) => streamDataSpace(inventory, stream))
+            .filter((value): value is string => Boolean(value)),
+        )].sort((left, right) => left.localeCompare(right));
+        // A refresh can remove the selected value; fall back instead of showing a blank select.
+        const activeStatusFilter = statusOptions.includes(statusFilter) ? statusFilter : 'all';
+        const activeSpaceFilter = spaceOptions.includes(spaceFilter) ? spaceFilter : 'all';
+        const hasFilters = search.trim() !== ''
+          || activeStatusFilter !== 'all'
+          || activeSpaceFilter !== 'all';
         const streams = filterByQuery(inventory.dataStreams, search, (stream) =>
           streamSearchValues(inventory, stream),
-        ).filter((stream) => statusFilter === 'all' || streamValue(stream.status, 'Status unknown') === statusFilter);
+        )
+          .filter((stream) => activeStatusFilter === 'all' || streamValue(stream.status, 'Status unknown') === activeStatusFilter)
+          .filter((stream) => activeSpaceFilter === 'all' || streamDataSpace(inventory, stream) === activeSpaceFilter);
         const selected = inventory.dataStreams.find((stream) => streamRowKey(stream) === selectedKey) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
@@ -309,6 +334,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
           {
             key: 'stream',
             header: 'Stream',
+            sortValue: (stream) => stream.label ?? stream.apiName,
             render: (stream) => (
               <div className="min-w-0">
                 <p className="break-words font-medium text-ink">{streamValue(stream.label, stream.apiName)}</p>
@@ -320,14 +346,31 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
             key: 'connector',
             header: 'Source connector',
             hideBelow: 'md',
+            sortValue: (stream) => stream.sourceConnectorLabel ?? stream.sourceConnector ?? '',
             render: (stream) => <span className="break-words text-sm text-ink-soft">{streamValue(stream.sourceConnector)}</span>,
           },
           {
             key: 'target',
             header: 'Target DLO',
+            sortValue: (stream) => stream.targetDlo ?? '',
             render: (stream) => (
               <div className="min-w-0">
-                <p className="mono break-all text-ink">{streamValue(stream.targetDlo, 'Not named')}</p>
+                {onFocusObject && stream.targetDlo && streamTargetKnown(inventory, stream) ? (
+                  <a
+                    href={focusHref('dlos', { kind: 'dlo', apiName: stream.targetDlo })}
+                    onClick={(event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                      event.preventDefault();
+                      onFocusObject({ kind: 'dlo', apiName: stream.targetDlo! });
+                    }}
+                    className="mono break-all text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+                    title={`Open ${stream.targetDlo}`}
+                  >
+                    {stream.targetDlo}
+                  </a>
+                ) : (
+                  <p className="mono break-all text-ink">{streamValue(stream.targetDlo, 'Not named')}</p>
+                )}
                 <Badge tone={streamTargetKnown(inventory, stream) ? 'success' : 'neutral'} dot>
                   {streamTargetKnown(inventory, stream) ? 'Known in inventory' : 'Referenced by metadata only'}
                 </Badge>
@@ -338,12 +381,14 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
             key: 'status',
             header: 'Status',
             hideBelow: 'sm',
-            render: (stream) => <Badge tone={streamStatusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>,
+            sortValue: (stream) => stream.status ?? '',
+            render: (stream) => <Badge tone={statusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>,
           },
           {
             key: 'refresh',
             header: 'Refresh metadata',
             hideBelow: 'lg',
+            sortValue: (stream) => stream.refreshMetadata ?? '',
             render: (stream) => <span className="break-words text-sm text-ink-soft">{streamValue(stream.refreshMetadata)}</span>,
           },
           {
@@ -375,9 +420,16 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
                   </div>
                   <label className="w-full sm:w-44">
                     <span className="sr-only">Filter by status</span>
-                    <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="input h-9 py-1.5">
+                    <select value={activeStatusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="input h-9 py-1.5">
                       <option value="all">All statuses</option>
                       {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
+                    </select>
+                  </label>
+                  <label className="w-full sm:w-44">
+                    <span className="sr-only">Filter by data space</span>
+                    <select value={activeSpaceFilter} onChange={(event) => setSpaceFilter(event.target.value)} className="input h-9 py-1.5">
+                      <option value="all">All data spaces</option>
+                      {spaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
                     </select>
                   </label>
                   {freshness}
@@ -411,8 +463,24 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
                   ? 'Batches are still arriving; this result is not final yet.'
                   : capability && capability.status !== 'available' && capability.status !== 'not-started'
                     ? resourceStatusMessage(capability)
-                    : 'No streams match this search and status filter for the current org.'}
+                    : hasFilters
+                      ? 'No streams match the current search and filters.'
+                      : 'This org returned no data streams.'}
                 icon="stream"
+                action={hasFilters && !isFamilyLoading(inventory, 'data-streams')
+                  ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSearch('');
+                          setStatusFilter('all');
+                          setSpaceFilter('all');
+                        }}
+                      >
+                        Clear search and filters
+                      </Button>
+                    )
+                  : undefined}
               />
             ) : (
               <>
@@ -435,7 +503,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled }: Dat
                         <Icon name="arrowRight" size={16} className="text-ink-faint" />
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                        <Badge tone={streamStatusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>
+                        <Badge tone={statusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>
                         <span className="min-w-0 break-words">{streamValue(stream.sourceConnector)}</span>
                         <span className="min-w-0 break-all">{streamValue(stream.targetDlo, 'No target')}</span>
                       </div>

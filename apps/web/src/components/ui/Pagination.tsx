@@ -4,12 +4,34 @@ import { useEffect, useState } from 'react';
  * Client-side paging shared by tables and card lists. The page is clamped while
  * rendering so a filter that shrinks the result set never flashes an empty page.
  */
-export function usePagination(itemCount: number, pageSize?: number) {
-  const [page, setPage] = useState(1);
+export function usePagination(
+  itemCount: number,
+  pageSize?: number,
+  resetSignal?: unknown,
+  jumpToPage?: number | null,
+) {
+  const [page, setPage] = useState(
+    () => (jumpToPage && jumpToPage >= 1 ? jumpToPage : 1),
+  );
   const totalPages = pageSize && pageSize > 0
     ? Math.max(1, Math.ceil(itemCount / pageSize))
     : 1;
   const currentPage = Math.min(page, totalPages);
+
+  // Adjust during render so the first committed paint is already on the
+  // right page (an effect would flash page one and run scroll/flash work
+  // against a list that does not contain the linked row yet).
+  const [previousResetSignal, setPreviousResetSignal] = useState(resetSignal);
+  if (resetSignal !== previousResetSignal) {
+    setPreviousResetSignal(resetSignal);
+    setPage(1);
+  }
+  // A cross-link can target a row beyond the first page.
+  const [previousJump, setPreviousJump] = useState(jumpToPage);
+  if (jumpToPage !== previousJump) {
+    setPreviousJump(jumpToPage);
+    if (jumpToPage && jumpToPage >= 1) setPage(jumpToPage);
+  }
 
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage);

@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { demoInventory } from '@dcat/test-fixtures';
-import { objectLinks, objectMarkdown } from './objectDetail.ts';
+import { objectCategory, objectLinks, objectMarkdown } from './objectDetail.ts';
 
 const accountDlo = demoInventory.dlos[0]!;
 const accountDmo = demoInventory.dmos.find((object) => object.apiName === 'Account_DMO__dlm')!;
 
 describe('object detail helpers', () => {
+  it('keeps a custom DMO category instead of replacing it', () => {
+    expect(objectCategory({ ...accountDmo, category: 'Profile', isCustom: true }, 'dmo')).toBe('Profile · Custom');
+    expect(objectCategory({ ...accountDmo, category: 'Profile', isCustom: false }, 'dmo')).toBe('Profile');
+  });
+
   it('derives links only from metadata present in the snapshot', () => {
     const dloLinks = objectLinks(demoInventory, accountDlo);
     expect(dloLinks.mappings).toHaveLength(1);

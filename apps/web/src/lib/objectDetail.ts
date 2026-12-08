@@ -4,9 +4,22 @@ import { sameName } from './inventory.ts';
 export type ExplorerObject = DataLakeObject | DataModelObject;
 export type ExplorerKind = 'dlo' | 'dmo';
 
-/** Request from global search to open a specific drawer after navigation. */
+/**
+ * Request from search or a cross-family link to open a specific item after
+ * navigation. `apiName` holds the native key for the target explorer: an object
+ * or stream API name, a mapping key, a relationship id, or a lineage node/edge id.
+ */
+export type FocusKind =
+  | ExplorerKind
+  | 'stream'
+  | 'transform'
+  | 'mapping'
+  | 'relationship'
+  | 'lineage-node'
+  | 'lineage-edge';
+
 export interface FocusObject {
-  kind: ExplorerKind | 'stream' | 'transform';
+  kind: FocusKind;
   apiName: string;
 }
 
@@ -28,6 +41,15 @@ export function objectLinks(inventory: InventorySnapshot, object: ExplorerObject
     ),
     streams: inventory.dataStreams.filter((stream) => sameName(stream.targetDlo, apiName)),
   };
+}
+
+/** Category text for a list row; a custom DMO keeps its real category. */
+export function objectCategory(object: ExplorerObject, kind: ExplorerKind): string {
+  if (kind === 'dmo') {
+    const custom = 'isCustom' in object && object.isCustom;
+    return [object.category ?? 'DMO', custom ? 'Custom' : null].filter(Boolean).join(' · ');
+  }
+  return 'source' in object ? object.source ?? object.category ?? '—' : '—';
 }
 
 /** A sanitized, user-initiated summary. Never includes session or credential data. */

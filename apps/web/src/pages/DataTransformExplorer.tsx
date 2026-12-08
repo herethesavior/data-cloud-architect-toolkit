@@ -11,8 +11,16 @@ import { PageIntro } from '../components/PageIntro.tsx';
 import { TransformDefinitionViewer } from '../components/transform/TransformDefinitionViewer.tsx';
 import { Badge, Button, CopyButton, DataTable, DetailDrawer, PaginatedList, SearchField, Tabs } from '../components/ui/index.ts';
 import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+  pageForFocus,
+} from '../lib/focusLink.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
-import { filterByQuery, safeDateText } from '../lib/inventory.ts';
+import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
+import { statusTone } from '../lib/statusTone.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
@@ -24,6 +32,7 @@ interface DataTransformExplorerProps {
   context: WorkspaceContext | null;
   focusObject?: FocusObject | null;
   onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
 function transformId(transform: DataTransform): string {
@@ -64,10 +73,18 @@ function OverviewField({ label, value, mono = false }: { label: string; value: s
   );
 }
 
-function ObjectRefList({ values, objects, empty }: {
+interface KnownObject {
+  apiName: string;
+  label?: string | null;
+  dataSpace?: string | null;
+  kind: 'dlo' | 'dmo';
+}
+
+function ObjectRefList({ values, objects, empty, onFocusObject }: {
   values: string[] | null | undefined;
-  objects: Array<{ apiName: string; label?: string | null; dataSpace?: string | null }>;
+  objects: KnownObject[];
   empty: string;
+  onFocusObject?: (target: FocusObject) => void;
 }) {
   if (!values || values.length === 0) return <p className="text-sm text-ink-soft">{empty}</p>;
   return (
@@ -77,10 +94,27 @@ function ObjectRefList({ values, objects, empty }: {
       getKey={(value) => value}
       container={(children) => <ul className="space-y-2">{children}</ul>}
       render={(value) => {
-        const match = objects.find((object) => object.apiName === value);
+        // Transform metadata can differ in casing from the inventory names.
+        const match = objects.find((object) => sameName(object.apiName, value));
+        const focus: FocusObject | null = match ? { kind: match.kind, apiName: match.apiName } : null;
         return (
           <li className="rounded-lg border border-line bg-surface-alt px-3 py-2.5">
-            <p className="mono text-sm text-ink">{value}</p>
+            {focus && onFocusObject ? (
+              <a
+                href={focusHref(pageForFocus(focus), focus)}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                  event.preventDefault();
+                  onFocusObject(focus);
+                }}
+                className="mono break-all text-sm text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+                title={`Open ${value}`}
+              >
+                {value}
+              </a>
+            ) : (
+              <p className="mono text-sm text-ink">{value}</p>
+            )}
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
               <Badge tone={match ? 'success' : 'neutral'} dot>
                 {match ? 'Known in inventory' : 'Referenced by transform metadata only'}
@@ -100,6 +134,7 @@ function runColumns(): DataTableColumn<TransformRun>[] {
     {
       key: 'run',
       header: 'Run',
+      sortValue: (run) => run.id,
       render: (run) => (
         <div className="min-w-0">
           <p className="mono text-ink">{run.id}</p>
@@ -110,21 +145,24 @@ function runColumns(): DataTableColumn<TransformRun>[] {
     {
       key: 'status',
       header: 'Status',
-      render: (run) => <Badge tone={run.status ? 'brand' : 'neutral'}>{shown(run.status, 'Unknown')}</Badge>,
+      sortValue: (run) => run.status ?? '',
+      render: (run) => <Badge tone={statusTone(run.status)}>{shown(run.status, 'Unknown')}</Badge>,
     },
-    { key: 'started', header: 'Started', hideBelow: 'md', render: (run) => safeDateText(run.startedAt) },
-    { key: 'ended', header: 'Ended', hideBelow: 'lg', render: (run) => safeDateText(run.endedAt) },
+    { key: 'started', header: 'Started', hideBelow: 'md', sortValue: (run) => run.startedAt ?? '', render: (run) => safeDateText(run.startedAt) },
+    { key: 'ended', header: 'Ended', hideBelow: 'lg', sortValue: (run) => run.endedAt ?? '', render: (run) => safeDateText(run.endedAt) },
     {
       key: 'duration',
       header: 'Duration',
       hideBelow: 'lg',
       align: 'end',
+      sortValue: (run) => run.durationMs ?? null,
       render: (run) => typeof run.durationMs === 'number' ? `${run.durationMs} ms` : '-',
     },
     {
       key: 'records',
       header: 'Records',
       align: 'end',
+      sortValue: (run) => run.recordsProcessed ?? null,
       render: (run) => typeof run.recordsProcessed === 'number' ? run.recordsProcessed.toLocaleString() : '-',
     },
   ];
@@ -135,9 +173,10 @@ interface TransformDetailProps {
   transform: DataTransform;
   inventory: InventorySnapshot;
   onClose: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
-function TransformDetail({ context, transform, inventory, onClose }: TransformDetailProps) {
+function TransformDetail({ context, transform, inventory, onClose, onFocusObject }: TransformDetailProps) {
   const id = transformId(transform);
   const bundleQuery = useTransformBundle(context, id, transform, inventory.apiVersion);
   const preview = bundleQuery.isPlaceholderData;
@@ -152,9 +191,19 @@ function TransformDetail({ context, transform, inventory, onClose }: TransformDe
     schedule: 'not-started' as RetrievalStatus,
   };
   const messages = bundle?.messages ?? { detail: null, runHistory: null, schedule: null };
-  const knownObjects: InventorySnapshot['dlos'] | InventorySnapshot['dmos'] = [
-    ...inventory.dlos,
-    ...inventory.dmos,
+  const knownObjects: KnownObject[] = [
+    ...inventory.dlos.map((object) => ({
+      apiName: object.apiName,
+      label: object.label,
+      dataSpace: object.dataSpace,
+      kind: 'dlo' as const,
+    })),
+    ...inventory.dmos.map((object) => ({
+      apiName: object.apiName,
+      label: object.label,
+      dataSpace: object.dataSpace,
+      kind: 'dmo' as const,
+    })),
   ];
   const rawMetadata = detail.raw ?? detail;
 
@@ -246,6 +295,7 @@ function TransformDetail({ context, transform, inventory, onClose }: TransformDe
               values={detail.inputs}
               objects={knownObjects}
               empty="No input objects were returned by the source metadata."
+              onFocusObject={onFocusObject}
             />
           </div>
           <div>
@@ -254,6 +304,7 @@ function TransformDetail({ context, transform, inventory, onClose }: TransformDe
               values={detail.outputs}
               objects={knownObjects}
               empty="No output objects were returned by the source metadata."
+              onFocusObject={onFocusObject}
             />
           </div>
           <p className="text-xs text-ink-soft md:col-span-2">
@@ -372,7 +423,7 @@ function TransformDetail({ context, transform, inventory, onClose }: TransformDe
   );
 }
 
-export function DataTransformExplorer({ context, focusObject, onFocusHandled }: DataTransformExplorerProps) {
+export function DataTransformExplorer({ context, focusObject, onFocusHandled, onFocusObject }: DataTransformExplorerProps) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
@@ -383,13 +434,16 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
 
   useEffect(() => {
     if (!focusObject || focusObject.kind !== 'transform' || !query.isSuccess) return;
-    const transform = query.data?.dataTransforms.find((entry) => entry.apiName === focusObject.apiName);
+    const transform = query.data?.dataTransforms.find((entry) => sameName(entry.apiName, focusObject.apiName));
     if (transform) {
       setSelectedApiName(transform.apiName);
       setSearch('');
       setType('all');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
+      setExportMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
     }
-    focusHandledRef.current?.();
   }, [focusObject, query.isSuccess, query.data]);
 
   return (
@@ -405,6 +459,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
           transform.description ?? '',
           transform.dataSpace ?? '',
         ]).filter((transform) => type === 'all' || transform.type?.toLowerCase() === type);
+        const hasFilters = search.trim() !== '' || type !== 'all';
         const selected = inventory.dataTransforms.find((transform) => transform.apiName === selectedApiName) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
@@ -450,6 +505,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
           {
             key: 'transform',
             header: 'Transform',
+            sortValue: (transform) => transform.label ?? transform.apiName,
             render: (transform) => (
               <div className="min-w-0">
                 <p className="font-medium text-ink">{transform.label ?? transform.apiName}</p>
@@ -461,18 +517,21 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
           {
             key: 'type',
             header: 'Type',
+            sortValue: (transform) => transform.type ?? '',
             render: (transform) => <Badge tone={typeTone(transform.type)}>{shown(transform.type, 'Unknown')}</Badge>,
           },
           {
             key: 'status',
             header: 'Transform status',
             hideBelow: 'sm',
-            render: (transform) => <Badge tone="neutral">{shown(transform.status, 'Unknown')}</Badge>,
+            sortValue: (transform) => transform.status ?? '',
+            render: (transform) => <Badge tone={statusTone(transform.status)}>{shown(transform.status, 'Unknown')}</Badge>,
           },
           {
             key: 'lastRun',
             header: 'Last run',
             hideBelow: 'md',
+            sortValue: (transform) => transform.lastRunAt ?? '',
             render: (transform) => (
               <div>
                 <p className="text-sm text-ink">{shown(transform.lastRunStatus, 'No run data')}</p>
@@ -541,8 +600,23 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
                   ? 'Batches are still arriving; this result is not final yet.'
                   : capability && capability.status !== 'available'
                     ? resourceStatusMessage(capability)
-                    : 'No transforms were returned for this org or API version. Detail and run-history endpoints remain unavailable until metadata is present.'}
+                    : hasFilters
+                      ? 'No transforms match the current search and filters.'
+                      : 'No transforms were returned for this org or API version. Detail and run-history endpoints remain unavailable until metadata is present.'}
                 icon="sparkles"
+                action={hasFilters && !isFamilyLoading(inventory, 'data-transforms')
+                  ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSearch('');
+                          setType('all');
+                        }}
+                      >
+                        Clear search and filters
+                      </Button>
+                    )
+                  : undefined}
               />
             ) : (
               <>
@@ -590,6 +664,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled }: 
                 transform={selected}
                 inventory={inventory}
                 onClose={() => setSelectedApiName(null)}
+                onFocusObject={onFocusObject}
               />
             ) : null}
           </>

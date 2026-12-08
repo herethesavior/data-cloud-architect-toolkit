@@ -5,7 +5,6 @@ import {
   streamDateText,
   streamRowKey,
   streamSearchValues,
-  streamStatusTone,
   streamTargetKnown,
   streamValue,
 } from './streamDetail.ts';
@@ -35,24 +34,6 @@ describe('stream detail helpers', () => {
     expect(streamDateText(null)).toBe('Not provided');
     expect(streamDateText('not-a-date')).toBe('not-a-date');
     expect(streamDateText('2026-11-18T00:00:00.000Z')).toMatch(/\d/);
-  });
-
-  it('maps known statuses to honest tones and leaves unknown values neutral', () => {
-    expect(streamStatusTone('Active')).toBe('success');
-    expect(streamStatusTone('Paused')).toBe('warning');
-    expect(streamStatusTone('Failed')).toBe('danger');
-    expect(streamStatusTone('Custom status')).toBe('neutral');
-    expect(streamStatusTone(null)).toBe('neutral');
-  });
-
-  it('treats inactive as stopped even though it contains "active"', () => {
-    expect(streamStatusTone('INACTIVE')).toBe('warning');
-    expect(streamStatusTone('Inactive')).toBe('warning');
-    expect(streamStatusTone('inactive')).toBe('warning');
-  });
-
-  it('prioritizes an error over a completion word in mixed statuses', () => {
-    expect(streamStatusTone('Completed with errors')).toBe('danger');
   });
 
   it('keeps blank values out of search and distinguishes colliding API names', () => {

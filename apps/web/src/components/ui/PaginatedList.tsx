@@ -9,6 +9,8 @@ interface PaginatedListProps<T> {
   /** Keeps list semantics (`ul`, `ol`, or a styled wrapper) around the page. */
   container?: (children: ReactNode) => ReactElement;
   emptyMessage?: string;
+  /** Jump to the page that contains this key, for deep links. */
+  focusKey?: string | null;
 }
 
 /**
@@ -22,8 +24,13 @@ export function PaginatedList<T>({
   render,
   container,
   emptyMessage = 'No matching records.',
+  focusKey,
 }: PaginatedListProps<T>) {
-  const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize);
+  const focusIndex = focusKey
+    ? items.findIndex((item, index) => getKey(item, index) === focusKey)
+    : -1;
+  const focusPage = focusIndex >= 0 ? Math.floor(focusIndex / pageSize) + 1 : null;
+  const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize, null, focusPage);
 
   if (items.length === 0) {
     return (

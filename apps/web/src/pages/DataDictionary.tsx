@@ -17,7 +17,9 @@ import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, DataTable, Panel, SearchField } from '../components/ui/index.ts';
 import type { DataTableColumn } from '../components/ui/index.ts';
 import { useInventory } from '../lib/useInventory.ts';
-import { pageHref, pagePath } from '../navigation.ts';
+import { focusHref, pageForFocus } from '../lib/focusLink.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
+import { pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 import type { DictionaryRow } from '../lib/inventory.ts';
@@ -31,17 +33,38 @@ function impactHref(row: DictionaryRow): string {
   return `${pagePath('change-impact')}?target=${encodeURIComponent(impactTargetId(row))}`;
 }
 
-function makeColumns(onNavigate?: (page: Page) => void): DataTableColumn<DictionaryRow>[] {
+function makeColumns(
+  onNavigate?: (page: Page) => void,
+  onFocusObject?: (target: FocusObject) => void,
+): DataTableColumn<DictionaryRow>[] {
   return [
   {
     key: 'object',
     header: 'Object',
-    render: (row) => (
-      <div className="min-w-0">
-        <p className="font-medium text-ink">{row.objectLabel}</p>
-        <p className="mono mt-0.5 text-ink-faint">{row.objectApiName}</p>
-      </div>
-    ),
+    render: (row) => {
+      const focus: FocusObject = {
+        kind: row.objectType === 'DMO' ? 'dmo' : 'dlo',
+        apiName: row.objectApiName,
+      };
+      return (
+        <div className="min-w-0">
+          <a
+            href={focusHref(pageForFocus(focus), focus)}
+            onClick={(event) => {
+              if (!onFocusObject) return;
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              event.preventDefault();
+              onFocusObject(focus);
+            }}
+            className="font-medium text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+            title={`Open ${row.objectApiName}`}
+          >
+            {row.objectLabel}
+          </a>
+          <p className="mono mt-0.5 text-ink-faint">{row.objectApiName}</p>
+        </div>
+      );
+    },
   },
   {
     key: 'type',
@@ -89,12 +112,16 @@ function exportText(inventory: InventorySnapshot, format: ExportFormat): { conte
   return { contents: exportInventoryJson(inventory), mimeType: 'application/json', extension: 'json' };
 }
 
-export function DataDictionary({ context, onNavigate }: { context: WorkspaceContext | null; onNavigate?: (page: Page) => void }) {
+export function DataDictionary({ context, onNavigate, onFocusObject }: {
+  context: WorkspaceContext | null;
+  onNavigate?: (page: Page) => void;
+  onFocusObject?: (target: FocusObject) => void;
+}) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [type, setType] = useState<'all' | 'DLO' | 'DMO'>('all');
   const [message, setMessage] = useState('');
-  const columns = makeColumns(onNavigate);
+  const columns = makeColumns(onNavigate, onFocusObject);
 
   return (
     <InventoryBoundary query={query} context={context}>

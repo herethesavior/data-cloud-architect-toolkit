@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DataMapping } from '@dcat/core';
 import {
   downloadTextFile,
@@ -7,14 +7,25 @@ import {
   exportInventoryMarkdown,
 } from '@dcat/exporters';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
-import { filterByQuery } from '../lib/inventory.ts';
+import { filterByQuery, sameName } from '../lib/inventory.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+  mappingFocusKey,
+  pageForFocus,
+  sameFocusKey,
+} from '../lib/focusLink.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { EmptyState } from '../components/DataStates.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, DataTable, PaginatedList, Panel, SearchField } from '../components/ui/index.ts';
+import { Badge, Button, DataTable, PaginatedList, Panel, SearchField } from '../components/ui/index.ts';
 import type { DataTableColumn } from '../components/ui/index.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
@@ -24,10 +35,11 @@ type FieldMapping = DataMapping['fieldMappings'][number];
 const formatLabels = { csv: 'CSV', json: 'JSON', markdown: 'Markdown' } as const;
 
 const fieldColumns: DataTableColumn<FieldMapping>[] = [
-  { key: 'source', header: 'Source field', render: (field) => <span className="mono text-ink">{field.sourceField}</span> },
+  { key: 'source', header: 'Source field', sortValue: (field) => field.sourceField, render: (field) => <span className="mono text-ink">{field.sourceField}</span> },
   {
     key: 'target',
     header: 'Target field',
+    sortValue: (field) => field.targetField,
     render: (field) => (
       <div className="flex items-center gap-2">
         <Icon name="arrowRight" size={13} className="text-ink-faint" />
@@ -38,14 +50,45 @@ const fieldColumns: DataTableColumn<FieldMapping>[] = [
   {
     key: 'transform',
     header: 'Transformation',
+    sortValue: (field) => field.transformation ?? '',
     render: (field) => (field.transformation ? <Badge tone="brand">{field.transformation}</Badge> : <span className="text-ink-faint">—</span>),
   },
 ];
 
-export function MappingExplorer({ context }: { context: WorkspaceContext | null }) {
+export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusObject }: {
+  context: WorkspaceContext | null;
+  focusObject?: FocusObject | null;
+  onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
+}) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const focusHandledRef = useRef(onFocusHandled);
+  focusHandledRef.current = onFocusHandled;
+
+  useEffect(() => {
+    if (!focusObject || focusObject.kind !== 'mapping' || !query.isSuccess) return;
+    const mapping = query.data?.mappings.find((entry) => sameFocusKey(mappingFocusKey(entry), focusObject.apiName));
+    if (mapping) {
+      const key = mappingFocusKey(mapping);
+      setFocusedKey(key);
+      setExpanded((current) => new Set(current).add(key));
+      setSearch('');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
+      // Settled snapshot without the mapping: say so instead of landing silently.
+      setMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
+    }
+  }, [focusObject, query.isSuccess, query.data]);
+
+  useEffect(() => {
+    if (!focusedKey) return;
+    document.querySelector('[data-focused="true"]')?.scrollIntoView?.({ block: 'center' });
+  }, [focusedKey]);
 
   return (
     <InventoryBoundary query={query} context={context}>
@@ -99,6 +142,30 @@ export function MappingExplorer({ context }: { context: WorkspaceContext | null 
           },
         ];
 
+        const ObjectName = ({ kind, value }: { kind: 'dlo' | 'dmo'; value: string }) => {
+          // Mapping metadata can name an object this snapshot has not loaded yet.
+          const target = (kind === 'dlo' ? inventory.dlos : inventory.dmos)
+            .find((object) => sameName(object.apiName, value));
+          if (!onFocusObject || !target) {
+            return <p className="mono mt-1 truncate text-ink" title={value}>{value}</p>;
+          }
+          const focus: FocusObject = { kind, apiName: target.apiName };
+          return (
+            <a
+              href={focusHref(pageForFocus(focus), focus)}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onFocusObject(focus);
+              }}
+              className="mono mt-1 block w-full truncate text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+              title={`Open ${target.apiName}`}
+            >
+              {value}
+            </a>
+          );
+        };
+
         return (
           <>
             <ExportNotice mode={context?.mode ?? 'demo'} />
@@ -119,55 +186,86 @@ export function MappingExplorer({ context }: { context: WorkspaceContext | null 
             {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {mappings.length === 0 ? (
-              <Panel role="status" className="text-center text-sm text-ink-soft">
-                {isFamilyLoading(inventory, 'mappings')
-                  ? 'Mappings are still loading; matching results will appear here as batches arrive.'
-                  : 'No mappings match that search.'}
-              </Panel>
+              <EmptyState
+                title={isFamilyLoading(inventory, 'mappings') ? 'Mappings are still loading' : 'No mappings found'}
+                description={isFamilyLoading(inventory, 'mappings')
+                  ? 'Matching results will appear here as batches arrive.'
+                  : search.trim() !== ''
+                    ? 'No mappings match that search.'
+                    : 'This org returned no mappings.'}
+                icon="route"
+                action={search.trim() !== '' && !isFamilyLoading(inventory, 'mappings')
+                  ? <Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>
+                  : undefined}
+              />
             ) : (
               <PaginatedList
                 items={mappings}
                 pageSize={50}
-                getKey={(mapping, index) => mapping.apiName ?? `${mapping.sourceObject}-${mapping.targetObject}-${index}`}
+                getKey={(mapping) => mappingFocusKey(mapping)}
+                focusKey={focusedKey}
                 container={(children) => <div className="grid gap-4 xl:grid-cols-2">{children}</div>}
-                render={(mapping) => (
-                  <Panel padded={false}>
-                    <div className="p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Badge tone="neutral">Mapping</Badge>
-                        <span className="mono truncate text-ink-faint">{mapping.apiName ?? 'unnamed mapping'}</span>
-                      </div>
+                render={(mapping) => {
+                  const key = mappingFocusKey(mapping);
+                  const isFocused = sameFocusKey(key, focusedKey);
+                  return (
+                    <Panel
+                      padded={false}
+                      className={isFocused ? 'border-brand ring-1 ring-brand/30' : ''}
+                      data-focused={isFocused ? 'true' : undefined}
+                    >
+                      <div className="p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Badge tone="neutral">Mapping</Badge>
+                            {isFocused ? <Badge tone="brand">Opened from link</Badge> : null}
+                          </div>
+                          <span className="mono truncate text-ink-faint">{mapping.apiName ?? 'unnamed mapping'}</span>
+                        </div>
 
-                      <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-                        <div className="rounded-lg bg-surface-alt px-3 py-2.5">
-                          <p className="label-xs">Source</p>
-                          <p className="mono mt-1 truncate text-ink" title={mapping.sourceObject}>{mapping.sourceObject}</p>
+                        <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+                          <div className="rounded-lg bg-surface-alt px-3 py-2.5">
+                            <p className="label-xs">Source</p>
+                            <ObjectName kind="dlo" value={mapping.sourceObject} />
+                          </div>
+                          <Icon name="arrowRight" size={18} className="mx-auto rotate-90 text-brand sm:rotate-0" />
+                          <div className="rounded-lg bg-surface-alt px-3 py-2.5">
+                            <p className="label-xs">Target</p>
+                            <ObjectName kind="dmo" value={mapping.targetObject} />
+                          </div>
                         </div>
-                        <Icon name="arrowRight" size={18} className="mx-auto rotate-90 text-brand sm:rotate-0" />
-                        <div className="rounded-lg bg-surface-alt px-3 py-2.5">
-                          <p className="label-xs">Target</p>
-                          <p className="mono mt-1 truncate text-ink" title={mapping.targetObject}>{mapping.targetObject}</p>
-                        </div>
-                      </div>
 
-                      <details className="group mt-4">
-                        <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg border border-line-strong px-3 py-2 text-sm font-medium text-ink hover:bg-surface-alt [&::-webkit-details-marker]:hidden">
-                          <span>{mapping.fieldMappings.length} field mappings</span>
-                          <Icon name="chevronDown" size={16} className="text-ink-soft transition-transform group-open:rotate-180" />
-                        </summary>
-                        <div className="mt-3 overflow-x-auto rounded-lg border border-line">
-                          <DataTable
-                            columns={fieldColumns}
-                            rows={mapping.fieldMappings}
-                            getRowKey={(field) => `${field.sourceField}-${field.targetField}`}
-                            ariaLabel="Field mappings"
-                            pageSize={50}
-                          />
-                        </div>
-                      </details>
-                    </div>
-                  </Panel>
-                )}
+                        <details
+                          className="group mt-4"
+                          open={expanded.has(key)}
+                          onToggle={(event) => {
+                            const isOpen = event.currentTarget.open;
+                            setExpanded((current) => {
+                              const next = new Set(current);
+                              if (isOpen) next.add(key);
+                              else next.delete(key);
+                              return next;
+                            });
+                          }}
+                        >
+                          <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg border border-line-strong px-3 py-2 text-sm font-medium text-ink hover:bg-surface-alt [&::-webkit-details-marker]:hidden">
+                            <span>{mapping.fieldMappings.length} field mappings</span>
+                            <Icon name="chevronDown" size={16} className="text-ink-soft transition-transform group-open:rotate-180" />
+                          </summary>
+                          <div className="mt-3 overflow-x-auto rounded-lg border border-line">
+                            <DataTable
+                              columns={fieldColumns}
+                              rows={mapping.fieldMappings}
+                              getRowKey={(field) => `${field.sourceField}-${field.targetField}`}
+                              ariaLabel="Field mappings"
+                              pageSize={50}
+                            />
+                          </div>
+                        </details>
+                      </div>
+                    </Panel>
+                  );
+                }}
               />
             )}
           </>

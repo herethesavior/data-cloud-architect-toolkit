@@ -28,6 +28,14 @@ import { ExportNotice } from '../components/ExportNotice.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, DataTable, PaginatedList, Panel, SectionHeading } from '../components/ui/index.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+  sameFocusKey,
+} from '../lib/focusLink.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import { pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 import {
@@ -73,9 +81,20 @@ interface ErdViewProps {
   inventory: InventorySnapshot;
   freshness: ReactNode;
   onNavigate: (page: Page) => void;
+  focusObject?: FocusObject | null;
+  onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
-function ErdExplorerView({ context, inventory, freshness, onNavigate }: ErdViewProps) {
+function ErdExplorerView({
+  context,
+  inventory,
+  freshness,
+  onNavigate,
+  focusObject,
+  onFocusHandled,
+  onFocusObject,
+}: ErdViewProps) {
   const contextId = context?.contextId ?? 'none';
   const [initial] = useState(() => loadErdViewState(contextId));
   const [filter, setFilter] = useState<ErdCertaintyFilter>(initial.filter);
@@ -204,6 +223,43 @@ function ErdExplorerView({ context, inventory, freshness, onNavigate }: ErdViewP
     setEdges((current) => current.map((candidate) => ({ ...candidate, selected: candidate.id === id })));
     setNodes((current) => current.map((node) => ({ ...node, selected: node.id === edge.source })));
   }, [edges, setEdges, setNodes]);
+
+  const pendingFocusRef = useRef<{ kind: 'relationship' | 'dmo'; id: string } | null>(null);
+  const focusHandledRef = useRef(onFocusHandled);
+  focusHandledRef.current = onFocusHandled;
+
+  // A cross-family link must reach its node or edge even when the certainty
+  // filter would hide the relationship. Reset the filter, then focus it once
+  // the rebuilt canvas contains the id.
+  useEffect(() => {
+    if (!focusObject || (focusObject.kind !== 'relationship' && focusObject.kind !== 'dmo')) return;
+    const targetId = focusObject.kind === 'relationship'
+      ? graph.edges.find((edge) => sameFocusKey(edge.id, focusObject.apiName))?.id
+      : graph.nodes.find((node) => sameFocusKey(node.id, focusObject.apiName))?.id;
+    if (targetId) {
+      pendingFocusRef.current = { kind: focusObject.kind, id: targetId };
+      if (focusObject.kind === 'relationship') setFilter('all');
+      setSearch('');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
+      setMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
+    }
+  }, [focusObject, graph, inventory]);
+
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    if (pending.kind === 'dmo') {
+      if (!nodes.some((node) => node.id === pending.id)) return;
+      pendingFocusRef.current = null;
+      focusNode(pending.id);
+    } else {
+      if (!edges.some((edge) => edge.id === pending.id)) return;
+      pendingFocusRef.current = null;
+      focusEdge(pending.id);
+    }
+  }, [nodes, edges, focusNode, focusEdge]);
 
   const handleSelectionChange = useCallback(({ nodes: selectedNodes, edges: selectedEdges }: OnSelectionChangeParams<ErdObjectNode, ErdRelationshipEdge>) => {
     if (selectedNodes[0]) setSelectedNodeId(selectedNodes[0].id);
@@ -650,6 +706,21 @@ function ErdExplorerView({ context, inventory, freshness, onNavigate }: ErdViewP
                   pageSize={50}
                 />
               </div>
+              <a
+                href={focusHref('dmos', { kind: 'dmo', apiName: selectedObject.apiName })}
+                onClick={(event) => {
+                  if (!onFocusObject) {
+                    navigateFromLink(event, 'dmos', onNavigate);
+                    return;
+                  }
+                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onFocusObject({ kind: 'dmo', apiName: selectedObject.apiName });
+                }}
+                className="text-xs font-semibold text-brand underline underline-offset-2"
+              >
+                Open in DMO Explorer →
+              </a>
               {selectedEdge ? (() => {
                 const href = `${pagePath('change-impact')}?target=${encodeURIComponent(`relationship:${selectedEdge.id}`)}`;
                 return (
@@ -690,13 +761,33 @@ function ErdExplorerView({ context, inventory, freshness, onNavigate }: ErdViewP
   );
 }
 
-export function ErdExplorer({ context, onNavigate }: { context: WorkspaceContext | null; onNavigate: (page: Page) => void }) {
+export function ErdExplorer({
+  context,
+  onNavigate,
+  focusObject,
+  onFocusHandled,
+  onFocusObject,
+}: {
+  context: WorkspaceContext | null;
+  onNavigate: (page: Page) => void;
+  focusObject?: FocusObject | null;
+  onFocusHandled?: () => void;
+  onFocusObject?: (target: FocusObject) => void;
+}) {
   const query = useInventory(context);
   return (
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => (
         <ReactFlowProvider>
-          <ErdExplorerView context={context} inventory={inventory} freshness={freshness} onNavigate={onNavigate} />
+          <ErdExplorerView
+            context={context}
+            inventory={inventory}
+            freshness={freshness}
+            onNavigate={onNavigate}
+            focusObject={focusObject}
+            onFocusHandled={onFocusHandled}
+            onFocusObject={onFocusObject}
+          />
         </ReactFlowProvider>
       )}
     </InventoryBoundary>

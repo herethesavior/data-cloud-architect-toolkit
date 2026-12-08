@@ -88,4 +88,87 @@ describe('DataTable', () => {
     expect(screen.queryByText(/Page \d+ of \d+/)).not.toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'Filtered rows' })).getAllByRole('row')).toHaveLength(21);
   });
+
+  it('sorts a column ascending, descending, and numerically', async () => {
+    const sortableColumns = [
+      { key: 'name', header: 'Name', render: (row: Row) => row.name, sortValue: (row: Row) => row.name },
+      { key: 'count', header: 'Count', align: 'end' as const, render: (row: Row) => row.count, sortValue: (row: Row) => row.count },
+    ];
+    const unsorted: Row[] = [
+      { name: 'Zulu', count: 2 },
+      { name: 'Alpha', count: 10 },
+      { name: 'Mike', count: 1 },
+    ];
+    render(<DataTable columns={sortableColumns} rows={unsorted} getRowKey={(row) => row.name} ariaLabel="Sortable rows" />);
+    const rowNames = () => within(screen.getByRole('table', { name: 'Sortable rows' }))
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0]!.textContent);
+
+    const nameHeader = screen.getByRole('columnheader', { name: 'Name' });
+    expect(nameHeader).toHaveAttribute('aria-sort', 'none');
+    await userEvent.click(within(nameHeader).getByRole('button'));
+    expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
+    expect(rowNames()).toEqual(['Alpha', 'Mike', 'Zulu']);
+
+    await userEvent.click(within(nameHeader).getByRole('button'));
+    expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
+    expect(rowNames()).toEqual(['Zulu', 'Mike', 'Alpha']);
+
+    // Numeric keys compare as numbers: 1, 2, 10, not 1, 10, 2.
+    await userEvent.click(within(screen.getByRole('columnheader', { name: 'Count' })).getByRole('button'));
+    expect(rowNames()).toEqual(['Mike', 'Zulu', 'Alpha']);
+  });
+
+  it('returns to the first page when the sort order changes', async () => {
+    const manyRows = Array.from({ length: 120 }, (_, index) => ({ name: `Row ${index}`, count: index }));
+    const sortableColumns = [
+      { key: 'name', header: 'Name', render: (row: Row) => row.name, sortValue: (row: Row) => row.name },
+    ];
+    render(
+      <DataTable columns={sortableColumns} rows={manyRows} getRowKey={(row) => row.name} ariaLabel="Sorted pages" pageSize={100} />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+  });
+
+  it('keeps missing values last when sorting in either direction', async () => {
+    interface NullableRow { name: string; count: number | null }
+    const nullableColumns = [
+      { key: 'name', header: 'Name', render: (row: NullableRow) => row.name },
+      {
+        key: 'count',
+        header: 'Count',
+        render: (row: NullableRow) => row.count ?? '-',
+        sortValue: (row: NullableRow) => row.count,
+      },
+    ];
+    const values: NullableRow[] = [
+      { name: 'Missing', count: null },
+      { name: 'Two', count: 2 },
+      { name: 'One', count: 1 },
+    ];
+    render(<DataTable columns={nullableColumns} rows={values} getRowKey={(row) => row.name} ariaLabel="Nullable rows" />);
+    const rowNames = () => within(screen.getByRole('table', { name: 'Nullable rows' }))
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0]!.textContent);
+
+    const countHeader = screen.getByRole('columnheader', { name: 'Count' });
+    await userEvent.click(within(countHeader).getByRole('button'));
+    expect(rowNames()).toEqual(['One', 'Two', 'Missing']);
+
+    await userEvent.click(within(countHeader).getByRole('button'));
+    expect(rowNames()).toEqual(['Two', 'One', 'Missing']);
+  });
+
+  it('leaves columns without a sort key as plain headers', () => {
+    render(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.name} ariaLabel="Plain rows" />);
+
+    expect(within(screen.getByRole('columnheader', { name: 'Name' })).queryByRole('button')).toBeNull();
+  });
 });

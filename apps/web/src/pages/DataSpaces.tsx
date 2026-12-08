@@ -10,16 +10,22 @@ import { countInDataSpace, countStreamsInDataSpace, filterByQuery, sameName } fr
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { EmptyState } from '../components/DataStates.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
+import { Badge, Button, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
+import { focusHref, pageForFocus } from '../lib/focusLink.ts';
 import { useInventory } from '../lib/useInventory.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 
 const formatLabels = { csv: 'CSV', json: 'JSON', markdown: 'Markdown' } as const;
 
-export function DataSpaces({ context }: { context: WorkspaceContext | null }) {
+export function DataSpaces({ context, onFocusObject }: {
+  context: WorkspaceContext | null;
+  onFocusObject?: (target: FocusObject) => void;
+}) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
@@ -102,11 +108,18 @@ export function DataSpaces({ context }: { context: WorkspaceContext | null }) {
             {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {spaces.length === 0 ? (
-              <Panel role="status" className="text-center text-sm text-ink-soft">
-                {isFamilyLoading(inventory, 'data-spaces')
-                  ? 'Data spaces are still loading; matching results will appear here as batches arrive.'
-                  : 'No data spaces match that search.'}
-              </Panel>
+              <EmptyState
+                title={isFamilyLoading(inventory, 'data-spaces') ? 'Data spaces are still loading' : 'No data spaces found'}
+                description={isFamilyLoading(inventory, 'data-spaces')
+                  ? 'Matching results will appear here as batches arrive.'
+                  : search.trim() !== ''
+                    ? 'No data spaces match that search.'
+                    : 'This org returned no data spaces.'}
+                icon="layers"
+                action={search.trim() !== '' && !isFamilyLoading(inventory, 'data-spaces')
+                  ? <Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>
+                  : undefined}
+              />
             ) : (
               <PaginatedList
                 items={spaces}
@@ -116,8 +129,12 @@ export function DataSpaces({ context }: { context: WorkspaceContext | null }) {
                 render={(space) => {
                   const counts = countsFor(space.apiName);
                   const linkedObjects = [
-                    ...inventory.dlos.filter((object) => sameName(object.dataSpace, space.apiName)).map((object) => object.label ?? object.apiName),
-                    ...inventory.dmos.filter((object) => sameName(object.dataSpace, space.apiName)).map((object) => object.label ?? object.apiName),
+                    ...inventory.dlos
+                      .filter((object) => sameName(object.dataSpace, space.apiName))
+                      .map((object) => ({ kind: 'dlo' as const, apiName: object.apiName, label: object.label ?? object.apiName })),
+                    ...inventory.dmos
+                      .filter((object) => sameName(object.dataSpace, space.apiName))
+                      .map((object) => ({ kind: 'dmo' as const, apiName: object.apiName, label: object.label ?? object.apiName })),
                   ];
 
                   return (
@@ -156,12 +173,25 @@ export function DataSpaces({ context }: { context: WorkspaceContext | null }) {
                         ) : (
                           <PaginatedList
                             items={linkedObjects}
-                            pageSize={20}
-                            getKey={(object) => object}
+                            pageSize={8}
+                            getKey={(object) => `${object.kind}:${object.apiName}`}
                             container={(children) => <div className="flex flex-wrap gap-1.5">{children}</div>}
-                            render={(object) => (
+                            render={(object) => onFocusObject ? (
+                              <a
+                                href={focusHref(pageForFocus({ kind: object.kind, apiName: object.apiName }), { kind: object.kind, apiName: object.apiName })}
+                                onClick={(event) => {
+                                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                                  event.preventDefault();
+                                  onFocusObject({ kind: object.kind, apiName: object.apiName });
+                                }}
+                                className="rounded-md border border-line bg-surface-alt px-2 py-1 text-xs text-ink-soft transition-colors hover:border-brand hover:text-brand"
+                                title={`Open ${object.apiName}`}
+                              >
+                                <span className="font-semibold text-ink-faint">{object.kind.toUpperCase()}</span> {object.label}
+                              </a>
+                            ) : (
                               <span className="rounded-md border border-line bg-surface-alt px-2 py-1 text-xs text-ink-soft">
-                                {object}
+                                <span className="font-semibold text-ink-faint">{object.kind.toUpperCase()}</span> {object.label}
                               </span>
                             )}
                           />

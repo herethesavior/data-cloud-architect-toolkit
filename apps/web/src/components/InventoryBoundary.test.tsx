@@ -12,6 +12,7 @@ import { InventoryBoundary } from './InventoryBoundary.tsx';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import type { InventoryActions } from '../lib/inventoryActions.tsx';
 import { refreshScopeForPage } from '../lib/refreshScope.ts';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
 import { DloExplorer } from './ObjectExplorer.tsx';
 
@@ -121,6 +122,9 @@ function renderExplorer(
   resumeDiscovery = vi.fn(),
   seedCache = false,
   actionOverrides: Partial<InventoryActions> = {},
+  onFocusObject = vi.fn(),
+  focusObject: FocusObject | null = null,
+  onFocusHandled = vi.fn(),
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (seedCache) queryClient.setQueryData(['inventory', context.contextId], snapshot);
@@ -142,7 +146,7 @@ function renderExplorer(
         isResumingDiscovery: false,
         ...actionOverrides,
       }}>
-        <DloExplorer context={context} />
+        <DloExplorer context={context} onFocusObject={onFocusObject} focusObject={focusObject} onFocusHandled={onFocusHandled} />
       </InventoryActionsProvider>
     </QueryClientProvider>,
   );
@@ -164,6 +168,98 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getAllByText('Account_DLO__dll').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('inventory-refresh-skeleton')).not.toBeInTheDocument();
     expect(screen.getAllByRole('img', { name: /inventory.*loading/i }).length).toBeGreaterThan(0);
+  });
+
+  it('offers to clear search and filters when nothing matches', async () => {
+    renderExplorer(snapshotFor('complete'));
+    const search = await screen.findByRole('searchbox', { name: 'Search DLO Explorer' });
+
+    await userEvent.type(search, 'no-such-object-anywhere');
+    expect(screen.queryByText('Account_DLO__dll')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+
+    expect(search).toHaveValue('');
+    expect(screen.getAllByText('Account_DLO__dll').length).toBeGreaterThan(0);
+  });
+
+  it('does not offer to clear filters when the org simply has no objects', async () => {
+    const snapshot = snapshotFor('complete');
+    snapshot.dlos = [];
+    snapshot.capabilities = snapshot.capabilities.map((capability) => capability.family === 'dlos'
+      ? { ...capability, status: 'available' as const, itemCount: 0 }
+      : capability);
+    renderExplorer(snapshot);
+
+    expect(await screen.findByText('No objects found')).toBeInTheDocument();
+    expect(screen.getByText('This org returned no DLOs for this family.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear search and filters' })).not.toBeInTheDocument();
+  });
+
+  it('summarises the current result and jumps from a connection to its tab', async () => {
+    renderExplorer(snapshotFor('complete'));
+    const summary = await screen.findByTestId('inventory-summary');
+    const stat = (label: string) => within(summary).getByText(label).nextElementSibling?.textContent;
+    expect(stat('Objects')).toBe('2');
+    expect(stat('Mapped')).toMatch(/of 2$/);
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]!);
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.click(within(drawer).getByRole('button', { name: /^Mappings/ }));
+
+    expect(within(drawer).getByRole('tab', { name: /Mappings/ })).toHaveAttribute('aria-selected', 'true');
+
+    // Reopening the same object must start from Overview again.
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]!);
+    expect(within(await screen.findByRole('dialog')).getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('opens a connected object from the drawer', async () => {
+    const onFocusObject = vi.fn();
+    renderExplorer(snapshotFor('complete'), vi.fn(), false, {}, onFocusObject);
+    await screen.findAllByRole('button', { name: 'Details' });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]!);
+    const drawer = await screen.findByRole('dialog');
+    await userEvent.click(within(drawer).getByRole('tab', { name: /Mappings/ }));
+
+    const linkedObject = within(drawer).getAllByTitle(/^Open /)[0]!;
+    // A real link, so modified clicks and copy-link work like any other link.
+    expect(linkedObject).toHaveAttribute('href', expect.stringContaining('focus='));
+    await userEvent.click(linkedObject);
+
+    expect(onFocusObject).toHaveBeenCalledWith(expect.objectContaining({ kind: 'dlo' }));
+  });
+
+  it('focuses an object even when the requested name uses different casing', async () => {
+    renderExplorer(
+      snapshotFor('complete'),
+      vi.fn(),
+      false,
+      {},
+      vi.fn(),
+      { kind: 'dlo', apiName: 'ACCOUNT_DLO__DLL' },
+    );
+
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getAllByText(/Account_DLO__dll/).length).toBeGreaterThan(0);
+  });
+
+  it('explains a settled snapshot that does not contain the linked object', async () => {
+    const onFocusHandled = vi.fn();
+    renderExplorer(
+      snapshotFor('complete'),
+      vi.fn(),
+      false,
+      {},
+      vi.fn(),
+      { kind: 'dlo', apiName: 'Missing_DLO__dll' },
+      onFocusHandled,
+    );
+
+    expect(await screen.findByText(/isn't in the current snapshot/)).toBeInTheDocument();
+    expect(onFocusHandled).toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('explains a static DMO count with its active lookup phase and elapsed time', async () => {

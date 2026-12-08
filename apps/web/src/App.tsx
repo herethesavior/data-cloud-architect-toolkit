@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsRestoring, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { BridgeStatus, InventorySnapshot, OrgSummary, ResourceFamily, SessionInfo } from '@dcat/core';
+import type { BridgeStatus, DataMapping, InventorySnapshot, OrgSummary, ResourceFamily, SessionInfo } from '@dcat/core';
 import { api, ApiError, getSession, setCachedSession } from './lib/api.ts';
 import type { InventoryRequestOptions } from './lib/api.ts';
 import { bridgeStatusPollIntervalMs, preserveBridgeRepairFlag } from './lib/bridgeStatus.ts';
@@ -33,6 +33,7 @@ import { useTheme } from './lib/useTheme.ts';
 import { usePageMetadata } from './lib/seo.ts';
 import { useInventory } from './lib/useInventory.ts';
 import type { FocusObject } from './lib/objectDetail.ts';
+import { encodeFocus, FOCUS_QUERY_PARAM, mappingFocusKey, pageForFocus, readFocus } from './lib/focusLink.ts';
 import { clearWorkspaceCaches, createWorkspaceContext, invalidateWorkspaceState, orgsQueryKey } from './lib/workspace.ts';
 import type { WorkspaceContext, WorkspaceMode } from './lib/workspace.ts';
 import { AppShell } from './components/AppShell.tsx';
@@ -121,25 +122,52 @@ export function App() {
   const [dataEpoch, setDataEpoch] = useState(0);
   // Only a full erase changes this; a cache clear must not reset the sidebar.
   const [preferencesEpoch, setPreferencesEpoch] = useState(0);
-  const [focusObject, setFocusObject] = useState<FocusObject | null>(null);
+  const [focusObject, setFocusObject] = useState<FocusObject | null>(() => readFocus());
 
   const pageRef = useRef(page);
   pageRef.current = page;
   const refreshScope = useMemo(() => refreshScopeForPage(page), [page]);
-  const navigate = useCallback((nextPage: Page) => {
-    // Help tabs use ?topic= while the user stays on Help. Leaving that query
-    // on other paths makes a later Help visit reopen an old tab, so drop it
-    // only when actually changing pages.
-    if (nextPage !== pageRef.current) {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('topic')) {
-        url.searchParams.delete('topic');
-        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  /**
+   * All page navigation goes through one writer so a cross-family focus travels
+   * with the URL. A plain href still opens the exact item; this path keeps the
+   * same target for back/forward and removes stale page-owned parameters.
+   */
+  const go = useCallback((nextPage: Page, focus: FocusObject | null) => {
+    const changingPage = nextPage !== pageRef.current;
+    const url = new URL(window.location.href);
+    if (changingPage) {
+      // Help tabs and change-impact scope belong to their own page. Carrying
+      // them into another view makes a later return reopen stale state.
+      url.searchParams.delete('topic');
+      if (pageRef.current === 'change-impact') {
+        url.searchParams.delete('target');
+        url.searchParams.delete('direction');
+        url.searchParams.delete('depth');
       }
     }
+    if (focus) url.searchParams.set(FOCUS_QUERY_PARAM, encodeFocus(focus));
+    else url.searchParams.delete(FOCUS_QUERY_PARAM);
+    url.pathname = pagePath(nextPage);
+    url.hash = '';
+    const next = `${url.pathname}${url.search}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.pushState(null, '', next);
     setPage(nextPage);
-    writePagePath(nextPage);
+    setFocusObject(focus);
   }, []);
+  const navigate = useCallback((nextPage: Page) => go(nextPage, null), [go]);
+
+  /**
+   * Drop a handled focus from the URL without a history entry. State-only
+   * clears (mode switch, hiding the selected org) would otherwise leave a
+   * stale `?focus=` that a reload or shared link silently replays.
+   */
+  const clearFocusParamFromUrl = () => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(FOCUS_QUERY_PARAM)) return;
+    url.searchParams.delete(FOCUS_QUERY_PARAM);
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  };
 
   usePageMetadata(page);
 
@@ -288,6 +316,7 @@ export function App() {
         refreshInventory.reset();
         resumeInventory.reset();
         setFocusObject(null);
+        clearFocusParamFromUrl();
         if (persistPreferencesRef.current) setModePreference(requestedMode);
         setSelectedAlias(null);
         if (persistPreferencesRef.current) setSelectedOrg(null);
@@ -542,6 +571,7 @@ export function App() {
       if (hash.replace(/^#/, '').toLowerCase() === 'main-content') return;
       const nextPage = pageFromLocation(window.location);
       setPage(nextPage);
+      setFocusObject(readFocus(window.location.search));
       const needsCanonicalUrl =
         window.location.pathname !== pagePath(nextPage) || (Boolean(hash) && isLegacyPageHash(hash));
       if (needsCanonicalUrl) writePagePath(nextPage, 'replace');
@@ -622,6 +652,7 @@ export function App() {
     if (selectedAlias === alias) {
       resetWorkspaceState(null);
       setFocusObject(null);
+      clearFocusParamFromUrl();
       setSelectedAlias(null);
       setSelectedOrg(null);
     }
@@ -653,20 +684,18 @@ export function App() {
   toggleModeRef.current = toggleMode;
   retryModeRef.current = retryMode;
 
+  /** Open a specific item in its family, from search or a cross-link. */
+  const openTarget = (target: FocusObject) => {
+    go(pageForFocus(target), target);
+  };
+
   const selectSearchResult = (result: CommandResult) => {
-    if (result.kind === 'stream') {
-      setFocusObject({ kind: 'stream', apiName: result.apiName });
-      navigate('data-streams');
-      return;
+    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform') {
+      openTarget({ kind: result.kind, apiName: result.apiName });
+    } else if (result.kind === 'mapping') {
+      const mapping = result.raw as DataMapping;
+      openTarget({ kind: 'mapping', apiName: mappingFocusKey(mapping) });
     }
-    if (result.kind === 'transform') {
-      setFocusObject({ kind: 'transform', apiName: result.apiName });
-      navigate('data-transforms');
-      return;
-    }
-    if (result.kind !== 'dlo' && result.kind !== 'dmo') return;
-    setFocusObject({ kind: result.kind, apiName: result.apiName });
-    navigate(result.kind === 'dlo' ? 'dlos' : 'dmos');
   };
 
   const content = (() => {
@@ -696,19 +725,27 @@ export function App() {
           />
         );
       case 'data-spaces':
-        return <DataSpaces context={context} />;
+        return <DataSpaces context={context} onFocusObject={openTarget} />;
       case 'dlos':
-        return <DloExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} />;
+        return <DloExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'dmos':
-        return <DmoExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} />;
+        return <DmoExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'mappings':
-        return <MappingExplorer context={context} />;
+        return (
+          <MappingExplorer
+            context={context}
+            focusObject={focusObject}
+            onFocusHandled={() => setFocusObject(null)}
+            onFocusObject={openTarget}
+          />
+        );
       case 'data-streams':
         return (
           <DataStreamExplorer
             context={context}
             focusObject={focusObject}
             onFocusHandled={() => setFocusObject(null)}
+            onFocusObject={openTarget}
           />
         );
       case 'data-transforms':
@@ -717,16 +754,33 @@ export function App() {
             context={context}
             focusObject={focusObject}
             onFocusHandled={() => setFocusObject(null)}
+            onFocusObject={openTarget}
           />
         );
       case 'erd':
-        return <ErdExplorer context={context} onNavigate={navigate} />;
+        return (
+          <ErdExplorer
+            context={context}
+            focusObject={focusObject}
+            onFocusHandled={() => setFocusObject(null)}
+            onFocusObject={openTarget}
+            onNavigate={navigate}
+          />
+        );
       case 'lineage':
-        return <DataLineageExplorer context={context} onNavigate={navigate} />;
+        return (
+          <DataLineageExplorer
+            context={context}
+            focusObject={focusObject}
+            onFocusHandled={() => setFocusObject(null)}
+            onFocusObject={openTarget}
+            onNavigate={navigate}
+          />
+        );
       case 'change-impact':
-        return <ChangeImpactAnalyzer context={context} onNavigate={navigate} />;
+        return <ChangeImpactAnalyzer context={context} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'dictionary':
-        return <DataDictionary context={context} onNavigate={navigate} />;
+        return <DataDictionary context={context} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'help':
         return <HelpPage onNavigate={navigate} />;
       case 'about':
