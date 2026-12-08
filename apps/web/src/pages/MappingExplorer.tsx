@@ -8,7 +8,15 @@ import {
 } from '@dcat/exporters';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, sameName } from '../lib/inventory.ts';
-import { mappingFocusKey, sameFocusKey } from '../lib/focusLink.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+  mappingFocusKey,
+  pageForFocus,
+  sameFocusKey,
+} from '../lib/focusLink.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
@@ -69,8 +77,12 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
       setFocusedKey(key);
       setExpanded((current) => new Set(current).add(key));
       setSearch('');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
+      // Settled snapshot without the mapping: say so instead of landing silently.
+      setMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
     }
-    focusHandledRef.current?.();
   }, [focusObject, query.isSuccess, query.data]);
 
   useEffect(() => {
@@ -137,15 +149,20 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
           if (!onFocusObject || !target) {
             return <p className="mono mt-1 truncate text-ink" title={value}>{value}</p>;
           }
+          const focus: FocusObject = { kind, apiName: target.apiName };
           return (
-            <button
-              type="button"
-              onClick={() => onFocusObject({ kind, apiName: target.apiName })}
+            <a
+              href={focusHref(pageForFocus(focus), focus)}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onFocusObject(focus);
+              }}
               className="mono mt-1 block w-full truncate text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
               title={`Open ${target.apiName}`}
             >
               {value}
-            </button>
+            </a>
           );
         };
 

@@ -9,8 +9,11 @@ export interface DataTableColumn<T> {
   hideBelow?: 'sm' | 'md' | 'lg';
   align?: 'start' | 'end';
   cellClassName?: string;
-  /** Provide a sort key to make this column sortable from its header. */
-  sortValue?: (row: T) => string | number;
+  /**
+   * Provide a sort key to make this column sortable from its header.
+   * Return null for a missing value; it sorts last in both directions.
+   */
+  sortValue?: (row: T) => string | number | null;
 }
 
 interface DataTableProps<T> {
@@ -34,9 +37,19 @@ interface SortState {
   direction: 'asc' | 'desc';
 }
 
-function compareValues(left: string | number, right: string | number): number {
-  if (typeof left === 'number' && typeof right === 'number') return left - right;
-  return String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
+function compareValues(
+  left: string | number | null,
+  right: string | number | null,
+  direction: SortState['direction'],
+): number {
+  // Missing values stay last whichever way the column is sorted.
+  if (left === null && right === null) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  const compared = typeof left === 'number' && typeof right === 'number'
+    ? left - right
+    : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
+  return compared * (direction === 'asc' ? 1 : -1);
 }
 
 export function DataTable<T>({
@@ -53,7 +66,8 @@ export function DataTable<T>({
     ? [...rows].sort((left, right) => compareValues(
         sortColumn.sortValue!(left),
         sortColumn.sortValue!(right),
-      ) * (sort.direction === 'asc' ? 1 : -1))
+        sort.direction,
+      ))
     : rows;
   const { page, totalPages, goPrevious, goNext } = usePagination(
     orderedRows.length,

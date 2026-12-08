@@ -28,7 +28,13 @@ import { ExportNotice } from '../components/ExportNotice.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, DataTable, PaginatedList, Panel, SectionHeading } from '../components/ui/index.ts';
-import { focusHref, sameFocusKey } from '../lib/focusLink.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+  sameFocusKey,
+} from '../lib/focusLink.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
@@ -234,9 +240,12 @@ function ErdExplorerView({
       pendingFocusRef.current = { kind: focusObject.kind, id: targetId };
       if (focusObject.kind === 'relationship') setFilter('all');
       setSearch('');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
+      setMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
     }
-    focusHandledRef.current?.();
-  }, [focusObject, graph]);
+  }, [focusObject, graph, inventory]);
 
   useEffect(() => {
     const pending = pendingFocusRef.current;

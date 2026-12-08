@@ -1,5 +1,6 @@
-import type { DataMapping } from '@dcat/core';
+import type { DataMapping, InventorySnapshot, ResourceFamily } from '@dcat/core';
 import type { ImpactItem, LineageEdge, LineageNode } from '@dcat/exporters';
+import { isFamilyLoading } from './inventoryDisplay.ts';
 import { sameName } from './inventory.ts';
 import type { FocusKind, FocusObject } from './objectDetail.ts';
 import { pagePath } from '../navigation.ts';
@@ -135,4 +136,33 @@ export function focusForImpactItem(item: ImpactItem): FocusObject | null {
 /** Case-insensitive match for API names and ids that came from metadata. */
 export function sameFocusKey(left: string | null | undefined, right: string | null | undefined): boolean {
   return sameName(left, right);
+}
+
+/** Families whose batches can still deliver the record a focus target names. */
+export function familiesForFocusKind(kind: FocusKind): readonly ResourceFamily[] {
+  if (kind === 'dlo') return ['dlos'];
+  if (kind === 'stream') return ['data-streams'];
+  if (kind === 'transform') return ['data-transforms'];
+  if (kind === 'mapping') return ['mappings'];
+  // Relationships are derived from DMOs; lineage steps can come from any family.
+  if (kind === 'relationship' || kind === 'dmo') return ['dmos'];
+  return ['dlos', 'dmos', 'mappings', 'data-streams', 'data-transforms'];
+}
+
+/**
+ * Progressive snapshots become query successes before their batches finish.
+ * A focus target may simply not have arrived yet, so explorers must keep the
+ * request pending while its family loads instead of discarding it.
+ */
+export function focusFamilyPending(
+  inventory: InventorySnapshot | null | undefined,
+  families: readonly ResourceFamily[],
+): boolean {
+  return Boolean(inventory && families.some((family) => isFamilyLoading(inventory, family)));
+}
+
+/** Honest explanation when a settled snapshot genuinely has no such record. */
+export function focusNotFoundMessage(focus: FocusObject): string {
+  return `Opened from link, but ${focus.apiName} isn't in the current snapshot. `
+    + 'It may belong to another org, or loading stopped before it arrived.';
 }

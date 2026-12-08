@@ -220,10 +220,13 @@ function AnalyzerView({
 
   useEffect(() => {
     if (!selectedId || selected) return;
+    // A progressive snapshot may simply not have delivered the target yet;
+    // only drop the id once the snapshot is settled enough to know it is gone.
+    if (!impactSnapshotComplete(inventory)) return;
     // Drop a stale target id so the page does not claim impact for an object that is no longer in the snapshot.
     writeImpactParams({ target: null });
     setParams(readImpactParams());
-  }, [selectedId, selected]);
+  }, [selectedId, selected, inventory]);
 
   const analysis: ImpactAnalysis | null = useMemo(() => {
     if (!selected) return null;

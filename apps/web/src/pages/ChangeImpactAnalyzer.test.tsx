@@ -121,6 +121,18 @@ describe('ChangeImpactAnalyzer', () => {
     expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
   });
 
+  it('keeps a deep-linked target while the snapshot is still incomplete', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=object:missing:Nope');
+    const incomplete = structuredClone(demoInventory);
+    const capability = incomplete.capabilities.find((entry) => entry.family === 'mappings');
+    if (capability) capability.status = 'error';
+    renderAnalyzer(incomplete);
+
+    expect(await screen.findByRole('heading', { name: 'Change Impact Analyzer' })).toBeInTheDocument();
+    await screen.findByLabelText('Impact targets');
+    expect(window.location.search).toContain('target=');
+  });
+
   it('drops a stale deep-linked target id', async () => {
     window.history.replaceState(null, '', '/change-impact?target=object:missing:Nope');
     renderAnalyzer();

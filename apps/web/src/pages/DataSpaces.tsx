@@ -15,6 +15,7 @@ import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, Button, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
+import { focusHref, pageForFocus } from '../lib/focusLink.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
@@ -176,14 +177,18 @@ export function DataSpaces({ context, onFocusObject }: {
                             getKey={(object) => `${object.kind}:${object.apiName}`}
                             container={(children) => <div className="flex flex-wrap gap-1.5">{children}</div>}
                             render={(object) => onFocusObject ? (
-                              <button
-                                type="button"
-                                onClick={() => onFocusObject({ kind: object.kind, apiName: object.apiName })}
+                              <a
+                                href={focusHref(pageForFocus({ kind: object.kind, apiName: object.apiName }), { kind: object.kind, apiName: object.apiName })}
+                                onClick={(event) => {
+                                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                                  event.preventDefault();
+                                  onFocusObject({ kind: object.kind, apiName: object.apiName });
+                                }}
                                 className="rounded-md border border-line bg-surface-alt px-2 py-1 text-xs text-ink-soft transition-colors hover:border-brand hover:text-brand"
                                 title={`Open ${object.apiName}`}
                               >
                                 <span className="font-semibold text-ink-faint">{object.kind.toUpperCase()}</span> {object.label}
-                              </button>
+                              </a>
                             ) : (
                               <span className="rounded-md border border-line bg-surface-alt px-2 py-1 text-xs text-ink-soft">
                                 <span className="font-semibold text-ink-faint">{object.kind.toUpperCase()}</span> {object.label}

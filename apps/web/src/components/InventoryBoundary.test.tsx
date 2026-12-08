@@ -223,7 +223,10 @@ describe('InventoryBoundary progressive state', () => {
     const drawer = await screen.findByRole('dialog');
     await userEvent.click(within(drawer).getByRole('tab', { name: /Mappings/ }));
 
-    await userEvent.click(within(drawer).getAllByTitle(/^Open /)[0]!);
+    const linkedObject = within(drawer).getAllByTitle(/^Open /)[0]!;
+    // A real link, so modified clicks and copy-link work like any other link.
+    expect(linkedObject).toHaveAttribute('href', expect.stringContaining('focus='));
+    await userEvent.click(linkedObject);
 
     expect(onFocusObject).toHaveBeenCalledWith(expect.objectContaining({ kind: 'dlo' }));
   });
@@ -240,6 +243,23 @@ describe('InventoryBoundary progressive state', () => {
 
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getAllByText(/Account_DLO__dll/).length).toBeGreaterThan(0);
+  });
+
+  it('explains a settled snapshot that does not contain the linked object', async () => {
+    const onFocusHandled = vi.fn();
+    renderExplorer(
+      snapshotFor('complete'),
+      vi.fn(),
+      false,
+      {},
+      vi.fn(),
+      { kind: 'dlo', apiName: 'Missing_DLO__dll' },
+      onFocusHandled,
+    );
+
+    expect(await screen.findByText(/isn't in the current snapshot/)).toBeInTheDocument();
+    expect(onFocusHandled).toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('explains a static DMO count with its active lookup phase and elapsed time', async () => {

@@ -51,9 +51,12 @@ import {
 } from '../lib/lineageGraph.ts';
 import type { LineageFlowEdge, LineageFlowNode } from '../lib/lineageGraph.ts';
 import {
+  familiesForFocusKind,
+  focusFamilyPending,
   focusForLineageEdge,
   focusForLineageNode,
   focusHref,
+  focusNotFoundMessage,
   pageForFocus,
   sameFocusKey,
 } from '../lib/focusLink.ts';
@@ -300,9 +303,12 @@ function DataLineageExplorerView({
       setConfidences([...ALL_LINEAGE_CONFIDENCES]);
       setDataSpace(null);
       setSearch('');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
+      setMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
     }
-    focusHandledRef.current?.();
-  }, [focusObject, fullGraph]);
+  }, [focusObject, fullGraph, inventory]);
 
   useEffect(() => {
     const pending = pendingFocusRef.current;

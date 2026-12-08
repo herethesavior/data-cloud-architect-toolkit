@@ -9,12 +9,13 @@ afterEach(cleanup);
 
 const items = Array.from({ length: 120 }, (_, index) => `Item ${index}`);
 
-function renderList(values: string[]) {
+function renderList(values: string[], focusKey?: string | null) {
   return render(
     <PaginatedList
       items={values}
       pageSize={50}
       getKey={(value) => value}
+      focusKey={focusKey}
       container={(children) => <ul aria-label="Records">{children}</ul>}
       render={(value) => <li>{value}</li>}
       emptyMessage="No records to show."
@@ -37,6 +38,29 @@ describe('PaginatedList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(20);
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  });
+
+  it('jumps to the focused item page when a deep link arrives, without trapping paging', async () => {
+    const { rerender } = renderList(items);
+    expect(screen.getByText('Item 0')).toBeInTheDocument();
+
+    rerender(
+      <PaginatedList
+        items={items}
+        pageSize={50}
+        getKey={(value) => value}
+        focusKey="Item 119"
+        container={(children) => <ul aria-label="Records">{children}</ul>}
+        render={(value) => <li>{value}</li>}
+        emptyMessage="No records to show."
+      />,
+    );
+    expect(screen.getByText('Page 3 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Item 119')).toBeInTheDocument();
+    expect(screen.queryByText('Item 0')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(screen.getByText('Page 2 of 3')).toBeInTheDocument();
   });
 
   it('returns to a valid page when the result set shrinks and keeps empty state semantics', async () => {

@@ -979,7 +979,7 @@ test('a data space chip opens the linked object in its family', async ({ page })
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Spaces' }).click();
 
   // A new user's natural move: click the object name inside a space card.
-  const chip = page.locator('button[title^="Open "]').first();
+  const chip = page.locator('a[title^="Open "]').first();
   const target = ((await chip.getAttribute('title')) ?? '').replace(/^Open /, '');
   expect(target).not.toBe('');
 

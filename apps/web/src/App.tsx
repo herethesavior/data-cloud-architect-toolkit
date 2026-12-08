@@ -157,6 +157,18 @@ export function App() {
   }, []);
   const navigate = useCallback((nextPage: Page) => go(nextPage, null), [go]);
 
+  /**
+   * Drop a handled focus from the URL without a history entry. State-only
+   * clears (mode switch, hiding the selected org) would otherwise leave a
+   * stale `?focus=` that a reload or shared link silently replays.
+   */
+  const clearFocusParamFromUrl = () => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(FOCUS_QUERY_PARAM)) return;
+    url.searchParams.delete(FOCUS_QUERY_PARAM);
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  };
+
   usePageMetadata(page);
 
   const modeAppliedRef = useRef<string | null>(null);
@@ -304,6 +316,7 @@ export function App() {
         refreshInventory.reset();
         resumeInventory.reset();
         setFocusObject(null);
+        clearFocusParamFromUrl();
         if (persistPreferencesRef.current) setModePreference(requestedMode);
         setSelectedAlias(null);
         if (persistPreferencesRef.current) setSelectedOrg(null);
@@ -639,6 +652,7 @@ export function App() {
     if (selectedAlias === alias) {
       resetWorkspaceState(null);
       setFocusObject(null);
+      clearFocusParamFromUrl();
       setSelectedAlias(null);
       setSelectedOrg(null);
     }

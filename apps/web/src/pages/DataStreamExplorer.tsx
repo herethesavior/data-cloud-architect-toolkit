@@ -11,6 +11,12 @@ import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, Button, CopyButton, DataTable, DetailDrawer, PaginatedList, SearchField, Tabs } from '../components/ui/index.ts';
 import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+} from '../lib/focusLink.ts';
 import { filterByQuery, sameName } from '../lib/inventory.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
@@ -231,14 +237,17 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
 
   useEffect(() => {
     if (!focusObject || focusObject.kind !== 'stream' || !query.isSuccess) return;
-    const stream = query.data?.dataStreams.find((entry) => entry.apiName === focusObject.apiName);
+    const stream = query.data?.dataStreams.find((entry) => sameName(entry.apiName, focusObject.apiName));
     if (stream) {
       setSelectedKey(streamRowKey(stream));
       setSearch('');
       setStatusFilter('all');
       setSpaceFilter('all');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
+      setExportMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
     }
-    focusHandledRef.current?.();
   }, [focusObject, query.isSuccess, query.data]);
 
   return (
@@ -347,14 +356,18 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
             render: (stream) => (
               <div className="min-w-0">
                 {onFocusObject && stream.targetDlo && streamTargetKnown(inventory, stream) ? (
-                  <button
-                    type="button"
-                    onClick={() => onFocusObject({ kind: 'dlo', apiName: stream.targetDlo! })}
+                  <a
+                    href={focusHref('dlos', { kind: 'dlo', apiName: stream.targetDlo })}
+                    onClick={(event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                      event.preventDefault();
+                      onFocusObject({ kind: 'dlo', apiName: stream.targetDlo! });
+                    }}
                     className="mono break-all text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
                     title={`Open ${stream.targetDlo}`}
                   >
                     {stream.targetDlo}
-                  </button>
+                  </a>
                 ) : (
                   <p className="mono break-all text-ink">{streamValue(stream.targetDlo, 'Not named')}</p>
                 )}

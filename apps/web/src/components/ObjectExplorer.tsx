@@ -6,7 +6,14 @@ import {
   exportInventoryJson,
   exportInventoryMarkdown,
 } from '@dcat/exporters';
-import { mappingFocusKey } from '../lib/focusLink.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+  mappingFocusKey,
+  pageForFocus,
+} from '../lib/focusLink.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
 import { objectCategory, objectLinks, objectMarkdown } from '../lib/objectDetail.ts';
@@ -73,7 +80,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [space, setSpace] = useState('all');
-  const [selected, setSelected] = useState<ExplorerObject | null>(null);
+  // Store the selection key, not the object: deriving from the live snapshot
+  // keeps the drawer current as progressive batches and refreshes arrive.
+  const [selectedApiName, setSelectedApiName] = useState<string | null>(null);
   // Remember which tab was opened per object so a new selection always starts on Overview.
   const [detailTab, setDetailTab] = useState<{ apiName: string; tab: string } | null>(null);
   const [message, setMessage] = useState('');
@@ -88,11 +97,14 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
     // Cross-family links come from mapping metadata, whose casing can differ.
     const object = objects.find((entry) => sameName(entry.apiName, focusObject.apiName)) ?? null;
     if (object) {
-      setSelected(object);
+      setSelectedApiName(object.apiName);
       setSearch('');
       setSpace('all');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
+      setMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
     }
-    focusHandledRef.current?.();
   }, [focusObject, kind, query.isSuccess, query.data]);
 
   const isDlo = kind === 'dlo';
@@ -106,6 +118,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
       {(inventory, freshness) => {
         const objects: ExplorerObject[] = isDlo ? inventory.dlos : inventory.dmos;
         const capability = findCapability(inventory, isDlo ? 'dlos' : 'dmos');
+        const selected = selectedApiName
+          ? objects.find((object) => object.apiName === selectedApiName) ?? null
+          : null;
         const linksFor = (object: ExplorerObject) => objectLinks(inventory, object);
         const spaces = [...new Set(objects.map((object) => object.dataSpace).filter((value): value is string => Boolean(value)))].sort();
         const activeSpace = spaces.includes(space) ? space : 'all';
@@ -201,15 +216,20 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           if (!onFocusObject || !focusTargetExists(targetKind, apiName)) {
             return <span className={`${className} text-ink`}>{text}</span>;
           }
+          const focus: FocusObject = { kind: targetKind, apiName };
           return (
-            <button
-              type="button"
-              onClick={() => onFocusObject({ kind: targetKind, apiName })}
+            <a
+              href={focusHref(pageForFocus(focus), focus)}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onFocusObject(focus);
+              }}
               className={`break-all text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand ${className}`}
               title={`Open ${apiName}`}
             >
               {text}
-            </button>
+            </a>
           );
         };
         const impactHref = (targetId: string) => `${pagePath('change-impact')}?target=${encodeURIComponent(targetId)}`;
@@ -398,13 +418,17 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                         </div>
                         <p className="mt-1 text-xs text-ink-soft">{mapping.fieldMappings.length} field mappings</p>
                         {onFocusObject ? (
-                          <button
-                            type="button"
-                            onClick={() => onFocusObject({ kind: 'mapping', apiName: mappingFocusKey(mapping) })}
-                            className="mt-1 text-xs font-semibold text-brand underline underline-offset-2"
+                          <a
+                            href={focusHref('mappings', { kind: 'mapping', apiName: mappingFocusKey(mapping) })}
+                            onClick={(event) => {
+                              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                              event.preventDefault();
+                              onFocusObject({ kind: 'mapping', apiName: mappingFocusKey(mapping) });
+                            }}
+                            className="mt-1 inline-block text-xs font-semibold text-brand underline underline-offset-2"
                           >
                             Open mapping
-                          </button>
+                          </a>
                         ) : null}
                       </li>
                     )}
@@ -488,7 +512,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
             key: 'action',
             header: <span className="sr-only">Actions</span>,
             render: (object) => (
-              <Button variant="quiet" onClick={() => setSelected(object)} className="px-2 py-1 text-xs">
+              <Button variant="quiet" onClick={() => setSelectedApiName(object.apiName)} className="px-2 py-1 text-xs">
                 Details
               </Button>
             ),
@@ -587,7 +611,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   render={(object) => (
                     <button
                       type="button"
-                      onClick={() => setSelected(object)}
+                      onClick={() => setSelectedApiName(object.apiName)}
                       className="panel w-full p-4 text-left"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -635,7 +659,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 </>
               ) : undefined}
               onClose={() => {
-                setSelected(null);
+                setSelectedApiName(null);
                 setDetailTab(null);
               }}
             >

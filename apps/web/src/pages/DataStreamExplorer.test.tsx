@@ -19,6 +19,8 @@ const context = createWorkspaceContext('live', {
 function renderExplorer(
   inventory: InventorySnapshot = structuredClone(demoInventory),
   onFocusObject?: (target: FocusObject) => void,
+  focusObject?: FocusObject | null,
+  onFocusHandled = vi.fn(),
 ) {
   vi.spyOn(api, 'inventory').mockResolvedValue(inventory);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -36,7 +38,7 @@ function renderExplorer(
         isRefreshingInventory: false,
         refreshError: '',
       }}>
-        <DataStreamExplorer context={context} onFocusObject={onFocusObject} />
+        <DataStreamExplorer context={context} onFocusObject={onFocusObject} focusObject={focusObject} onFocusHandled={onFocusHandled} />
       </InventoryActionsProvider>
     </QueryClientProvider>,
   );
@@ -98,6 +100,18 @@ describe('Data Stream Explorer', () => {
 
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Raw Metadata' }));
     expect(within(dialog).getByText(/"apiName": "Accounts_Stream"/)).toBeInTheDocument();
+  });
+
+  it('opens a focused stream even when the linked name uses different casing', async () => {
+    const streamApiName = demoInventory.dataStreams[0]!.apiName;
+    renderExplorer(
+      structuredClone(demoInventory),
+      vi.fn(),
+      { kind: 'stream', apiName: streamApiName.toLowerCase() },
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(streamApiName);
   });
 
   it('explains a forbidden stream family instead of showing an empty inventory', async () => {

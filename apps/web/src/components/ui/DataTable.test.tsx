@@ -136,6 +136,36 @@ describe('DataTable', () => {
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
   });
 
+  it('keeps missing values last when sorting in either direction', async () => {
+    interface NullableRow { name: string; count: number | null }
+    const nullableColumns = [
+      { key: 'name', header: 'Name', render: (row: NullableRow) => row.name },
+      {
+        key: 'count',
+        header: 'Count',
+        render: (row: NullableRow) => row.count ?? '-',
+        sortValue: (row: NullableRow) => row.count,
+      },
+    ];
+    const values: NullableRow[] = [
+      { name: 'Missing', count: null },
+      { name: 'Two', count: 2 },
+      { name: 'One', count: 1 },
+    ];
+    render(<DataTable columns={nullableColumns} rows={values} getRowKey={(row) => row.name} ariaLabel="Nullable rows" />);
+    const rowNames = () => within(screen.getByRole('table', { name: 'Nullable rows' }))
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0]!.textContent);
+
+    const countHeader = screen.getByRole('columnheader', { name: 'Count' });
+    await userEvent.click(within(countHeader).getByRole('button'));
+    expect(rowNames()).toEqual(['One', 'Two', 'Missing']);
+
+    await userEvent.click(within(countHeader).getByRole('button'));
+    expect(rowNames()).toEqual(['Two', 'One', 'Missing']);
+  });
+
   it('leaves columns without a sort key as plain headers', () => {
     render(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.name} ariaLabel="Plain rows" />);
 

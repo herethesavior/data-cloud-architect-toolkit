@@ -11,9 +11,15 @@ import { PageIntro } from '../components/PageIntro.tsx';
 import { TransformDefinitionViewer } from '../components/transform/TransformDefinitionViewer.tsx';
 import { Badge, Button, CopyButton, DataTable, DetailDrawer, PaginatedList, SearchField, Tabs } from '../components/ui/index.ts';
 import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
-import { focusHref, pageForFocus } from '../lib/focusLink.ts';
+import {
+  familiesForFocusKind,
+  focusFamilyPending,
+  focusHref,
+  focusNotFoundMessage,
+  pageForFocus,
+} from '../lib/focusLink.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
-import { filterByQuery, safeDateText } from '../lib/inventory.ts';
+import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
 import { statusTone } from '../lib/statusTone.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
@@ -88,7 +94,8 @@ function ObjectRefList({ values, objects, empty, onFocusObject }: {
       getKey={(value) => value}
       container={(children) => <ul className="space-y-2">{children}</ul>}
       render={(value) => {
-        const match = objects.find((object) => object.apiName === value);
+        // Transform metadata can differ in casing from the inventory names.
+        const match = objects.find((object) => sameName(object.apiName, value));
         const focus: FocusObject | null = match ? { kind: match.kind, apiName: match.apiName } : null;
         return (
           <li className="rounded-lg border border-line bg-surface-alt px-3 py-2.5">
@@ -148,14 +155,14 @@ function runColumns(): DataTableColumn<TransformRun>[] {
       header: 'Duration',
       hideBelow: 'lg',
       align: 'end',
-      sortValue: (run) => run.durationMs ?? Number.MAX_SAFE_INTEGER,
+      sortValue: (run) => run.durationMs ?? null,
       render: (run) => typeof run.durationMs === 'number' ? `${run.durationMs} ms` : '-',
     },
     {
       key: 'records',
       header: 'Records',
       align: 'end',
-      sortValue: (run) => run.recordsProcessed ?? Number.MAX_SAFE_INTEGER,
+      sortValue: (run) => run.recordsProcessed ?? null,
       render: (run) => typeof run.recordsProcessed === 'number' ? run.recordsProcessed.toLocaleString() : '-',
     },
   ];
@@ -427,13 +434,16 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
 
   useEffect(() => {
     if (!focusObject || focusObject.kind !== 'transform' || !query.isSuccess) return;
-    const transform = query.data?.dataTransforms.find((entry) => entry.apiName === focusObject.apiName);
+    const transform = query.data?.dataTransforms.find((entry) => sameName(entry.apiName, focusObject.apiName));
     if (transform) {
       setSelectedApiName(transform.apiName);
       setSearch('');
       setType('all');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
+      setExportMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
     }
-    focusHandledRef.current?.();
   }, [focusObject, query.isSuccess, query.data]);
 
   return (
