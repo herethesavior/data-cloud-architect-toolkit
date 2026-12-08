@@ -157,7 +157,7 @@ async function openDemo(page: Page) {
   await page.goto('/');
 }
 
-const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v2';
+const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v3';
 
 async function readPersistedCache(page: Page): Promise<string | null> {
   return page.evaluate((key) => new Promise<string | null>((resolve, reject) => {
@@ -1478,6 +1478,33 @@ test('navigating pages does not restart a fully loaded live inventory with gappe
   expect(sessionCalls).toBe(1);
 });
 
+test('Audiences & Profiles lists deferred families, opens drawers, and links to Lineage', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Audiences & Profiles' }).click();
+  await expect(page.locator('h1')).toHaveText('Audiences & Profiles');
+
+  const segments = page.getByRole('table', { name: 'Segments results' });
+  await expect(segments.getByText('Engaged Accounts')).toBeVisible();
+  await segments.getByText('Engaged Accounts').click();
+  await expect(page.getByRole('dialog').getByText('Account_DMO__dlm')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'Profiles & insights' }).click();
+  await page.getByRole('tab', { name: 'Data Graphs' }).click();
+  await expect(page.getByRole('table', { name: 'Data Graphs results' }).getByText('Account_Engagement_Graph')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Data actions' }).click();
+  await page.getByRole('tab', { name: 'Data Actions' }).click();
+  await page.getByLabel('Search data actions').fill('order alert');
+  await expect(page.getByRole('table', { name: 'Data Actions results' }).getByText('Order Alert Action')).toBeVisible();
+
+  // The drawer links back into Lineage with the node selected.
+  await page.getByRole('table', { name: 'Data Actions results' }).getByText('Order Alert Action').click();
+  await page.getByRole('dialog').getByText('Open in Lineage').click();
+  await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
+  await expect(page.locator('.react-flow__node-lineageStep').getByText('Order Alert Action', { exact: true })).toBeVisible();
+});
+
 test('Data Lineage Explorer joins all metadata families and persists grounded filters', async ({ page }) => {
   await openDemo(page);
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
@@ -1502,15 +1529,15 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
   await page.getByRole('button', { name: 'Named in metadata', exact: true }).click();
-  await expect(page.getByText('42 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(42);
+  await expect(page.getByText('58 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(58);
   await expect(page.getByRole('button', { name: 'Derived by DCAT', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   await page.reload();
   await page.locator('.react-flow__node-lineageStep').first().waitFor();
   await expect(page.getByRole('button', { name: 'Named in metadata', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('42 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(42);
+  await expect(page.getByText('58 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(58);
 });
 
 test('Change Impact Analyzer shows grounded impact for a deep-linked target and supports scope controls', async ({ page }) => {

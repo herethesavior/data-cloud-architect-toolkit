@@ -20,6 +20,7 @@ import {
   attentionItems,
   data360NotEnabled,
   discoveryStages,
+  unavailableOptionalFamilies,
   resourceStatusMessage,
   retryableFamilyCount,
   statusLabel,
@@ -80,6 +81,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
         const retryableCount = retryableFamilyCount(inventory);
         const data360Unavailable = data360NotEnabled(inventory);
         const attentionWarnings = attentionItems(inventory);
+        const unavailableOptional = unavailableOptionalFamilies(inventory);
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
           if (format === 'csv') {
@@ -127,6 +129,12 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), page: 'mappings', icon: 'route' },
           { label: 'Streams', value: familyCount('data-streams', inventory.dataStreams.length), page: 'data-streams', icon: 'stream' },
           { label: 'Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), page: 'data-transforms', icon: 'sparkles' },
+          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), page: 'audiences', icon: 'layers' },
+          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), page: 'audiences', icon: 'stream' },
+          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), page: 'audiences', icon: 'graph' },
+          { label: 'Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), page: 'audiences', icon: 'graph' },
+          { label: 'Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), page: 'audiences', icon: 'sparkles' },
+          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), page: 'audiences', icon: 'sparkles' },
         ];
         const flowSteps: { label: string; value: string; icon: IconName }[] = [
           { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), icon: 'layers' },
@@ -135,6 +143,14 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), icon: 'route' },
           { label: 'Data Model Objects', value: familyCount('dmos', inventory.dmos.length), icon: 'cube' },
           { label: 'Data Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), icon: 'sparkles' },
+          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), icon: 'graph' },
+          { label: 'Data Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), icon: 'graph' },
+          { label: 'Data Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), icon: 'sparkles' },
+          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), icon: 'plug' },
+          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), icon: 'sparkles' },
+          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), icon: 'layers' },
+          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), icon: 'stream' },
+          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), icon: 'plug' },
         ];
         const quickLinks: { label: string; description: string; page: Page; icon: IconName }[] = [
           { label: 'Data Spaces', description: 'Boundaries and ownership', page: 'data-spaces', icon: 'layers' },
@@ -143,6 +159,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           { label: 'Mapping Explorer', description: 'Source-to-target lineage', page: 'mappings', icon: 'route' },
           { label: 'Data Stream Explorer', description: 'Ingestion streams and cadence', page: 'data-streams', icon: 'stream' },
           { label: 'Data Transform Explorer', description: 'Batch and streaming transforms', page: 'data-transforms', icon: 'sparkles' },
+          { label: 'Audiences & Profiles', description: 'Segments, activations, identity, graphs, actions', page: 'audiences', icon: 'layers' },
           { label: 'ERD Explorer', description: 'Relationships and certainty', page: 'erd', icon: 'graph' },
           { label: 'Data Lineage Explorer', description: 'End-to-end grounded flow', page: 'lineage', icon: 'route' },
           { label: 'Data Dictionary', description: 'Fields and exports', page: 'dictionary', icon: 'book' },
@@ -214,6 +231,11 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                       </li>
                     ))}
                   </ol>
+                  {unavailableOptional.length > 0 ? (
+                    <p className="mt-3 border-t border-line pt-2 text-xs text-ink-faint" role="note">
+                      Not available in this org: {unavailableOptional.join(', ')}
+                    </p>
+                  ) : null}
                   <p className="mt-3 border-t border-line pt-2 text-xs text-ink-soft">
                     Generated {safeDateText(inventory.generatedAt, 'time unavailable')} · API v{inventory.apiVersion ?? '—'}
                   </p>

@@ -72,5 +72,60 @@ export function exportInventoryCsv(inventory: InventorySnapshot): string {
     }
   }
 
+  // Definition families have no fields; emit one row per definition so the
+  // dictionary export covers them without inventing field data.
+  const definitions: Array<{
+    type: string;
+    name: string | null | undefined;
+    label: string | null | undefined;
+    dataSpace: string | null | undefined;
+    endpoint: string;
+  }> = [
+    ...(inventory.calculatedInsights ?? []).map((insight) => ({
+      type: 'Calculated Insight', name: insight.apiName, label: insight.label,
+      dataSpace: insight.dataSpace, endpoint: insight.provenance.sourceEndpoint,
+    })),
+    ...(inventory.segments ?? []).map((segment) => ({
+      type: 'Segment', name: segment.apiName, label: segment.displayName,
+      dataSpace: segment.dataSpace, endpoint: segment.provenance.sourceEndpoint,
+    })),
+    ...(inventory.activations ?? []).map((activation) => ({
+      type: 'Activation', name: activation.developerName ?? activation.name ?? activation.id,
+      label: activation.name, dataSpace: activation.dataSpaceName,
+      endpoint: activation.provenance.sourceEndpoint,
+    })),
+    ...(inventory.activationTargets ?? []).map((target) => ({
+      type: 'Activation Target', name: target.name ?? target.id, label: target.name,
+      dataSpace: target.dataSpaceName, endpoint: target.provenance.sourceEndpoint,
+    })),
+    ...(inventory.identityResolutions ?? []).map((ruleset) => ({
+      type: 'Identity Resolution', name: ruleset.rulesetId ?? ruleset.id ?? ruleset.label,
+      label: ruleset.label, dataSpace: ruleset.dataSpaceName,
+      endpoint: ruleset.provenance.sourceEndpoint,
+    })),
+    ...(inventory.dataGraphs ?? []).map((graph) => ({
+      type: 'Data Graph', name: graph.developerName, label: graph.developerName,
+      dataSpace: graph.dataspaceName, endpoint: graph.provenance.sourceEndpoint,
+    })),
+    ...(inventory.dataActions ?? []).map((action) => ({
+      type: 'Data Action', name: action.developerName, label: action.label,
+      dataSpace: action.dataSpace, endpoint: action.provenance.sourceEndpoint,
+    })),
+    ...(inventory.dataActionTargets ?? []).map((target) => ({
+      type: 'Data Action Target', name: target.apiName, label: target.label,
+      dataSpace: null, endpoint: target.provenance.sourceEndpoint,
+    })),
+  ];
+  for (const definition of definitions) {
+    rows.push([
+      definition.type,
+      definition.name,
+      definition.label ?? definition.name,
+      definition.dataSpace,
+      null, null, null, null, null, null,
+      definition.endpoint,
+    ]);
+  }
+
   return exportCsvTable(headers, rows);
 }

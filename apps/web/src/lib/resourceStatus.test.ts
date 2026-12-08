@@ -13,6 +13,7 @@ import {
   resourceStatusMessage,
   resumableProgressFamilies,
   retryableFamilyCount,
+  unavailableOptionalFamilies,
 } from './resourceStatus.ts';
 
 function capability(overrides: Partial<ApiCapability>): ApiCapability {
@@ -33,9 +34,9 @@ function inventoryWith(capabilities: ApiCapability[]): InventorySnapshot {
 }
 
 describe('resource status model', () => {
-  it('shows four understandable stages while the first snapshot loads', () => {
+  it('shows five understandable stages while the first snapshot loads', () => {
     const stages = discoveryStages(null, true);
-    expect(stages.map((stage) => stage.id)).toEqual(['identity', 'spaces', 'pipelines', 'relationships']);
+    expect(stages.map((stage) => stage.id)).toEqual(['identity', 'spaces', 'pipelines', 'optional', 'relationships']);
     expect(stages.every((stage) => stage.state === 'loading')).toBe(true);
     expect(stages[0]?.detail).toContain('Waiting for the connector');
   });
@@ -232,6 +233,46 @@ describe('unavailable Data 360 resources', () => {
     });
 
     expect(data360NotEnabled(inventory)).toBe(true);
+  });
+
+  it('keeps optional families quiet while core stages stay healthy', () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.capabilities = inventory.capabilities.map((capability) =>
+      (capability.family === 'segments' || capability.family === 'activations'
+        || capability.family === 'data-actions' || capability.family === 'calculated-insights')
+        ? { ...capability, status: 'unsupported' as const, message: 'Your bridge is too old to read it.' }
+        : capability);
+    inventory.capabilities = inventory.capabilities.map((capability) =>
+      capability.family === 'identity-resolutions'
+        ? { ...capability, status: 'forbidden' as const }
+        : capability);
+    inventory.warnings = [
+      { family: 'segments', code: 'UNSUPPORTED', message: 'Your bridge is too old to read Segments.', severity: 'info' },
+    ];
+
+    expect(hasDegradedResources(inventory)).toBe(false);
+    expect(data360NotEnabled(inventory)).toBe(false);
+    expect(attentionItems(inventory)).toEqual([]);
+    const stages = discoveryStages(inventory);
+    expect(stages.find((stage) => stage.id === 'spaces')?.state).toBe('complete');
+    expect(stages.find((stage) => stage.id === 'pipelines')?.state).toBe('complete');
+    expect(unavailableOptionalFamilies(inventory)).toEqual([
+      'Calculated Insights', 'Segments', 'Activations', 'Identity Resolutions', 'Data Actions',
+    ]);
+
+    // One optional family in error still needs attention.
+    inventory.capabilities = inventory.capabilities.map((capability) =>
+      capability.family === 'segments'
+        ? { ...capability, status: 'error' as const, message: 'Retrieval failed.' }
+        : capability);
+    expect(attentionItems(inventory).some((item) => item.family === 'segments')).toBe(true);
+    expect(hasDegradedResources(inventory)).toBe(true);
+
+    // A core family unsupported still degrades as before.
+    const core = structuredClone(demoInventory);
+    core.capabilities = core.capabilities.map((capability) =>
+      capability.family === 'dlos' ? { ...capability, status: 'unsupported' as const } : capability);
+    expect(hasDegradedResources(core)).toBe(true);
   });
 
   it('keeps real warnings actionable when only one family is unsupported', () => {

@@ -1,5 +1,6 @@
 import {
   RESOURCE_FAMILIES,
+  isOptionalFamily,
   type ApiCapability,
   type InventorySnapshot,
   type ResourceFamily,
@@ -28,8 +29,13 @@ const STAGE_FAMILIES: { id: string; label: string; families: ResourceFamily[] }[
   { id: 'spaces', label: 'Discovering Data Spaces and objects', families: ['data-spaces', 'dlos', 'dmos'] },
   {
     id: 'pipelines',
-    label: 'Loading streams, mappings, transforms, and insights',
-    families: ['data-streams', 'mappings', 'data-transforms', 'calculated-insights', 'segments', 'activations', 'activation-targets', 'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets'],
+    label: 'Loading streams, mappings, and transforms',
+    families: ['data-streams', 'mappings', 'data-transforms'],
+  },
+  {
+    id: 'optional',
+    label: 'Loading audiences, profiles, actions and insights',
+    families: ['calculated-insights', 'segments', 'activations', 'activation-targets', 'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets'],
   },
   { id: 'relationships', label: 'Building relationships and summaries', families: [] },
 ];
@@ -70,6 +76,9 @@ export interface AttentionItem {
 export function attentionItems(inventory: InventorySnapshot): AttentionItem[] {
   const items: AttentionItem[] = actionableWarnings(inventory)
     .filter((warning) => isResourceFamily(warning.family))
+    // Optional families only appear here in error/partial; unsupported and
+    // forbidden are quiet org facts, not attention items.
+    .filter((warning) => !isOptionalFamily(warning.family) || warning.severity === 'error')
     .map((warning) => ({
       family: warning.family,
       code: warning.code,
@@ -78,7 +87,10 @@ export function attentionItems(inventory: InventorySnapshot): AttentionItem[] {
     }));
   for (const capability of inventory.capabilities) {
     if (!isResourceFamily(capability.family)) continue;
-    if (capability.status !== 'error' && capability.status !== 'forbidden' && capability.status !== 'partial') continue;
+    // Optional families: only error/partial need attention; forbidden is quiet.
+    if (isOptionalFamily(capability.family)) {
+      if (capability.status !== 'error' && capability.status !== 'partial') continue;
+    } else if (capability.status !== 'error' && capability.status !== 'forbidden' && capability.status !== 'partial') continue;
     if (items.some((item) => item.family === capability.family)) continue;
     items.push({
       family: capability.family,
@@ -91,11 +103,21 @@ export function attentionItems(inventory: InventorySnapshot): AttentionItem[] {
 }
 
 export function data360NotEnabled(inventory: InventorySnapshot): boolean {
-  const families = inventory.capabilities.filter((capability) => isResourceFamily(capability.family));
+  // Optional families never decide "not enabled": only core families count.
+  const families = inventory.capabilities.filter((capability) =>
+    isResourceFamily(capability.family) && !isOptionalFamily(capability.family));
   const version = inventory.capabilities.find((capability) => capability.family === 'api-versions');
   const versionUnavailable = version?.status === 'unsupported' || version?.status === 'forbidden';
   if (versionUnavailable && families.length === 0) return true;
   return families.length > 0 && (versionUnavailable || families.every((capability) => capability.status === 'unsupported'));
+}
+
+/** Optional families an org/bridge cannot provide, for one quiet status line. */
+export function unavailableOptionalFamilies(inventory: InventorySnapshot): string[] {
+  return inventory.capabilities
+    .filter((capability) => isOptionalFamily(capability.family)
+      && (capability.status === 'unsupported' || capability.status === 'forbidden'))
+    .map((capability) => humanizeResource(capability.family));
 }
 
 /** Explains the actual retrieval outcome; an empty list is never treated as failure. */
@@ -135,14 +157,20 @@ export function findCapability(
 }
 
 function aggregateState(capabilities: ApiCapability[], loading: boolean): ResourceStageState {
-  if (capabilities.some((capability) => capability.status === 'error' || capability.status === 'forbidden')) return 'blocked';
+  // Optional families: unsupported/forbidden are quiet and never block;
+  // error and partial keep their normal meaning.
+  const relevant = capabilities.filter((capability) =>
+    !(isOptionalFamily(capability.family)
+      && (capability.status === 'unsupported' || capability.status === 'forbidden')));
+  if (relevant.some((capability) => capability.status === 'error'
+    || (capability.status === 'forbidden' && !isOptionalFamily(capability.family)))) return 'blocked';
   // Existing rows stay visible, but a stage with usable data must not be
   // labelled complete while another batch is still in flight.
-  if (loading) return capabilities.length === 0 ? 'loading' : 'partial';
-  if (capabilities.some((capability) => capability.status === 'partial')) return 'partial';
-  if (capabilities.length > 0 && capabilities.every((capability) =>
+  if (loading) return relevant.length === 0 ? 'loading' : 'partial';
+  if (relevant.some((capability) => capability.status === 'partial')) return 'partial';
+  if (relevant.length > 0 && relevant.every((capability) =>
     capability.status === 'available' || capability.status === 'not-started')) return 'complete';
-  if (capabilities.some((capability) => capability.status === 'unsupported')) return 'partial';
+  if (relevant.some((capability) => capability.status === 'unsupported')) return 'partial';
   return 'pending';
 }
 
@@ -183,9 +211,11 @@ export function discoveryStages(
     });
     const state = aggregateState(capabilities, loading);
     const loaded = capabilities.reduce((sum, capability) => sum + (capability.itemCount ?? 0), 0);
-    const blocking = capabilities.find((capability) => capability.status === 'error' || capability.status === 'forbidden');
+    const blocking = capabilities.find((capability) => capability.status === 'error'
+      || (capability.status === 'forbidden' && !isOptionalFamily(capability.family)));
     const partial = capabilities.find((capability) => capability.status === 'partial');
-    const unsupported = capabilities.filter((capability) => capability.status === 'unsupported');
+    const unsupported = capabilities.filter((capability) => capability.status === 'unsupported'
+      && !isOptionalFamily(capability.family));
     const skipped = capabilities.find((capability) => capability.status === 'not-started');
 
     let detail = 'Waiting for the inventory snapshot.';
@@ -205,12 +235,12 @@ export function discoveryStages(
 }
 
 export function hasDegradedResources(inventory: InventorySnapshot): boolean {
-  return inventory.capabilities.some((capability) =>
-    capability.status === 'error'
-    || capability.status === 'forbidden'
-    || capability.status === 'partial'
-    || capability.status === 'unsupported',
-  );
+  return inventory.capabilities.some((capability) => {
+    if (capability.status === 'error' || capability.status === 'partial') return true;
+    // Optional unsupported/forbidden never degrade a healthy org's core.
+    if (isOptionalFamily(capability.family)) return false;
+    return capability.status === 'forbidden' || capability.status === 'unsupported';
+  });
 }
 
 export function retryableFamilyCount(inventory: InventorySnapshot): number {

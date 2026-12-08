@@ -140,6 +140,8 @@ export function App() {
       // Help tabs and change-impact scope belong to their own page. Carrying
       // them into another view makes a later return reopen stale state.
       url.searchParams.delete('topic');
+      // The audiences tab belongs to its own page, like Help's topic.
+      url.searchParams.delete('tab');
       if (pageRef.current === 'change-impact') {
         url.searchParams.delete('target');
         url.searchParams.delete('direction');
@@ -762,7 +764,14 @@ export function App() {
           />
         );
       case 'audiences':
-        return <AudiencesProfiles />;
+        return (
+          <AudiencesProfiles
+            context={context}
+            focusObject={focusObject}
+            onFocusHandled={() => setFocusObject(null)}
+            onFocusObject={openTarget}
+          />
+        );
       case 'erd':
         return (
           <ErdExplorer

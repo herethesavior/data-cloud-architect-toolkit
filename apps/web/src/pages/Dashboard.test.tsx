@@ -104,6 +104,14 @@ describe('Dashboard discovery health', () => {
       'Mappings',
       'Data Model Objects',
       'Data Transforms',
+      'Identity',
+      'Data Graphs',
+      'Data Actions',
+      'Action Targets',
+      'Insights',
+      'Segments',
+      'Activations',
+      'Targets',
     ]);
   });
 
