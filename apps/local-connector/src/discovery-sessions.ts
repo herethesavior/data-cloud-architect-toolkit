@@ -334,8 +334,10 @@ export async function getDiscoverySession(
   setIncludeOptionalFamilies(record.state, options.includeOptionalFamilies);
   if (options.resume) {
     resumeProgressiveDiscovery(record.state, options.family);
-    publish(state, record);
   }
+  // Always republish so an opt-out flip is reflected in this response even
+  // when the caller did not ask to resume.
+  publish(state, record);
   ensureRunner(state, record);
   return resultOf(record);
 }

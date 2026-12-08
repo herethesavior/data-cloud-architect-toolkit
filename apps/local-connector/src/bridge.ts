@@ -260,6 +260,7 @@ async function executeRelayOperationWithHandoff(
         sessionId: task.sessionId,
         resume: task.resume,
         family: task.family,
+        includeOptionalFamilies: task.includeOptionalFamilies,
       }));
     }
     case 'transform.get': {

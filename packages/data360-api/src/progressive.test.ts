@@ -1138,6 +1138,40 @@ describe('progressive discovery', () => {
     }
   });
 
+  it('flipping the opt-out on a settled session re-activates optional loading; flipping off mid-flight settles', async () => {
+    const { setIncludeOptionalFamilies } = await import('./progressive.ts');
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+      includeOptionalFamilies: false,
+    });
+    await drain(state);
+    expect(progressiveSnapshot(state).segments).toEqual([]);
+    expect(isProgressiveDiscoveryActive(state)).toBe(false);
+
+    setIncludeOptionalFamilies(state, true);
+    expect(isProgressiveDiscoveryActive(state)).toBe(true);
+    await drain(state);
+    expect(progressiveSnapshot(state).segments).toHaveLength(1);
+    expect(progressiveSnapshot(state).progress?.state).toBe('complete');
+  });
+
+  it('resuming a specific optional family after interruption clears its abandonment warning', async () => {
+    const state = await initializeProgressiveDiscovery({
+      cli: fakeCli(), alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await advanceProgressiveDiscovery(state);
+    interruptProgressiveDiscovery(state, 'test failure');
+    expect(state.optionalFamilies.segments.abandoned).toBe(true);
+
+    resumeProgressiveDiscovery(state, 'segments');
+    expect(state.optionalFamilies.segments.abandoned).toBe(false);
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    expect(snapshot.segments).toHaveLength(1);
+    expect(snapshot.warnings.some((warning) => warning.code === 'OPTIONAL_FAMILIES_NOT_LOADED' && warning.family === 'segments')).toBe(false);
+  });
+
   it('issues zero optional requests when optional families are turned off', async () => {
     const cli = fakeCli();
     const state = await createProgressiveDiscovery({

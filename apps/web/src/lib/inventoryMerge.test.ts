@@ -108,6 +108,22 @@ describe('mergeInventorySnapshot', () => {
     expect(mergeInventorySnapshot(undefined, incoming)).toBe(incoming);
   });
 
+  it('honors an explicit opt-out over retained rows instead of resurrecting them', () => {
+    const previous = snapshot();
+    const incoming = structuredClone(previous);
+    incoming.segments = [];
+    incoming.capabilities = incoming.capabilities.map((capability) =>
+      capability.family === 'segments'
+        ? { ...capability, status: 'not-started' as const, itemCount: 0, message: 'Turned off in Settings' }
+        : capability);
+    incoming.progress = undefined;
+
+    const merged = mergeInventorySnapshot(previous, incoming as InventorySnapshot);
+    expect(merged.segments).toEqual([]);
+    const capability = merged.capabilities.find((entry) => entry.family === 'segments');
+    expect(capability).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+  });
+
   it('fills missing family arrays on pre-segments snapshots without copying complete ones', () => {
     const legacy = { ...snapshot() } as Record<string, unknown>;
     delete legacy.segments;

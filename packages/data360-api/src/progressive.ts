@@ -1343,7 +1343,7 @@ async function fetchRelationshipTaskPage(
 }
 
 function anyActive(state: ProgressiveDiscoveryState): boolean {
-  if (state.timedOut) return false;
+  if (state.timedOut || !state.apiVersion) return false;
   return NON_MAPPING_FAMILIES.some((family) => {
     const cursor = state.families[family];
     return (!cursor.done && !cursor.failed) || canRetryExpectedCount(state, family);
@@ -1352,8 +1352,15 @@ function anyActive(state: ProgressiveDiscoveryState): boolean {
   || pendingRelationshipDmos(state).length > 0
   || state.relationshipQueries.tasks.some((task) => !task.done && !task.failed)
   || (state.options.includeOptionalFamilies
-    && OPTIONAL_FAMILIES.some((family) =>
-      state.optionalFamilies[family].tasks.some((task) => !task.done && !task.failed)));
+    && OPTIONAL_FAMILIES.some((family) => {
+      const optional = state.optionalFamilies[family];
+      if (optional.tasks.some((task) => !task.done && !task.failed)) return true;
+      // A family flipped back on after settling is pending work once core has
+      // settled, even before its tasks are created on the next advance.
+      return coreSettled(state) && !optional.started && !optional.abandoned
+        && OPTIONAL_FAMILY_CONFIG[family] !== undefined
+        && (RESOURCE_FAMILIES as readonly string[]).includes(family);
+    }));
 }
 
 /** Sum of reported totals across an optional family's tasks, once every task reported one. */
@@ -2369,7 +2376,11 @@ export function resumeProgressiveDiscovery(
   if (clearedFamilies.has('data-streams')) {
     state.streamEnrichment.attempted = false;
   }
-  if (state.warnings.some((warning) => interruptionCodes.has(warning.code) && applies(warning.family))) {
+  const optionalNotLoaded = (name: string) => state.warnings.some((warning) =>
+    warning.code === 'OPTIONAL_FAMILIES_NOT_LOADED' && warning.family === name);
+  if (state.warnings.some((warning) => interruptionCodes.has(warning.code) && applies(warning.family))
+    || OPTIONAL_FAMILIES.some((name) => clearedFamilies.has(name) && optionalNotLoaded(name))
+    || (family !== undefined && clearedFamilies.has(family))) {
     state.timedOut = false;
     // A resume is a new attempt, not a continuation of the exhausted window.
     state.deadlineAt = Date.now() + state.durationMs;
@@ -2384,6 +2395,7 @@ export function resumeProgressiveDiscovery(
     'MAPPING_QUERY_FAILED',
     'MAPPING_QUERY_LIMIT',
     'RELATIONSHIP_QUERY_FAILED',
+    'OPTIONAL_FAMILIES_NOT_LOADED',
     ...interruptionCodes,
   ]);
   state.warnings = state.warnings.filter((warning) => {
@@ -2476,14 +2488,40 @@ export function setIncludeOptionalFamilies(state: ProgressiveDiscoveryState, inc
         optional.abandoned = false;
         optional.started = false;
         optional.tasks = [];
+        optional.countGapNoted = false;
       }
     }
+    // Reopening abandoned families after a settled pass must re-activate the
+    // session: clear the stop flag and grant a fresh window, like resume.
+    const hasPending = OPTIONAL_FAMILIES.some((family) => {
+      const optional = state.optionalFamilies[family];
+      return optional.started === false && !optional.abandoned
+        && (OPTIONAL_FAMILY_CONFIG[family] !== undefined)
+        && (RESOURCE_FAMILIES as readonly string[]).includes(family);
+    });
+    if (hasPending && state.timedOut) {
+      state.timedOut = false;
+      state.deadlineAt = Date.now() + state.durationMs;
+    }
+    if (hasPending && coreSettled(state)) syncOptionalTasks(state);
   } else {
     for (const family of OPTIONAL_FAMILIES) {
       const optional = state.optionalFamilies[family];
-      if (!optional.started) optional.abandoned = true;
+      if (!optional.started) {
+        optional.abandoned = true;
+      } else {
+        // Stop in-flight chains so the family settles instead of spinning:
+        // active tasks degrade; rows already loaded stay.
+        for (const task of optional.tasks) {
+          if (task.failed || task.done) continue;
+          task.done = true;
+          task.degraded = true;
+          task.countMismatch = true;
+        }
+      }
     }
   }
+  recompute(state);
 }
 
 export function isProgressiveDiscoveryActive(state: ProgressiveDiscoveryState): boolean {

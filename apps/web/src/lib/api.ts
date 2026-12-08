@@ -413,12 +413,14 @@ async function readInventorySession(
   options: InventoryRequestOptions,
   hostedLive: boolean,
 ): Promise<InventorySessionResult> {
+  const includeOptionalFamilies = options.includeOptionalFamilies === false ? false : undefined;
   const operation: RelayOperation = {
     operation: 'inventory.status',
     alias,
     sessionId,
     resume: options.resume,
     family: options.family,
+    includeOptionalFamilies,
   };
   if (hostedLive) {
     return relayCall<InventorySessionResult>(operation, options.signal, (chunk) => options.onSnapshot?.(chunk.snapshot));
@@ -427,7 +429,11 @@ async function readInventorySession(
     `/api/orgs/${encodeURIComponent(alias)}/inventory/session/${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
-      body: { resume: options.resume, family: options.family },
+      body: {
+        resume: options.resume,
+        family: options.family,
+        ...(includeOptionalFamilies !== undefined ? { includeOptionalFamilies } : {}),
+      },
       signal: options.signal,
       timeoutMs: RELAY_OPERATION_TIMEOUT_MS['inventory.status'],
     },

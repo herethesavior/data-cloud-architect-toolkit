@@ -10,6 +10,7 @@ import {
   isInventoryStale,
   matchesQuery,
   sameName,
+  withFamilyDefaults,
 } from './inventory.ts';
 
 describe('inventory helpers', () => {
@@ -192,5 +193,34 @@ describe('inventory helpers', () => {
       issues: 0,
       label: 'Not enabled',
     });
+  });
+
+  it('does not penalize the health score for quiet optional families', () => {
+    const optional = [
+      'calculated-insights', 'segments', 'activations', 'activation-targets',
+      'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+    ];
+    for (const status of ['unsupported', 'forbidden', 'not-started'] as const) {
+      const inventory = structuredClone(demoInventory);
+      inventory.capabilities = inventory.capabilities.map((capability) =>
+        optional.includes(capability.family)
+          ? { ...capability, status, message: status === 'not-started' ? 'Turned off in Settings' : 'Unavailable.' }
+          : capability);
+      inventory.warnings = [];
+      const summary = discoverySummary(inventory);
+      expect(summary, status).toMatchObject({ score: 100, label: 'Complete', issues: 0 });
+    }
+
+    // Synthesis on an old-bridge live snapshot is quiet too.
+    const legacy = structuredClone(demoInventory);
+    legacy.mode = 'live';
+    legacy.capabilities = legacy.capabilities.filter((capability) =>
+      ['data-spaces', 'dlos', 'dmos', 'mappings', 'data-streams', 'data-transforms'].includes(capability.family));
+    const synthesized = withFamilyDefaults(legacy);
+    expect(synthesized.capabilities.filter((c) => c.status === 'unsupported')).toHaveLength(8);
+    expect(
+      synthesized.capabilities.find((c) => c.family === 'data-graphs')?.endpoint,
+    ).toBe('/ssot/data-graphs/metadata');
+    expect(discoverySummary(synthesized)).toMatchObject({ score: 100, label: 'Complete' });
   });
 });

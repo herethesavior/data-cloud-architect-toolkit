@@ -398,9 +398,14 @@ export function Settings({
               </div>
             ))}
           </dl>
-          {health.cli.error ? (
+          {diagnosticsEnabled && health.cli.error ? (
             <p className="mt-4 rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning">
               {sanitizeDetail(health.cli.error, "Salesforce CLI is installed, but its version check failed. Use Re-check CLI, or reinstall it if the problem continues.")}
+            </p>
+          ) : null}
+          {!diagnosticsEnabled ? (
+            <p className="mt-4 text-xs text-ink-faint" role="note">
+              Demo mode uses sample data. Bridge and connector diagnostics appear in live mode.
             </p>
           ) : null}
           {statusNotice ? (
@@ -554,7 +559,7 @@ export function Settings({
                   Load audience and profile definitions
                 </label>
                 <p className="mt-1 text-xs text-ink-soft">
-                  Turn off to skip Calculated Insights, Segments, Activations, Targets, Identity Resolution, Data Graphs, Data Actions and Action Targets. Turning it off makes refreshes shorter.
+                  Turn off to skip Calculated Insights, Segments, Activations, Targets, Identity Resolution, Data Graphs, Data Actions and Action Targets. Turning it off makes refreshes shorter. Applies on the next refresh.
                 </p>
               </div>
               <input
@@ -565,6 +570,12 @@ export function Settings({
                 onChange={(event) => {
                   setLoadOptionalFamilies(event.target.checked);
                   setLoadOptionalFamiliesState(event.target.checked);
+                  setDataNotice(
+                    event.target.checked
+                      ? 'Audience and profile definitions will load on the next refresh.'
+                      : 'Audience and profile definitions will be skipped on the next refresh.',
+                  );
+                  setDataError('');
                 }}
               />
             </div>

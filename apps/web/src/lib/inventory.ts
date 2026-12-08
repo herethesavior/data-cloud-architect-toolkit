@@ -1,6 +1,7 @@
 import {
   OPTIONAL_FAMILIES,
   RESOURCE_FAMILIES,
+  isOptionalFamily,
   type ApiCapability,
   type DataField,
   type InventorySnapshot,
@@ -76,6 +77,18 @@ const OPTIONAL_FAMILY_LABELS: Record<string, string> = {
   'data-action-targets': 'Data Action Targets',
 };
 
+/** Registry endpoints (mirrors DATA360_ENDPOINT_REGISTRY) for synthesized capabilities. */
+const OPTIONAL_FAMILY_ENDPOINTS: Record<string, string> = {
+  'calculated-insights': '/ssot/calculated-insights',
+  segments: '/ssot/segments',
+  activations: '/ssot/activations',
+  'activation-targets': '/ssot/activation-targets',
+  'identity-resolutions': '/ssot/identity-resolutions',
+  'data-graphs': '/ssot/data-graphs/metadata',
+  'data-actions': '/ssot/data-actions',
+  'data-action-targets': '/ssot/data-action-targets',
+};
+
 /**
  * Optional families a live snapshot never mentions were never requested —
  * in practice an older bridge that cannot read them. Synthesize an honest
@@ -91,7 +104,7 @@ function withMissingOptionalCapabilities(snapshot: InventorySnapshot): Inventory
   const synthesized: ApiCapability[] = missing.map((family) => ({
     family: family as ResourceFamily,
     status: 'unsupported',
-    endpoint: `/ssot/${family}`,
+    endpoint: OPTIONAL_FAMILY_ENDPOINTS[family] ?? `/ssot/${family}`,
     apiVersion: snapshot.apiVersion ?? null,
     message: `Your bridge is too old to read ${OPTIONAL_FAMILY_LABELS[family] ?? family}. Update the bridge to enable it.`,
     durationMs: null,
@@ -207,9 +220,16 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
   const available = capabilities.filter((capability) => capability.status === 'available').length;
   const partial = capabilities.filter((capability) => capability.status === 'partial').length;
   const unsupported = capabilities.filter((capability) => capability.status === 'unsupported').length;
+  // Quiet optional outcomes (unsupported/forbidden/not-started) never drag
+  // the health score or count as issues: an old bridge or the Settings
+  // opt-out must not make a healthy org look Partial.
+  const isQuietOptional = (capability: ApiCapability): boolean =>
+    isOptionalFamily(capability.family)
+    && (capability.status === 'unsupported' || capability.status === 'forbidden' || capability.status === 'not-started');
+  const scored = capabilities.filter((capability) => !isQuietOptional(capability));
   // Count each family once even when discovery emitted several warnings for it.
   const issueFamilies = new Set<string>();
-  for (const capability of capabilities) {
+  for (const capability of scored) {
     if (capability.status === 'error' || capability.status === 'forbidden') issueFamilies.add(capability.family);
   }
   for (const warning of inventory.warnings) {
@@ -217,8 +237,8 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
       issueFamilies.add(warning.family);
     }
   }
-  const total = capabilities.length;
-  const earned = capabilities.reduce((sum, capability) => sum + (statusWeights[capability.status] ?? 0), 0);
+  const total = scored.length;
+  const earned = scored.reduce((sum, capability) => sum + (statusWeights[capability.status] ?? 0), 0);
   const score = total === 0 ? 0 : Math.round((earned / total) * 100);
 
   let label: DiscoverySummary['label'] = 'Limited';

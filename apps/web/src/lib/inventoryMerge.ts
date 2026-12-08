@@ -176,13 +176,26 @@ function unionRows<T>(family: MergeFamily, previous: readonly T[], incoming: rea
   return changed ? merged : previous as T[];
 }
 
+/** True when the incoming capability explicitly reports the Settings opt-out. */
+function isTurnedOff(incoming: InventorySnapshot, family: MergeFamily): boolean {
+  if (family === 'relationships') return false;
+  const capability = incoming.capabilities.find((entry) => entry.family === family);
+  return capability?.status === 'not-started'
+    && /turned off in settings/i.test(capability.message ?? '');
+}
+
 function mergeRows<T>(
   family: MergeFamily,
   previous: readonly T[] | undefined,
   incoming: readonly T[],
   progress: DiscoveryProgress | undefined,
   warnings: readonly RetrievalWarning[],
+  turnedOff = false,
 ): T[] {
+  // An explicit opt-out wins over retained rows: the user asked for these
+  // families to disappear, and the capability must not be rewritten to
+  // claim rows still exist.
+  if (turnedOff) return [...incoming];
   const old = previous ?? [];
   const preserveRich = warnings.some((warning) =>
     warning.code === ITEM_DETAILS_OMITTED_WARNING && warning.family === family);
@@ -210,6 +223,10 @@ function reconcileCapabilities(
 ): ApiCapability[] {
   return incoming.capabilities.map((capability) => {
     if (capability.family === 'api-versions') return capability;
+    // An explicit opt-out is authoritative: never rewrite it to claim the
+    // retained rows are available.
+    if (capability.status === 'not-started'
+      && /turned off in settings/i.test(capability.message ?? '')) return capability;
     const visible = visibleCounts.get(capability.family) ?? 0;
     if (visible === 0) return capability;
     if (capability.status !== 'not-started' && (capability.itemCount ?? 0) >= visible) return capability;
@@ -259,6 +276,7 @@ export function mergeInventorySnapshot(previous: InventorySnapshot | undefined, 
       incoming[field] as readonly unknown[],
       incoming.progress,
       warnings,
+      isTurnedOff(incoming, family),
     );
     merged[field] = rows;
     visibleCounts.set(family, rows.length);

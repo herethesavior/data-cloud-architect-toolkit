@@ -73,6 +73,8 @@ export const relayOperationSchema = z.discriminatedUnion('operation', [
     sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
     resume: z.boolean().optional(),
     family: z.enum(RESOURCE_FAMILIES).optional(),
+    /** Settings opt-out applied to the live session (additive, optional). */
+    includeOptionalFamilies: z.boolean().optional(),
   }),
   z.object({
     operation: z.literal('transform.get'),

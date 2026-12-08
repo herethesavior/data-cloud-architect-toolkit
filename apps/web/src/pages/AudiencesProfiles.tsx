@@ -136,6 +136,7 @@ function ObjectLink({ inventory, name, kind, label, onFocusObject }: {
       case 'object':
         if (inventory.dlos.some((entry) => sameName(entry.apiName, trimmed))) return 'dlo';
         if (inventory.dmos.some((entry) => sameName(entry.apiName, trimmed))) return 'dmo';
+        if ((inventory.calculatedInsights ?? []).some((entry) => sameName(entry.apiName, trimmed))) return 'insight';
         return null;
       case 'segment':
         return (inventory.segments ?? []).some((entry) => sameName(entry.apiName, trimmed)) ? 'segment' : null;
@@ -233,6 +234,10 @@ function unavailableCopy(
   }
   if (capability.status === 'not-started' && /Turned off in Settings/i.test(capability.message ?? '')) {
     return { title: 'Turned off in Settings', description: 'Audience and profile definitions are disabled in Settings. Turn the setting back on, then refresh, to load this list.' };
+  }
+  if (capability.status === 'not-started'
+    && inventory.warnings.some((warning) => warning.family === family && warning.code === 'OPTIONAL_FAMILIES_NOT_LOADED')) {
+    return { title: `${label} were not loaded in this pass`, description: 'Loading stopped before these definitions were read. Refresh to load them.' };
   }
   return null;
 }
@@ -849,8 +854,21 @@ function renderTab(
                         <span className="text-ink-soft">Unified DMO: </span>
                         <ObjectLink inventory={inventory} name={rule.unifiedDmoName} kind="object" onFocusObject={onFocusObject} />
                         {rule.linkDmoName ? (<><span className="text-ink-soft"> · Link DMO: </span><ObjectLink inventory={inventory} name={rule.linkDmoName} kind="object" onFocusObject={onFocusObject} /></>) : null}
+                        {(rule.sourceNames ?? []).map((sourceName) => (
+                          <span key={sourceName} className="ml-2">
+                            <span className="text-ink-soft">Source: </span>
+                            <ObjectLink inventory={inventory} name={sourceName} kind="object" onFocusObject={onFocusObject} />
+                          </span>
+                        ))}
                       </p>
                     ))}
+                    {(ruleset.matchRules ?? []).flatMap((rule) => rule.criteria ?? []).map((criterion, index) => criterion.entityName ? (
+                      <p key={index}>
+                        <span className="text-ink-soft">Match entity: </span>
+                        <ObjectLink inventory={inventory} name={criterion.entityName} kind="object" onFocusObject={onFocusObject} />
+                        {criterion.fieldName ? <span className="mono text-ink-faint">.{criterion.fieldName}</span> : null}
+                      </p>
+                    ) : null)}
                     <LineageLink inventory={inventory} nodeId={`identity:${identity}`} label="Open in Lineage" onFocusObject={onFocusObject} />
                   </div>
                 </div>

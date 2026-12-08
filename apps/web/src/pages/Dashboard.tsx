@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ResourceFamily, RetrievalStatus } from '@dcat/core';
 import { downloadTextFile, exportCsvTable, exportInventoryJson, exportInventoryMarkdown } from '@dcat/exporters';
+import { pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
@@ -122,21 +123,21 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           family: ResourceFamily,
           loaded: number,
         ): string => snapshotCountLabel(inventory, family, loaded);
-        const metrics: { label: string; value: string; page: Page; icon: IconName }[] = [
+        const metrics: { label: string; value: string; page: Page; icon: IconName; tab?: string }[] = [
           { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), page: 'data-spaces', icon: 'layers' },
           { label: 'DLOs', value: familyCount('dlos', inventory.dlos.length), page: 'dlos', icon: 'database' },
           { label: 'DMOs', value: familyCount('dmos', inventory.dmos.length), page: 'dmos', icon: 'cube' },
           { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), page: 'mappings', icon: 'route' },
           { label: 'Streams', value: familyCount('data-streams', inventory.dataStreams.length), page: 'data-streams', icon: 'stream' },
           { label: 'Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), page: 'data-transforms', icon: 'sparkles' },
-          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), page: 'audiences', icon: 'layers' },
-          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), page: 'audiences', icon: 'stream' },
-          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), page: 'audiences', icon: 'plug' },
-          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), page: 'audiences', icon: 'graph' },
-          { label: 'Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), page: 'audiences', icon: 'graph' },
-          { label: 'Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), page: 'audiences', icon: 'sparkles' },
-          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), page: 'audiences', icon: 'plug' },
-          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), page: 'audiences', icon: 'sparkles' },
+          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), page: 'audiences', icon: 'layers', tab: 'segments' },
+          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), page: 'audiences', icon: 'stream', tab: 'activations' },
+          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), page: 'audiences', icon: 'plug', tab: 'targets' },
+          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), page: 'audiences', icon: 'graph', tab: 'identity' },
+          { label: 'Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), page: 'audiences', icon: 'graph', tab: 'graphs' },
+          { label: 'Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), page: 'audiences', icon: 'sparkles', tab: 'actions' },
+          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), page: 'audiences', icon: 'plug', tab: 'action-targets' },
+          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), page: 'audiences', icon: 'sparkles', tab: 'insights' },
         ];
         const flowSteps: { label: string; value: string; icon: IconName }[] = [
           { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), icon: 'layers' },
@@ -217,7 +218,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                     </div>
                     <Icon name="graph" size={18} className="text-brand" />
                   </div>
-                  <ol aria-label="Inventory path from data spaces to transforms" className="mt-3 space-y-0">
+                  <ol aria-label="Inventory path from data spaces to activation targets" className="mt-3 space-y-0">
                     {flowSteps.map((step, index) => (
                       <li key={step.label}>
                         <div className="flow-step">
@@ -252,7 +253,26 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 description="Select a metric to open the matching explorer."
               />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7">
-                {metrics.map((metric) => (
+                {metrics.map((metric) => metric.tab ? (
+                  <a
+                    key={metric.label}
+                    href={`${pagePath(metric.page)}?tab=${metric.tab}`}
+                    onClick={(event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                      event.preventDefault();
+                      onNavigate(metric.page);
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('tab', metric.tab!);
+                      window.history.pushState(null, '', `${url.pathname}${url.search}`);
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                    }}
+                    className="metric-card"
+                  >
+                    <Icon name={metric.icon} size={18} className="text-brand" />
+                    <span className="mt-3 text-2xl font-semibold tabular-nums text-ink">{metric.value}</span>
+                    <span className="text-xs text-ink-soft">{metric.label}</span>
+                  </a>
+                ) : (
                   <button
                     key={metric.label}
                     type="button"
