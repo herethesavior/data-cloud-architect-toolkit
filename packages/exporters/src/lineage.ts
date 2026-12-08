@@ -433,7 +433,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
         label: text(relationship.label, relationship.certainty),
         detail: relationship.certainty === 'confirmed'
           ? `Source-confirmed relationship${relationship.status ? ` · status ${relationship.status}` : ''} · ${cardinalityText}.`
-          : `DCAT-derived relationship (${relationship.certainty})${relationship.status ? ` · status ${relationship.status}` : ''} · ${cardinalityText}. Not a source fact.`,
+          : `Relationship derived by DCAT (${relationship.certainty})${relationship.status ? ` · status ${relationship.status}` : ''} · ${cardinalityText}. Not a source fact.`,
         confidence: relationship.certainty === 'confirmed' ? 'source' : 'derived',
         provenance: relationship.provenance,
       }),
@@ -810,7 +810,7 @@ export function exportLineageSvg(
   const legendY = layout.height - 22;
   const legend: { confidence: LineageConfidence; label: string }[] = [
     { confidence: 'source', label: 'Named in metadata' },
-    { confidence: 'derived', label: 'DCAT-derived' },
+    { confidence: 'derived', label: 'Derived by DCAT' },
     { confidence: 'missing', label: 'Missing reference' },
   ];
   legend.forEach((item, index) => {
@@ -850,7 +850,7 @@ export function exportLineageMermaid(
   const lines = [
     `flowchart ${direction}`,
     `  accTitle: ${mermaidQuoted(`Data lineage for ${graph.org.alias}`)}`,
-    `  accDescr: ${ordered.length} steps and ${graph.edges.length} links. Solid links are named in metadata, dashed links are DCAT-derived, and dotted links name objects missing from the snapshot. ${graph.gaps.filter((gap) => gap.severity === 'warning').length} integrity gaps.`,
+    `  accDescr: ${ordered.length} steps and ${graph.edges.length} links. Solid links are Named in metadata, dashed links are Derived by DCAT, and dotted links name objects missing from the snapshot. ${graph.gaps.filter((gap) => gap.severity === 'warning').length} integrity gaps.`,
     '',
   ];
   for (const stage of LINEAGE_STAGES) {
@@ -905,7 +905,7 @@ function markdownCell(value: string): string {
 
 const LINEAGE_CONFIDENCE_LABELS: Record<LineageConfidence, string> = {
   source: 'Named in metadata',
-  derived: 'DCAT-derived',
+  derived: 'Derived by DCAT',
   missing: 'Missing reference',
 };
 
@@ -918,7 +918,7 @@ export function exportLineageMarkdown(graph: LineageGraph): string {
     `Derived from the ${graph.org.mode} snapshot retrieved ${markdownCell(graph.org.generatedAt)}.`,
     graph.org.apiVersion ? `API version: ${markdownCell(graph.org.apiVersion)}.` : '',
     '',
-    '> Links below come only from references in the current metadata snapshot. DCAT does not infer lineage from similar names. Dashed/derived links are marked explicitly, and unresolved references remain visible as gaps.',
+    '> Links below come only from references in the current metadata snapshot. DCAT does not infer lineage from similar names. Dashed/derived links are marked explicitly, and missing references remain visible as gaps.',
     '',
     '## Summary',
     '',

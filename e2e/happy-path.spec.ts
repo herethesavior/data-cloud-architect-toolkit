@@ -1485,14 +1485,14 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
     .click();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
-  await page.getByRole('button', { name: 'Source-named', exact: true }).click();
+  await page.getByRole('button', { name: 'Named in metadata', exact: true }).click();
   await expect(page.getByText('40 visible links', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__edge')).toHaveCount(40);
-  await expect(page.getByRole('button', { name: 'DCAT-derived', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: 'Derived by DCAT', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   await page.reload();
   await page.locator('.react-flow__node-lineageStep').first().waitFor();
-  await expect(page.getByRole('button', { name: 'Source-named', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Named in metadata', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('40 visible links', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__edge')).toHaveCount(40);
 });
@@ -1604,7 +1604,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('Data Lake Object (DLO)')).toBeVisible();
   await expect(page.getByText('Discovery Health')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Filter glossary terms' }).fill('unified model');
-  await expect(page.getByText(/Showing 1 of 13 terms/)).toBeVisible();
+  await expect(page.getByText(/Showing 1 of 17 terms/)).toBeVisible();
   await expect(page).toHaveURL(/topic=glossary/);
 
   await page.reload();

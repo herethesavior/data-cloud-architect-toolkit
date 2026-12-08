@@ -58,7 +58,7 @@ describe('lineage graph model', () => {
     expect(graph.nodes.every((node) => node.degree > 0)).toBe(true);
   });
 
-  it('keeps field-level mapping detail and marks DCAT-derived links', () => {
+  it('keeps field-level mapping detail and marks Derived by DCAT links', () => {
     const graph = buildLineageGraph(demoInventory);
     const mapping = graph.edges.find((edge) => edge.kind === 'mapping' && edge.label === 'OrderItem_MAP__dlm');
     expect(mapping?.confidence).toBe('source');

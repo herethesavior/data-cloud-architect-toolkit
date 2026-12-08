@@ -102,8 +102,8 @@ export interface ImpactAnalysis {
 }
 
 const CONFIDENCE_LABELS: Record<LineageConfidence, string> = {
-  source: 'Source-named',
-  derived: 'DCAT-derived',
+  source: 'Named in metadata',
+  derived: 'Derived by DCAT',
   missing: 'Missing reference',
 };
 

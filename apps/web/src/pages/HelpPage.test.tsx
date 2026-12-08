@@ -72,11 +72,18 @@ describe('HelpPage', () => {
     expect(await screen.findByText('Data Lake Object (DLO)')).toBeInTheDocument();
     expect(screen.getByText('Discovery Health')).toBeInTheDocument();
 
+    expect(screen.getByText('Cardinality')).toBeInTheDocument();
+    expect(screen.getByText('Certainty')).toBeInTheDocument();
+    expect(screen.getByText('Grounding')).toBeInTheDocument();
+    expect(screen.getByText('Flow vs relationship')).toBeInTheDocument();
+
     await user.type(screen.getByRole('searchbox', { name: 'Filter glossary terms' }), 'mapping');
     expect(screen.getByText('Mapping')).toBeInTheDocument();
     expect(screen.getByText('Data Lineage Explorer')).toBeInTheDocument();
     expect(screen.queryByText('Discovery Health')).not.toBeInTheDocument();
-    expect(screen.getByText(/Showing 2 of 13 terms/)).toBeInTheDocument();
+    // 'mapping' matches Mapping, ERD Explorer, Data Lineage Explorer, and
+    // Flow vs relationship (term + definition); 17 terms after Phase 7 additions.
+    expect(screen.getByText(/Showing 4 of 17 terms/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Status & privacy' }));
     expect(await screen.findByText(/Read metadata with allowlisted, read-only Salesforce CLI commands/)).toBeInTheDocument();

@@ -520,7 +520,7 @@ const chapters: Chapter[] = [
         <div className="slide-flow-track">
           <SlideStage icon="plug" title="Source systems" detail="Where business data originates" />
           <SlideStage icon="stream" title="Data Streams" detail="Ingestion configuration and source" />
-          <SlideStage icon="database" title="DLOs" detail="Data landing objects" />
+          <SlideStage icon="database" title="DLOs" detail="Data Lake Objects" />
           <SlideStage icon="route" title="Mappings & transforms" detail="How data is shaped" />
           <SlideStage icon="cube" title="DMOs" detail="Harmonized data model" />
           <SlideStage icon="graph" title="Downstream use" detail="Business and activation context" />
@@ -536,7 +536,7 @@ const chapters: Chapter[] = [
         <div className="story-pipeline">
           <FlowNode icon="plug" title="Source systems" detail="Where business data originates" />
           <FlowNode icon="stream" title="Data Streams" detail="Ingestion configuration and source" />
-          <FlowNode icon="database" title="DLOs" detail="Data landing objects" />
+          <FlowNode icon="database" title="DLOs" detail="Data Lake Objects" />
           <FlowNode icon="route" title="Mappings & transforms" detail="How data is shaped" />
           <FlowNode icon="cube" title="DMOs" detail="Harmonized data model" />
           <FlowNode icon="graph" title="Downstream use" detail="Business and activation context" />
@@ -744,9 +744,9 @@ const chapters: Chapter[] = [
           <p className="slide-panel-emphasis">Architecture with evidence, not guesswork: clearer reviews, more honest diagrams, and better technical conversations.</p>
         </div>
         <div className="slide-evidence-legend">
-          <LegendRow line="line-solid" title="Confirmed by metadata" detail="Grounded in retrieved source metadata" />
+          <LegendRow line="line-solid" title="Named in metadata" detail="Grounded in retrieved source metadata" />
           <LegendRow line="line-dashed" title="Derived by DCAT" detail="Explicitly inferred from available metadata" />
-          <LegendRow line="line-dotted" title="Unresolved reference" detail="Referenced but missing from the snapshot" />
+          <LegendRow line="line-dotted" title="Missing reference" detail="Referenced but missing from the snapshot" />
         </div>
       </div>
     ),
@@ -757,9 +757,9 @@ const chapters: Chapter[] = [
           <p className="story-card-text">Architectural diagrams should not make inferred information look authoritative. DCAT separates what the org returned from what the toolkit derived and what could not be resolved.</p>
         </div>
         <div className="story-legend">
-          <LegendRow line="line-solid" title="Confirmed by metadata" detail="Grounded in retrieved source metadata" />
+          <LegendRow line="line-solid" title="Named in metadata" detail="Grounded in retrieved source metadata" />
           <LegendRow line="line-dashed" title="Derived by DCAT" detail="Explicitly inferred from available metadata" />
-          <LegendRow line="line-dotted" title="Unresolved reference" detail="Referenced but missing from the snapshot" />
+          <LegendRow line="line-dotted" title="Missing reference" detail="Referenced but missing from the snapshot" />
         </div>
       </div>
     ),

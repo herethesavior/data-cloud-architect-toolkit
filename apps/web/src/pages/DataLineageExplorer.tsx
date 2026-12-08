@@ -77,8 +77,8 @@ import type { WorkspaceContext } from '../lib/workspace.ts';
 const nodeTypes: NodeTypes = { lineageStep: LineageNodeComponent };
 
 const confidenceLabels: Record<LineageConfidence, string> = {
-  source: 'Source-named',
-  derived: 'DCAT-derived',
+  source: 'Named in metadata',
+  derived: 'Derived by DCAT',
   missing: 'Missing reference',
 };
 
@@ -914,7 +914,7 @@ function DataLineageExplorerView({
           <Panel>
             <SectionHeading
               title="Integrity gaps"
-              description="Unresolved references and unconnected objects are shown here instead of being silently dropped."
+              description="Missing references and unconnected objects are shown here instead of being silently dropped."
             />
             <PaginatedList
               items={gaps}

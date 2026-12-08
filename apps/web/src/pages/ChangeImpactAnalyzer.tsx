@@ -79,9 +79,9 @@ function confidenceTone(confidence: ImpactItem['confidence']): BadgeTone {
 
 function certaintyLabel(item: ImpactItem): string | null {
   if (item.certainty) return item.certainty === 'confirmed' ? 'Confirmed' : 'Inferred';
-  if (item.confidence === 'derived') return 'DCAT-derived';
-  if (item.confidence === 'missing') return 'Missing';
-  if (item.confidence === 'source') return 'Source-named';
+  if (item.confidence === 'derived') return 'Derived by DCAT';
+  if (item.confidence === 'missing') return 'Missing reference';
+  if (item.confidence === 'source') return 'Named in metadata';
   return null;
 }
 

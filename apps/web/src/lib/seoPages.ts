@@ -45,7 +45,7 @@ export const PAGE_SEO: Record<SeoPage, PageSeo> = {
   },
   dlos: {
     title: 'DLO Explorer | DCAT',
-    description: 'Explore Data Landing Objects and the metadata that describes how data lands in Data Cloud.',
+    description: 'Explore Data Lake Objects and the metadata that describes how data lands in Data Cloud.',
   },
   dmos: {
     title: 'DMO Explorer | DCAT',
