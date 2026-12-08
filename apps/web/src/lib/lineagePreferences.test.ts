@@ -49,6 +49,18 @@ describe('lineage preferences', () => {
     expect(loadLineageViewState('other-org')).toEqual(defaultLineageViewState());
   });
 
+  it('shows the insight kind to saves written before insights existed', () => {
+    storage.setItem('dcat.lineage.v1.demo-uat', JSON.stringify({
+      kinds: ['connector', 'stream', 'dlo', 'transform', 'dmo', 'external'],
+    }));
+    expect(loadLineageViewState('demo-uat').kinds).toEqual(defaultLineageViewState().kinds);
+    expect(loadLineageViewState('demo-uat').kinds).toContain('insight');
+
+    // A deliberate custom subset still round-trips untouched.
+    storage.setItem('dcat.lineage.v1.demo-uat', JSON.stringify({ kinds: ['dlo', 'dmo'] }));
+    expect(loadLineageViewState('demo-uat').kinds).toEqual(['dlo', 'dmo']);
+  });
+
   it('sanitizes malformed stored values instead of breaking the canvas', () => {
     storage.setItem('dcat.lineage.v1.demo-uat', JSON.stringify({
       kinds: ['dlo', 'not-a-kind', 'dlo'],
