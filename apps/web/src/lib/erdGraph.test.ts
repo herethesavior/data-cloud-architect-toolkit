@@ -3,11 +3,13 @@ import { demoInventory } from '@dcat/test-fixtures';
 import {
   applyErdPositions,
   buildErdGraph,
+  countErdCardinalities,
   erdSourceHandleId,
   erdTargetHandleId,
   filterErdEdges,
   getErdPositions,
   nodeMatchesSearch,
+  perspectiveCardinality,
 } from './erdGraph.ts';
 
 describe('ERD graph model', () => {
@@ -139,6 +141,50 @@ describe('ERD graph model', () => {
     const orderNode = graph.nodes.find((node) => node.id === 'Order_DMO__dlm');
     expect(orderNode?.data.fields.find((field) => field.apiName === 'AccountId')?.isForeignKey).toBe(true);
     expect(orderNode?.data.fields.find((field) => field.apiName === 'ExternalAccountId')?.isForeignKey).toBe(false);
+  });
+
+  it('shows canonical cardinality on edge labels and aria labels, honestly when absent', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected' });
+    const confirmed = graph.edges.find((edge) => edge.id === 'order-item-order')!;
+    expect(confirmed.label).toContain('· N:1');
+    expect(confirmed.data?.cardinality).toBe('ManyToOne');
+    expect(confirmed.data?.cardinalityCanonical).toBe('N:1');
+    expect(confirmed.ariaLabel).toContain('many-to-one');
+    expect(confirmed.ariaLabel).toContain('confirmed');
+
+    const inferred = graph.edges.find((edge) => edge.id === 'order-account')!;
+    expect(inferred.label).not.toContain('·');
+    expect(inferred.data?.cardinalityCanonical).toBeNull();
+    expect(inferred.ariaLabel).toContain('cardinality not provided');
+
+    const oneToOne = graph.edges.find((edge) => edge.id === 'campaign-product')!;
+    expect(oneToOne.label).toContain('· 1:1');
+    expect(oneToOne.data?.cardinalityCanonical).toBe('1:1');
+  });
+
+  it('filters and counts by cardinality independently of certainty', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected' });
+    expect(filterErdEdges(graph.edges, 'all', 'N:1')).toHaveLength(3);
+    expect(filterErdEdges(graph.edges, 'all', '1:1')).toHaveLength(1);
+    expect(filterErdEdges(graph.edges, 'all', 'none')).toHaveLength(6);
+    expect(filterErdEdges(graph.edges, 'confirmed', 'none')).toHaveLength(0);
+    expect(filterErdEdges(graph.edges, 'inferred', 'N:1')).toHaveLength(0);
+    expect(countErdCardinalities(graph.edges)).toEqual({
+      all: 10,
+      '1:1': 1,
+      '1:N': 0,
+      'N:1': 3,
+      'M:N': 0,
+      none: 6,
+    });
+  });
+
+  it('reverses cardinality from the target perspective', () => {
+    expect(perspectiveCardinality('N:1', true)).toBe('N:1');
+    expect(perspectiveCardinality('N:1', false)).toBe('1:N');
+    expect(perspectiveCardinality('1:N', false)).toBe('N:1');
+    expect(perspectiveCardinality('1:1', false)).toBe('1:1');
+    expect(perspectiveCardinality(null, false)).toBeNull();
   });
 
   it('applies only valid persisted positions and matches search text', () => {

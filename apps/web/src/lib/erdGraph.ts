@@ -1,5 +1,6 @@
 import dagre from '@dagrejs/dagre';
-import type { DataModelObject, InventorySnapshot } from '@dcat/core';
+import { cardinalityWords, normalizeCardinality, reverseCardinality } from '@dcat/core';
+import type { CanonicalCardinality, DataModelObject, InventorySnapshot } from '@dcat/core';
 import type { ErdCertaintyFilter, ErdLayoutDirection } from '@dcat/exporters';
 import { matchesErdFilter } from '@dcat/exporters';
 import { MarkerType, Position } from '@xyflow/react';
@@ -33,7 +34,10 @@ export interface ErdObjectNodeData extends Record<string, unknown> {
 
 export interface ErdRelationshipEdgeData extends Record<string, unknown> {
   certainty: 'confirmed' | 'inferred' | 'unknown';
+  /** Raw cardinality exactly as the source stated it ('' when none). */
   cardinality: string;
+  /** Canonical `1:1`/`1:N`/`N:1`/`M:N`, or null when not provided/recognised. */
+  cardinalityCanonical: CanonicalCardinality | null;
   /** Source status when Salesforce supplied one; DCAT never guesses it. */
   status: string | null;
   joinField: string;
@@ -226,6 +230,7 @@ export function buildErdGraph(
     const sourceFieldMatch = relationship.label ? findJoinField(source, relationship.label) : null;
     const targetFieldMatch = targetJoinField ? findJoinField(target, targetJoinField) : null;
     const tone = erdTone(relationship.certainty);
+    const normalized = normalizeCardinality(relationship.cardinality);
     return {
       id: relationship.id,
       source: relationship.source,
@@ -235,7 +240,7 @@ export function buildErdGraph(
       type: 'smoothstep',
       sourcePosition: erdHandlePosition(options.direction, 'source'),
       targetPosition: erdHandlePosition(options.direction, 'target'),
-      label: joinField,
+      label: normalized.canonical ? `${joinField} · ${normalized.canonical}` : joinField,
       labelStyle: { fill: 'var(--color-ink-soft)', fontSize: 11, fontWeight: 500 },
       labelBgStyle: { fill: 'var(--color-surface)', stroke: 'var(--color-line)' },
       labelBgPadding: [6, 3],
@@ -246,10 +251,11 @@ export function buildErdGraph(
         strokeDasharray: relationship.certainty === 'confirmed' ? undefined : '7 5',
       },
       markerEnd: { type: MarkerType.ArrowClosed, color: tone, width: 16, height: 16 },
-      ariaLabel: `${source.label ?? source.apiName} to ${target.label ?? target.apiName} via ${joinField}${targetJoinField ? ` to ${targetJoinField}` : ''}, ${relationship.certainty}`,
+      ariaLabel: `${source.label ?? source.apiName} to ${target.label ?? target.apiName} via ${joinField}${targetJoinField ? ` to ${targetJoinField}` : ''}, ${normalized.canonical ? cardinalityWords(normalized.canonical) : 'cardinality not provided'}, ${relationship.certainty}`,
       data: {
         certainty: relationship.certainty,
         cardinality: relationship.cardinality ?? '',
+        cardinalityCanonical: normalized.canonical,
         status: relationship.status ?? null,
         joinField,
         targetField: targetJoinField,
@@ -264,8 +270,49 @@ export function buildErdGraph(
   return { nodes, edges };
 }
 
-export function filterErdEdges(edges: ErdRelationshipEdge[], filter: ErdCertaintyFilter): ErdRelationshipEdge[] {
-  return edges.filter((edge) => matchesErdFilter(edge.data?.certainty ?? 'unknown', filter));
+/** Cardinality filter values; `none` matches edges with no canonical cardinality. */
+export type ErdCardinalityFilter = 'all' | CanonicalCardinality | 'none';
+
+export function filterErdEdges(
+  edges: ErdRelationshipEdge[],
+  filter: ErdCertaintyFilter,
+  cardinality: ErdCardinalityFilter = 'all',
+): ErdRelationshipEdge[] {
+  return edges.filter((edge) => {
+    if (!matchesErdFilter(edge.data?.certainty ?? 'unknown', filter)) return false;
+    if (cardinality === 'all') return true;
+    const canonical = edge.data?.cardinalityCanonical ?? null;
+    return cardinality === 'none' ? canonical === null : canonical === cardinality;
+  });
+}
+
+/** Counts per cardinality filter value over the given edges. */
+export function countErdCardinalities(edges: ErdRelationshipEdge[]): Record<ErdCardinalityFilter, number> {
+  const counts: Record<ErdCardinalityFilter, number> = {
+    all: edges.length,
+    '1:1': 0,
+    '1:N': 0,
+    'N:1': 0,
+    'M:N': 0,
+    none: 0,
+  };
+  for (const edge of edges) {
+    const canonical = edge.data?.cardinalityCanonical ?? null;
+    if (canonical) counts[canonical] += 1;
+    else counts.none += 1;
+  }
+  return counts;
+}
+
+/**
+ * Cardinality as seen from one end of the relationship: the viewed object is
+ * the source (canonical as-is) or the target (reversed).
+ */
+export function perspectiveCardinality(
+  canonical: CanonicalCardinality | null,
+  isSource: boolean,
+): CanonicalCardinality | null {
+  return isSource ? canonical : reverseCardinality(canonical);
 }
 
 export function getErdPositions(nodes: ErdObjectNode[]): Record<string, ErdPosition> {

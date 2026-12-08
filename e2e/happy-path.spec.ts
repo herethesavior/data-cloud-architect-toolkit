@@ -1314,6 +1314,23 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
   await expect(page.getByRole('button', { name: 'Confirmed', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('4 visible edges', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__edge')).toHaveCount(4);
+
+  // Cardinality notation legend is visible beside the relationship list.
+  await expect(page.getByText(/N:1 reads source/)).toBeVisible();
+  await expect(page.getByText(/Mapping and transform arrows show data flow, not cardinality/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'All edges' }).click();
+  await page.getByRole('button', { name: 'N:1 (3)' }).click();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Not provided (6)' }).click();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(6);
+  await expect(page.getByText('Cardinality not provided', { exact: true }).first()).toBeVisible();
+
+  // Selecting the OneToOne edge shows normalized and raw cardinality as separate facts.
+  await page.getByRole('button', { name: '1:1 (1)' }).click();
+  await page.getByRole('button', { name: /Campaign_DMO__dlm/ }).first().click();
+  await expect(page.getByText('1:1 (raw: OneToOne)', { exact: true })).toBeVisible();
 });
 
 test('ERD canvas catches up when progressive discovery adds objects after mount', async ({ page }) => {

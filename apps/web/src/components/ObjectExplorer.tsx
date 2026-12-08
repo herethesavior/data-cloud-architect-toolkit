@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { cardinalityLabel, normalizeCardinality } from '@dcat/core';
 import type { DataField } from '@dcat/core';
 import {
   downloadTextFile,
@@ -43,6 +44,12 @@ interface ObjectExplorerProps {
 }
 
 const formatLabels = { csv: 'CSV', json: 'JSON', markdown: 'Markdown' } as const;
+
+/** Normalized cardinality fact for a relationship row; the raw spelling stays in exports. */
+function cardinalityText(raw: string | null | undefined): string {
+  const normalized = normalizeCardinality(raw);
+  return normalized.canonical ? `Cardinality: ${normalized.canonical}` : cardinalityLabel(normalized);
+}
 
 const fieldColumns: DataTableColumn<DataField>[] = [
   {
@@ -387,7 +394,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
                           <Badge tone={edge.certainty === 'confirmed' ? 'success' : 'warning'} dot>{edge.certainty}</Badge>
                           {edge.status ? <Badge tone="neutral" dot>{edge.status}</Badge> : null}
-                          {edge.cardinality ? <span>{edge.cardinality}</span> : null}
+                          <span>{cardinalityText(edge.cardinality)}</span>
                           {edge.label ? <span className="mono">{edge.label}</span> : null}
                           {edge.targetField && edge.targetField !== edge.label ? (
                             <span className="mono">→ {edge.targetField}</span>
