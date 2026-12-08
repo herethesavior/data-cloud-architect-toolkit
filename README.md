@@ -1,6 +1,6 @@
 # Data Cloud Architect Toolkit (DCAT)
 
-DCAT is a local-first, read-only workbench for exploring Salesforce Data Cloud / Data 360 metadata. It reads metadata through Salesforce CLI on your own machine and never asks you for a password, token, auth URL, or client secret.
+DCAT is a local-first, read-only workbench for exploring Salesforce Data 360 metadata. It reads metadata through Salesforce CLI on your own machine and never asks you for a password, token, auth URL, or client secret.
 
 There are two ways to use it:
 

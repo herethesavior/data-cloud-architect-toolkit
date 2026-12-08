@@ -1,6 +1,6 @@
 # DCAT architecture
 
-DCAT is a read-only workbench for Salesforce Data Cloud / Data 360 metadata. It runs Salesforce CLI commands on the user's own machine, turns their JSON output into one consistent inventory snapshot, and renders explorers, lineage, and impact views from that snapshot. It never asks for a password, token, auth URL, or client secret, and it never displays customer records.
+DCAT is a read-only workbench for Salesforce Data 360 metadata. It runs Salesforce CLI commands on the user's own machine, turns their JSON output into one consistent inventory snapshot, and renders explorers, lineage, and impact views from that snapshot. It never asks for a password, token, auth URL, or client secret, and it never displays customer records.
 
 This document explains how the pieces fit together. For setup instructions, start with the [README](../README.md); for hosted deployment details, see [Cloudflare Pages setup](CLOUDFLARE_PAGES_SETUP.md) and [Hosted onboarding](HOSTED_ONBOARDING.md).
 

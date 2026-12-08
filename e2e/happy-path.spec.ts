@@ -1628,7 +1628,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('No hosted OAuth')).toBeVisible();
   await expect(page.getByText(/\/api\/auth\/\* routes are intentionally removed and return 404/)).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Contact' }).click();
+  await page.getByRole('tab', { name: 'About & contact' }).click();
   await expect(page.getByText('Ryan Joshua Dela Cruz')).toBeVisible();
   await expect(page.getByText('Technical Architect at Salesforce')).toBeVisible();
   await expect(page.getByText(/Created in a personal capacity/)).toBeVisible();
@@ -1687,7 +1687,7 @@ test('help tabs wrap on a phone and stay reachable by keyboard', async ({ page }
 
   await page.getByRole('tab', { name: 'Start here' }).focus();
   await page.keyboard.press('End');
-  await expect(page.getByRole('tab', { name: 'Contact' })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'About & contact' })).toBeFocused();
   await expect(page).toHaveURL(/topic=about/);
 });
 
@@ -2320,7 +2320,7 @@ test('about deck icon and text scale stays consistent across repeated motifs', a
     expect(new Set(metrics.cardAlignments), `${layout} card content alignment`).toEqual(new Set(['center']));
     expect(new Set(metrics.cardTextAlignments), `${layout} card text alignment`).toEqual(new Set(['center']));
   }
-  expect(byLayout.get('cover')!.coverSummary, 'cover DCAT summary').toMatch(/Data Cloud architecture/i);
+  expect(byLayout.get('cover')!.coverSummary, 'cover DCAT summary').toMatch(/Data 360 architecture/i);
   const cover = byLayout.get('cover')!;
   expect(cover.artClipped, 'cover diagram clipping').toBe(false);
   expect(cover.artWidthRatio, 'cover diagram width use').toBeGreaterThan(0.9);

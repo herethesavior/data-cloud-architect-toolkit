@@ -786,7 +786,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
     },
     {
       id: 'about',
-      label: 'Contact',
+      label: 'About & contact',
       content: (
         <div className="space-y-5">
           <Panel>

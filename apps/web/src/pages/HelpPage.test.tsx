@@ -112,7 +112,7 @@ describe('HelpPage', () => {
     const onNavigate = vi.fn();
     render(<HelpPage onNavigate={onNavigate} />);
 
-    await user.click(screen.getByRole('tab', { name: 'Contact' }));
+    await user.click(screen.getByRole('tab', { name: 'About & contact' }));
     expect(await screen.findByText('Ryan Joshua Dela Cruz')).toBeInTheDocument();
     expect(screen.getByText('Technical Architect at Salesforce')).toBeInTheDocument();
     expect(screen.getByText(/Created in a personal capacity/)).toBeInTheDocument();

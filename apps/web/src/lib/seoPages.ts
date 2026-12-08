@@ -28,32 +28,32 @@ export interface PageSeo {
 }
 
 const TAGLINE = 'See the architecture. Understand the connections. Make better decisions.';
-const BASE_DESCRIPTION = `${TAGLINE} DCAT is a local-first, read-only workbench for Salesforce Data Cloud (Data 360) metadata.`;
+const BASE_DESCRIPTION = `${TAGLINE} DCAT is a local-first, read-only workbench for Salesforce Data 360 metadata.`;
 
 export const PAGE_SEO: Record<SeoPage, PageSeo> = {
   dashboard: {
     title: 'DCAT | Data Cloud Architect Toolkit',
-    description: `${BASE_DESCRIPTION} Start with an overview of the available Data Cloud metadata.`,
+    description: `${BASE_DESCRIPTION} Start with an overview of the available Data 360 metadata.`,
   },
   orgs: {
     title: 'Org Connections | DCAT',
-    description: 'Use the Salesforce CLI authentication already on your machine to explore Data Cloud metadata. DCAT does not ask for passwords, tokens, or client secrets.',
+    description: 'Use the Salesforce CLI authentication already on your machine to explore Data 360 metadata. DCAT does not ask for passwords, tokens, or client secrets.',
   },
   'data-spaces': {
     title: 'Data Spaces | DCAT',
-    description: 'Inspect the Data Spaces available in the current Data Cloud metadata snapshot.',
+    description: 'Inspect the Data Spaces available in the current Data 360 metadata snapshot.',
   },
   dlos: {
     title: 'DLO Explorer | DCAT',
-    description: 'Explore Data Lake Objects and the metadata that describes how data lands in Data Cloud.',
+    description: 'Explore Data Lake Objects and the metadata that describes how data lands in Data 360.',
   },
   dmos: {
     title: 'DMO Explorer | DCAT',
-    description: 'Explore Data Model Objects and the relationships that make up the Data Cloud data model.',
+    description: 'Explore Data Model Objects and the relationships that make up the Data 360 data model.',
   },
   mappings: {
     title: 'Mapping Explorer | DCAT',
-    description: 'Inspect field mappings between source objects and Data Cloud objects.',
+    description: 'Inspect field mappings between source objects and Data 360 objects.',
   },
   'data-streams': {
     title: 'Data Stream Explorer | DCAT',
@@ -65,7 +65,7 @@ export const PAGE_SEO: Record<SeoPage, PageSeo> = {
   },
   erd: {
     title: 'ERD Explorer | DCAT',
-    description: 'Explore an entity relationship view of Data Cloud objects and their connections.',
+    description: 'Explore an entity relationship view of Data 360 objects and their connections.',
   },
   lineage: {
     title: 'Data Lineage Explorer | DCAT',
@@ -73,11 +73,11 @@ export const PAGE_SEO: Record<SeoPage, PageSeo> = {
   },
   'change-impact': {
     title: 'Change Impact Analyzer | DCAT',
-    description: 'Review upstream and downstream dependencies for a DLO, DMO, field, or relationship before changing Data Cloud metadata.',
+    description: 'Review upstream and downstream dependencies for a DLO, DMO, field, or relationship before changing Data 360 metadata.',
   },
   dictionary: {
     title: 'Data Dictionary | DCAT',
-    description: 'Search field-level metadata across Data Cloud objects in one local reference.',
+    description: 'Search field-level metadata across Data 360 objects in one local reference.',
   },
   settings: {
     title: 'Settings & Diagnostics | DCAT',
