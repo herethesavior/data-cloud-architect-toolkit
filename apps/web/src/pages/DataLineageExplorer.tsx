@@ -561,7 +561,7 @@ function DataLineageExplorerView({
       <ExportNotice mode={context?.mode ?? 'demo'} />
       <PageIntro
         title="Data Lineage Explorer"
-        description="Trace data from source systems through streams, Data Lake Objects (DLOs), mappings and transforms to the Data Model Objects (DMOs) that teams consume. Links come from snapshot metadata; missing references stay visible as gaps."
+        description="Trace data from source systems through streams, Data Lake Objects (DLOs), mappings and transforms to the Data Model Objects (DMOs) teams consume — then on through identity resolution, data graphs, actions, insights, segments, and activations. Links come from snapshot metadata; missing references stay visible as gaps."
         actions={
           <>
             <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">

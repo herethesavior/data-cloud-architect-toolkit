@@ -2088,6 +2088,7 @@ test('every screen fits a phone viewport', async ({ page }) => {
     'Mapping Explorer',
     'Data Stream Explorer',
     'Data Transform Explorer',
+    'Audiences & Profiles',
     'ERD Explorer',
     'Data Lineage Explorer',
     'Change Impact Analyzer',
