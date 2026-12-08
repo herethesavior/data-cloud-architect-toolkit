@@ -95,11 +95,14 @@ function sortedFields(object: DataModelObject, foreignKeys: Set<string>): ErdFie
 function findJoinField(object: DataModelObject, joinField: string): string | null {
   const target = normalized(joinField);
   if (!target) return null;
-  for (const field of object.fields) {
-    const apiName = normalized(field.apiName);
-    const label = normalized(field.label ?? '');
-    if (apiName === target || label === target || apiName.endsWith(target) || label.endsWith(target)) {
-      return field.apiName;
+  // Exact name/label matches win over suffix matches anywhere in the list.
+  for (const suffixOnly of [false, true]) {
+    for (const field of object.fields) {
+      const apiName = normalized(field.apiName);
+      const label = normalized(field.label ?? '');
+      const exact = apiName === target || label === target;
+      const suffix = apiName.endsWith(target) || label.endsWith(target);
+      if (suffixOnly ? suffix : exact) return field.apiName;
     }
   }
   return null;
@@ -137,15 +140,22 @@ export function buildErdGraph(
     sortMode: 'connected',
   },
 ): ErdGraph {
+  // Relationship endpoint names come from a different payload than the DMO
+  // list, so joins must tolerate casing differences like every other family.
+  const canonicalByKey = new Map(inventory.dmos.map((object) => [object.apiName.trim().toLowerCase(), object.apiName]));
+  const relationships = inventory.relationships.flatMap((edge) => {
+    const source = canonicalByKey.get(edge.source.trim().toLowerCase());
+    const target = canonicalByKey.get(edge.target.trim().toLowerCase());
+    return source && target ? [{ ...edge, source, target }] : [];
+  });
+
   const connectionCounts = new Map<string, number>();
-  for (const relationship of inventory.relationships) {
+  for (const relationship of relationships) {
     connectionCounts.set(relationship.source, (connectionCounts.get(relationship.source) ?? 0) + 1);
     connectionCounts.set(relationship.target, (connectionCounts.get(relationship.target) ?? 0) + 1);
   }
 
   const objects = sortedObjects(inventory.dmos, options.sortMode, connectionCounts);
-  const known = new Set(objects.map((object) => object.apiName));
-  const relationships = inventory.relationships.filter((edge) => known.has(edge.source) && known.has(edge.target));
 
   const foreignKeys = new Map<string, Set<string>>();
   for (const relationship of relationships) {

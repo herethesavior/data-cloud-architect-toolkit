@@ -251,7 +251,7 @@ export function AppShell({
 
   const selectSearchResult = (result: CommandResult) => {
     setPaletteOpen(false);
-    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform') {
+    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform' || result.kind === 'mapping') {
       onSelectSearchResult(result);
     } else {
       setMetadataResult(result);
@@ -368,7 +368,14 @@ export function AppShell({
           />
         ) : null}
         {metadataResult ? (
-          <MetadataResultDialog result={metadataResult} onClose={() => setMetadataResult(null)} />
+          <MetadataResultDialog
+            result={metadataResult}
+            onClose={() => setMetadataResult(null)}
+            onNavigate={(page) => {
+              setMetadataResult(null);
+              onNavigate(page);
+            }}
+          />
         ) : null}
       </div>
     </div>

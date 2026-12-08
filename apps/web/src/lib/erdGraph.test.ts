@@ -99,6 +99,47 @@ describe('ERD graph model', () => {
     expect(filterErdEdges(graph.edges, 'inferred')).toHaveLength(7);
   });
 
+  it('keeps relationships whose endpoints differ only in casing from DMO names', () => {
+    const relationship = demoInventory.relationships[0]!;
+    const inventory = {
+      ...demoInventory,
+      relationships: [{
+        ...relationship,
+        source: relationship.source.toLowerCase(),
+        target: relationship.target.toUpperCase(),
+      }],
+    };
+
+    const graph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected' });
+
+    expect(graph.edges).toHaveLength(1);
+    expect(graph.edges[0]).toMatchObject({ id: relationship.id, source: relationship.source, target: relationship.target });
+    const sourceNode = graph.nodes.find((node) => node.id === relationship.source);
+    expect(sourceNode?.data.connectionCount).toBe(1);
+  });
+
+  it('prefers an exact join-field match over an earlier suffix match', () => {
+    const inventory = structuredClone(demoInventory);
+    const order = inventory.dmos.find((object) => object.apiName === 'Order_DMO__dlm')!;
+    const accountField = order.fields.find((field) => field.apiName === 'AccountId')!;
+    order.fields = [{ ...accountField, apiName: 'ExternalAccountId', label: 'External Account Id' }, ...order.fields];
+    inventory.relationships = [{
+      ...inventory.relationships[0]!,
+      id: 'exact-join',
+      source: 'Order_DMO__dlm',
+      target: 'Account_DMO__dlm',
+      label: 'AccountId',
+    }];
+
+    const graph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected' });
+    const edge = graph.edges.find((candidate) => candidate.id === 'exact-join');
+
+    expect(edge?.sourceHandle).toBe(erdSourceHandleId('AccountId'));
+    const orderNode = graph.nodes.find((node) => node.id === 'Order_DMO__dlm');
+    expect(orderNode?.data.fields.find((field) => field.apiName === 'AccountId')?.isForeignKey).toBe(true);
+    expect(orderNode?.data.fields.find((field) => field.apiName === 'ExternalAccountId')?.isForeignKey).toBe(false);
+  });
+
   it('applies only valid persisted positions and matches search text', () => {
     const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected' });
     const node = graph.nodes[0]!;
