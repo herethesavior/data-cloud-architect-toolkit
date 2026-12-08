@@ -8,13 +8,14 @@ import {
 } from '@dcat/exporters';
 import { isFamilyLoading, shownCountLabel } from '../lib/inventoryDisplay.ts';
 import { buildDictionaryRows, filterByQuery } from '../lib/inventory.ts';
+import { EmptyState } from '../components/DataStates.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, DataTable, Panel, SearchField } from '../components/ui/index.ts';
+import { Badge, Button, DataTable, Panel, SearchField } from '../components/ui/index.ts';
 import type { DataTableColumn } from '../components/ui/index.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import { focusHref, pageForFocus } from '../lib/focusLink.ts';
@@ -155,7 +156,7 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
             <ExportNotice mode={context?.mode ?? 'demo'} />
             <PageIntro
               title="Data Dictionary"
-              description="A searchable field reference across DLOs and DMOs, with local exports for architecture reviews."
+              description="A searchable field reference across Data Lake Objects (DLOs) and Data Model Objects (DMOs), with local exports for architecture reviews."
               actions={
                 <>
                   <div className="w-full sm:w-64">
@@ -197,18 +198,37 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
             </Panel>
             {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
-            <Panel padded={false} className="overflow-hidden">
-              <DataTable
-                columns={columns}
-                rows={rows}
-                getRowKey={(row) => row.key}
-                ariaLabel="Data dictionary fields"
-                pageSize={100}
-                emptyMessage={isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
+            {rows.length === 0 ? (
+              <EmptyState
+                title={isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
+                  ? 'Fields are still loading'
+                  : 'No fields found'}
+                description={isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
                   ? 'Fields are still loading; this result is not final yet.'
-                  : 'No fields match the current filters.'}
+                  : 'No fields match the current filters. Try a different search term or object type.'}
+                action={search.trim() !== '' || type !== 'all'
+                  ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => { setSearch(''); setType('all'); }}
+                    >
+                      Clear search and filters
+                    </Button>
+                  )
+                  : undefined}
               />
-            </Panel>
+            ) : (
+              <Panel padded={false} className="overflow-hidden">
+                <DataTable
+                  columns={columns}
+                  rows={rows}
+                  getRowKey={(row) => row.key}
+                  ariaLabel="Data dictionary fields"
+                  pageSize={100}
+                  emptyMessage="No fields match the current filters."
+                />
+              </Panel>
+            )}
           </>
         );
       }}
