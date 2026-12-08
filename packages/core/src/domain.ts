@@ -13,6 +13,30 @@ export const RESOURCE_FAMILIES = [
 
 export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
 
+/**
+ * Optional families load after the core families, never hold up the core
+ * "done" state, and stay quiet when an org cannot provide them. They can be
+ * switched off in Settings (see `dcat.optionalFamilies`).
+ */
+export const OPTIONAL_FAMILIES = [
+  'calculated-insights',
+  'segments',
+  'activations',
+  'activation-targets',
+  'identity-resolutions',
+  'data-graphs',
+  'data-actions',
+  'data-action-targets',
+] as const;
+
+export type OptionalFamily = (typeof OPTIONAL_FAMILIES)[number];
+
+const OPTIONAL_FAMILY_SET: ReadonlySet<string> = new Set<string>(OPTIONAL_FAMILIES);
+
+export function isOptionalFamily(family: string): family is OptionalFamily {
+  return OPTIONAL_FAMILY_SET.has(family);
+}
+
 export const RETRIEVAL_STATUSES = [
   'not-started',
   'available',

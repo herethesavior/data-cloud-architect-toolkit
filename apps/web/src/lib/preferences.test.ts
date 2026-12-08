@@ -9,6 +9,7 @@ import {
   clearThemePreference,
   getDensityPreference,
   getDrawerFullWidth,
+  getLoadOptionalFamilies,
   getFontSizePreference,
   getHiddenOrgs,
   getThemePalette,
@@ -18,6 +19,7 @@ import {
   setDrawerFullWidth,
   setFontSizePreference,
   setHiddenOrgs,
+  setLoadOptionalFamilies,
   setThemePalette,
   setThemePreference,
 } from './preferences.ts';
@@ -141,6 +143,21 @@ describe('theme preferences', () => {
     expect(window.localStorage.getItem('dcat.themePalette')).toBeNull();
     expect(window.localStorage.getItem('dcat.fontSize')).toBeNull();
     expect(window.localStorage.getItem('dcat.density')).toBeNull();
+  });
+
+  it('defaults optional families on and round-trips the opt-out', () => {
+    expect(getLoadOptionalFamilies()).toBe(true);
+    setLoadOptionalFamilies(false);
+    expect(getLoadOptionalFamilies()).toBe(false);
+    expect(window.localStorage.getItem('dcat.optionalFamilies')).toBe('false');
+
+    setLoadOptionalFamilies(true);
+    expect(getLoadOptionalFamilies()).toBe(true);
+    expect(window.localStorage.getItem('dcat.optionalFamilies')).toBeNull();
+
+    // Unknown stored values never turn the families off by accident.
+    window.localStorage.setItem('dcat.optionalFamilies', 'maybe');
+    expect(getLoadOptionalFamilies()).toBe(true);
   });
 
   it('applies appearance preferences to the document root', () => {

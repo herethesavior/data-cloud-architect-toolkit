@@ -8,10 +8,10 @@ import type {
   ResourceFamily,
   RetrievalWarning,
 } from '@dcat/core';
-import { RESOURCE_FAMILIES, inventorySnapshotSchema } from '@dcat/core';
+import { RESOURCE_FAMILIES, inventorySnapshotSchema, isOptionalFamily } from '@dcat/core';
 import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
 import {
-  CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE,
+  bridgeTooOldMessage,
   classifyRestFailure,
   extractHttpStatus,
   isOutputLimitMessage,
@@ -25,6 +25,8 @@ import {
   buildMappingPath,
   buildVersionsPath,
   DATA360_ENDPOINT_REGISTRY,
+  ACTIVATION_PAGE_LADDER,
+  ACTIVATION_TARGET_PAGE_LADDER,
   CALCULATED_INSIGHT_PAGE_LADDER,
   DATA_SPACE_PAGE_LADDER,
   DATA_STREAM_PAGE_LADDER,
@@ -39,6 +41,7 @@ import {
   offsetPageSizeFor,
   RELATIONSHIP_PAGE_LADDER,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
+  SEGMENT_PAGE_LADDER,
 } from './endpoints.ts';
 import {
   deriveInferredRelationships,
@@ -78,7 +81,7 @@ export const MAX_RELATIONSHIP_DMO_QUERIES = 500;
 
 /** Minimal surface the discovery layer needs; the CLI adapter satisfies it. */
 export interface RestClient {
-  restGet(alias: string, path: string, options?: { signal?: AbortSignal }): Promise<string>;
+  restGet(alias: string, path: string, options?: { signal?: AbortSignal; maxOutputBytes?: number }): Promise<string>;
   /** Warnings raised below this layer (e.g. the CLI concurrency fallback). */
   drainWarnings?: () => RetrievalWarning[];
 }
@@ -90,6 +93,8 @@ export interface DiscoverOptions {
   maxPages?: number;
   apiVersionSelection?: ApiVersionSelection;
   onApiVersionResolved?: (result: ResolvedApiVersion) => void;
+  /** Settings opt-out for the optional families; default loads them. */
+  includeOptionalFamilies?: boolean;
 }
 
 export { extractHttpStatus } from './capabilities.ts';
@@ -123,9 +128,15 @@ function ladderForLabel(label: string, path: string): readonly number[] | null {
     case 'data-streams': return DATA_STREAM_PAGE_LADDER;
     case 'data-transforms': return DATA_TRANSFORM_PAGE_LADDER;
     case 'calculated-insights': return CALCULATED_INSIGHT_PAGE_LADDER;
+    case 'segments': return SEGMENT_PAGE_LADDER;
+    case 'activations': return ACTIVATION_PAGE_LADDER;
+    case 'activation-targets': return ACTIVATION_TARGET_PAGE_LADDER;
     case 'relationships': return RELATIONSHIP_PAGE_LADDER;
     default: break;
   }
+  if (path.includes('/activation-targets')) return ACTIVATION_TARGET_PAGE_LADDER;
+  if (path.includes('/activations')) return ACTIVATION_PAGE_LADDER;
+  if (path.includes('/segments')) return SEGMENT_PAGE_LADDER;
   if (path.includes('/data-streams')) return DATA_STREAM_PAGE_LADDER;
   if (path.includes('/data-transforms')) return DATA_TRANSFORM_PAGE_LADDER;
   if (path.includes('/data-lake-objects')) return DLO_PAGE_LADDER;
@@ -166,6 +177,7 @@ export async function fetchCollection(
   offsetPageSize?: number,
   allowEmptyBody = false,
   extraEnvelopeKeys: readonly string[] = [],
+  maxOutputBytes?: number,
 ): Promise<FetchedCollection> {
   const entries: unknown[] = [];
   const warnings: string[] = [];
@@ -191,12 +203,15 @@ export async function fetchCollection(
 
     let raw: string;
     try {
-      raw = await cli.restGet(alias, requestPath);
+      raw = maxOutputBytes !== undefined
+        ? await cli.restGet(alias, requestPath, { maxOutputBytes })
+        : await cli.restGet(alias, requestPath);
     } catch (error) {
       const message = safeErrorMessage(error);
       const outputLimit = isOutputLimitMessage(message);
       const timedOut = /timed?\s*out|timeout/i.test(message);
-      const timeoutFamily = label === 'data-streams' || label === 'dmos' || label === 'relationships';
+      const timeoutFamily = label === 'data-streams' || label === 'dmos' || label === 'relationships'
+        || label === 'segments' || label === 'activations' || label === 'activation-targets';
       const ladder = ladderForLabel(label, requestPath);
       if (ladder && (outputLimit || (timedOut && timeoutFamily))) {
         const isSmallTransform = label === 'data-transforms'
@@ -422,7 +437,8 @@ async function retrieveFamily<T, N extends NormalizedCollection<T>>(
     const message = safeErrorMessage(error);
     // Older bridges reject this operation outright; report the family as
     // unsupported with update guidance instead of a generic endpoint error.
-    if (family === 'calculated-insights' && isUnsupportedBridgeOperationMessage(message)) {
+    if (isOptionalFamily(family) && isUnsupportedBridgeOperationMessage(message)) {
+      const tooOld = bridgeTooOldMessage(family);
       return {
         result: normalizer([], context),
         capability: {
@@ -430,24 +446,28 @@ async function retrieveFamily<T, N extends NormalizedCollection<T>>(
           status: 'unsupported',
           endpoint,
           apiVersion,
-          message: CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE,
+          message: tooOld,
           durationMs: Date.now() - started,
           itemCount: null,
         },
         warnings: [{
           family,
           code: 'UNSUPPORTED',
-          message: CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE,
-          severity: 'warning',
+          message: tooOld,
+          // Optional families stay quiet: an old bridge must not make a
+          // healthy org look degraded.
+          severity: 'info',
         }],
       };
     }
     const classified = classifyRestFailure(extractHttpStatus(message), message);
+    const classificationsQuiet = isOptionalFamily(family)
+      && (classified.status === 'unsupported' || classified.status === 'forbidden');
     const warnings: RetrievalWarning[] = [{
       family,
       code: isOutputLimitMessage(message) ? 'OUTPUT_LIMIT' : classified.status.toUpperCase(),
       message: classified.message,
-      severity: classified.status === 'unsupported' ? 'warning' : 'error',
+      severity: classificationsQuiet ? 'info' : classified.status === 'unsupported' ? 'warning' : 'error',
     }];
     if (isTransientRestFailure(error)) {
       warnings.push({
@@ -870,12 +890,13 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     });
     const unavailableStatus = resolved.probe.status === 'unsupported' ? 'unsupported' : 'error';
     for (const family of RESOURCE_FAMILIES) {
+      const turnedOff = isOptionalFamily(family) && options.includeOptionalFamilies === false;
       capabilities.push({
         family,
-        status: unavailableStatus,
+        status: turnedOff ? 'not-started' : unavailableStatus,
         endpoint: DATA360_ENDPOINT_REGISTRY[family],
         apiVersion: null,
-        message: 'No API version could be selected; no metadata was requested.',
+        message: turnedOff ? 'Turned off in Settings' : 'No API version could be selected; no metadata was requested.',
         durationMs: null,
         itemCount: null,
       });
@@ -908,14 +929,31 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
   }
 
   const version = resolved.apiVersion;
-  const [spaces, dlos, dmos, streams, transforms, insights] = await Promise.all([
+  const [spaces, dlos, dmos, streams, transforms] = await Promise.all([
     retrieveFamily(cli, alias, 'data-spaces', version, base, normalizeDataSpaces, maxPages),
     retrieveFamily(cli, alias, 'dlos', version, base, normalizeDlos, maxPages),
     retrieveFamily(cli, alias, 'dmos', version, base, normalizeDmos, maxPages),
     retrieveFamily(cli, alias, 'data-streams', version, base, normalizeDataStreams, maxPages),
     retrieveFamily(cli, alias, 'data-transforms', version, base, normalizeDataTransforms, maxPages),
-    retrieveFamily(cli, alias, 'calculated-insights', version, base, normalizeCalculatedInsights, maxPages),
   ]);
+
+  // Optional families load after the core five; they never gate the core
+  // result above. Opted out means no optional requests at all.
+  const insights = options.includeOptionalFamilies === false
+    ? {
+        result: { items: [] as ReturnType<typeof normalizeCalculatedInsights>['items'], skipped: 0 },
+        capability: {
+          family: 'calculated-insights' as const,
+          status: 'not-started' as const,
+          endpoint: DATA360_ENDPOINT_REGISTRY['calculated-insights'],
+          apiVersion: version,
+          message: 'Turned off in Settings',
+          durationMs: 0,
+          itemCount: 0,
+        },
+        warnings: [] as RetrievalWarning[],
+      }
+    : await retrieveFamily(cli, alias, 'calculated-insights', version, base, normalizeCalculatedInsights, maxPages);
 
   // Mapping metadata needs a DMO developer name. Query only DMOs the source
   // marks as usable; unused standard DMOs answer NOT_FOUND and would otherwise

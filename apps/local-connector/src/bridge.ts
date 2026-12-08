@@ -251,6 +251,7 @@ async function executeRelayOperationWithHandoff(
         sessionId: task.sessionId,
         refresh: task.refresh,
         families: task.families,
+        includeOptionalFamilies: task.includeOptionalFamilies,
       }));
     }
     case 'inventory.status': {

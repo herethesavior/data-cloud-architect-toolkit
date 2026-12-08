@@ -17,6 +17,11 @@ import {
   DATA_SPACE_PAGE_SIZE,
   DATA_STREAM_PAGE_LADDER,
   DATA_STREAM_PAGE_SIZE,
+  ACTIVATION_PAGE_LADDER,
+  ACTIVATION_PAGE_SIZE,
+  ACTIVATION_TARGET_PAGE_LADDER,
+  ACTIVATION_TARGET_PAGE_SIZE,
+  DATA_GRAPH_MAX_OUTPUT_BYTES,
   DATA_TRANSFORM_PAGE_LADDER,
   DLO_PAGE_LADDER,
   DLO_PAGE_SIZE,
@@ -26,6 +31,8 @@ import {
   DATA360_ENDPOINT_REGISTRY,
   RELATIONSHIP_PAGE_LADDER,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
+  SEGMENT_PAGE_LADDER,
+  SEGMENT_PAGE_SIZE,
   buildTransformRunHistoryPath,
   buildTransformSchedulePath,
   buildTransformSubresourcePath,
@@ -52,6 +59,16 @@ describe('measured page sizes and shrink ladders (Phase A)', () => {
     );
     expect(CALCULATED_INSIGHT_PAGE_LADDER).toEqual([50, 25, 10, 1]);
     expect(CALCULATED_INSIGHT_PAGE_SIZE).toBe(50);
+  });
+
+  it('uses the measured deferred-family sizes, ladders, and graph output cap', () => {
+    expect(SEGMENT_PAGE_SIZE).toBe(50);
+    expect(ACTIVATION_PAGE_SIZE).toBe(50);
+    expect(ACTIVATION_TARGET_PAGE_SIZE).toBe(50);
+    expect(SEGMENT_PAGE_LADDER).toEqual([50, 25, 10, 5, 1]);
+    expect(ACTIVATION_PAGE_LADDER).toEqual([50, 25, 10, 1]);
+    expect(ACTIVATION_TARGET_PAGE_LADDER).toEqual([50, 25, 10, 1]);
+    expect(DATA_GRAPH_MAX_OUTPUT_BYTES).toBe(8_000_000);
   });
 
   it('defines the shrink ladders from the plan table', () => {
@@ -232,6 +249,18 @@ describe('never-call allowlist', () => {
       expect(afterRegistry).not.toMatch(/^\/.*(members|publish|activate|run|refresh)(\?|$|\/)/);
       expect(afterRegistry.startsWith('/data/')).toBe(false);
     }
+  });
+
+  it('relay schema accepts the additive optional-families opt-out and its absence', () => {
+    expect(relayOperationSchema.safeParse({
+      operation: 'inventory.start',
+      alias: 'demo-uat',
+      includeOptionalFamilies: false,
+    }).success).toBe(true);
+    expect(relayOperationSchema.safeParse({
+      operation: 'inventory.start',
+      alias: 'demo-uat',
+    }).success).toBe(true);
   });
 
   it('relay schema rejects record, write, and unknown operations', () => {

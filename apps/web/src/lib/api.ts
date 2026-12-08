@@ -20,6 +20,7 @@ import type {
   SessionInfo,
   TransformBundle,
 } from '@dcat/core';
+import { getLoadOptionalFamilies } from './preferences.ts';
 import { isHosted } from './hosted.ts';
 import { isFullRefresh, scopeInventorySnapshot } from './refreshScope.ts';
 
@@ -200,6 +201,8 @@ export interface InventoryRequestOptions {
   family?: ResourceFamily;
   /** Families to refresh when this is a scoped page refresh. */
   families?: readonly ResourceFamily[];
+  /** Settings opt-out for the optional families; defaults to the stored preference. */
+  includeOptionalFamilies?: boolean;
   /** Called for every partial snapshot so the UI can render rows immediately. */
   onSnapshot?: (snapshot: InventorySnapshot) => void;
 }
@@ -383,6 +386,9 @@ async function startInventorySession(
     sessionId: options.sessionId,
     refresh: options.force,
     families: options.families ? [...options.families] : undefined,
+    // Only the opt-out is sent; absence means the bridge default (on), which
+    // also keeps older bridges that strip unknown keys fully compatible.
+    includeOptionalFamilies: options.includeOptionalFamilies === false ? false : undefined,
   };
   if (hostedLive) {
     return relayCall<InventorySessionResult>(operation, options.signal, (chunk) => options.onSnapshot?.(chunk.snapshot));
@@ -393,6 +399,7 @@ async function startInventorySession(
       sessionId: options.sessionId,
       refresh: options.force,
       ...(options.families ? { families: [...options.families] } : {}),
+      ...(options.includeOptionalFamilies === false ? { includeOptionalFamilies: false } : {}),
     },
     signal: options.signal,
     timeoutMs: RELAY_OPERATION_TIMEOUT_MS['inventory.start'],
@@ -546,12 +553,15 @@ export const api = {
     // A scoped refresh still receives a complete connector snapshot, but only
     // the requested families are allowed to replace cached rows in the UI.
     const scopeFamilies = options.families && !isFullRefresh(options.families) ? options.families : undefined;
+    const baseOptions: InventoryRequestOptions = options.includeOptionalFamilies === undefined
+      ? { ...options, includeOptionalFamilies: getLoadOptionalFamilies() }
+      : options;
     const requestOptions: InventoryRequestOptions = scopeFamilies
       ? {
-          ...options,
+          ...baseOptions,
           onSnapshot: (snapshot) => options.onSnapshot?.(scopeInventorySnapshot(snapshot, scopeFamilies)),
         }
-      : options;
+      : baseOptions;
     // Two bounded recoveries: drop a stale session id, then force a brand new
     // session. A connector that keeps reporting expiry must surface the error
     // rather than sending the caller into an endless retry loop.

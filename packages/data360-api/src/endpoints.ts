@@ -1,4 +1,4 @@
-import { isValidTransformId, type ResourceFamily } from '@dcat/core';
+import { isValidTransformId, type OptionalFamily, type ResourceFamily } from '@dcat/core';
 import { CliError } from '@dcat/salesforce-cli';
 import { API_VERSION_PATTERN, VERSIONS_PATH } from './versions.ts';
 
@@ -38,6 +38,26 @@ export const RELATIONSHIP_PAGE_LADDER = [200, 100, 50, 25, 10] as const;
 /** Calculated Insights paginate by `batchSize` (spec max 200); 50 stays well under the output cap. */
 export const CALCULATED_INSIGHT_PAGE_SIZE = 50;
 export const CALCULATED_INSIGHT_PAGE_LADDER = [50, 25, 10, 1] as const;
+
+/**
+ * Deferred-family page sizes, measured against the verified row sizes:
+ * segments average 2.7 KB/row (largest 5.5 KB), activations 1.1 KB, targets
+ * 0.6 KB, so 50 rows stays far below the 2 MB CLI output cap even on the
+ * largest rows. Identity Resolution, Data Graphs, Data Actions, and Data
+ * Action Targets have no usable paging (none, or ignored by the server), so
+ * they define no page size.
+ */
+export const SEGMENT_PAGE_SIZE = 50;
+export const ACTIVATION_PAGE_SIZE = 50;
+export const ACTIVATION_TARGET_PAGE_SIZE = 50;
+
+/** Shrink ladders: on OUTPUT_LIMIT (or a timeout where noted) retry the same offset one rung down. */
+export const SEGMENT_PAGE_LADDER = [50, 25, 10, 5, 1] as const;
+export const ACTIVATION_PAGE_LADDER = [50, 25, 10, 1] as const;
+export const ACTIVATION_TARGET_PAGE_LADDER = [50, 25, 10, 1] as const;
+
+/** Data Graph metadata has no paging; one call per data space may carry ~23 KB per graph. */
+export const DATA_GRAPH_MAX_OUTPUT_BYTES = 8_000_000;
 
 /**
  * The list endpoint defaults to the Big filter group, which includes full
@@ -91,19 +111,22 @@ export function buildData360Path(family: ResourceFamily, apiVersion: string): st
 }
 
 /** Families whose list endpoints paginate by offset rather than a next-page token. */
-export function offsetPageSizeFor(family: ResourceFamily): number | null {
+export function offsetPageSizeFor(family: ResourceFamily | OptionalFamily): number | null {
   if (family === 'dmos') return DMO_PAGE_SIZE;
   if (family === 'data-transforms') return DATA_TRANSFORM_PAGE_SIZE;
   return null;
 }
 
 /** Derive the real page size from a cursor path so compact pages stay compact. */
-export function pageSizeForPath(family: ResourceFamily, path: string): number | null {
+export function pageSizeForPath(family: ResourceFamily | OptionalFamily, path: string): number | null {
   const configured = offsetPageSizeFor(family);
   if (configured === null) return null;
   try {
-    const value = Number(new URL(path, 'https://dcat.local').searchParams.get('limit'));
-    if (Number.isSafeInteger(value) && value >= 1) return value;
+    const params = new URL(path, 'https://dcat.local').searchParams;
+    for (const param of ['limit', 'batchSize']) {
+      const value = Number(params.get(param));
+      if (Number.isSafeInteger(value) && value >= 1) return value;
+    }
   } catch {
     // A malformed path keeps the family's configured size.
   }

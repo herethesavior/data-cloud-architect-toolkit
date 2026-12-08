@@ -15,10 +15,11 @@ import type {
   RetrievalStatus,
   RetrievalWarning,
 } from '@dcat/core';
-import { DISCOVERY_ACTIVITY_PHASES, RESOURCE_FAMILIES } from '@dcat/core';
+import { DISCOVERY_ACTIVITY_PHASES, OPTIONAL_FAMILIES, RESOURCE_FAMILIES, isOptionalFamily } from '@dcat/core';
+import type { OptionalFamily } from '@dcat/core';
 import { safeErrorMessage } from '@dcat/salesforce-cli';
 import {
-  CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE,
+  bridgeTooOldMessage,
   classifyRestFailure,
   isOutputLimitMessage,
   isUnsupportedBridgeOperationMessage,
@@ -86,21 +87,25 @@ import {
 } from './pagination.ts';
 import { describeApiVersionResult, resolveApiVersion, type ResolvedApiVersion } from './versions.ts';
 
+/** The five core families. Optional families (OPTIONAL_FAMILIES) load after these settle. */
 const NON_MAPPING_FAMILIES = [
   'data-spaces',
   'dlos',
   'dmos',
   'data-streams',
   'data-transforms',
-  'calculated-insights',
 ] as const;
 type NonMappingFamily = (typeof NON_MAPPING_FAMILIES)[number];
-type WarningFamily = ResourceFamily | 'api-versions' | typeof STREAM_ENRICHMENT_WARNING_FAMILY;
+/** Core families plus the optional family names (some join RESOURCE_FAMILIES in later phases). */
+type AnyFamily = ResourceFamily | OptionalFamily;
+type WarningFamily = AnyFamily | 'api-versions' | typeof STREAM_ENRICHMENT_WARNING_FAMILY;
 
 /** One CLI call can safely carry a path of this length; cursors are opaque. */
 const MAX_REST_PATH_LENGTH = 480;
 const MAPPING_CONCURRENCY = 3;
 const RELATIONSHIP_CONCURRENCY = 3;
+/** Optional per-space tasks fetched per advance; the CLI layer bounds the rest. */
+const OPTIONAL_TASK_CONCURRENCY = 4;
 /**
  * Mapping discovery is one lookup per eligible DMO. Large orgs routinely have
  * more than 500 DMOs, so an old 500-query ceiling cut mappings off mid-org.
@@ -114,7 +119,7 @@ const MAX_MAPPING_QUERY_BUDGET = 50_000;
 const MAX_EXPECTED_COUNT_RETRIES = 1;
 
 /** Families whose continuation comes from the server (never an empty-page loop). */
-const EMPTY_PAGE_STOP_FAMILIES = new Set<ResourceFamily>(['data-spaces', 'dlos', 'data-streams', 'data-transforms', 'calculated-insights']);
+const EMPTY_PAGE_STOP_FAMILIES = new Set<AnyFamily>(['data-spaces', 'dlos', 'data-streams', 'data-transforms', 'calculated-insights']);
 
 /** A reported-vs-loaded gap at or below this is Salesforce-side noise, not a replay trigger. */
 export function countGapTolerance(expected: number): number {
@@ -206,6 +211,25 @@ interface RelationshipQueryState extends CursorState {
   limitHit: boolean;
 }
 
+/** One request chain for an optional family, scoped to a single data space. */
+interface OptionalTask extends CursorState {
+  dataspace: string | null;
+}
+
+interface OptionalFamilyState {
+  family: OptionalFamily;
+  items: unknown[];
+  tasks: OptionalTask[];
+  /** Shared across tasks so per-space chains dedupe by identity into one list. */
+  seenKeys: Set<string>;
+  /** Tasks were created (core settled and the family is enabled). */
+  started: boolean;
+  /** The pass ended before this family started; it stays not-started. */
+  abandoned?: boolean;
+  /** The reported-vs-loaded gap outcome was already reported once. */
+  countGapNoted?: boolean;
+}
+
 export interface ProgressiveDiscoveryState {
   cli: RestClient;
   sessionId: string;
@@ -226,8 +250,11 @@ export interface ProgressiveDiscoveryState {
     maxMappingQueries: number;
     maxRelationshipQueries: number;
     retry: PageRetryOptions;
+    /** Settings opt-out: false means optional families issue no requests. */
+    includeOptionalFamilies: boolean;
   };
   families: Record<NonMappingFamily, FamilyState>;
+  optionalFamilies: Record<OptionalFamily, OptionalFamilyState>;
   streamEnrichment: { attempted: boolean };
   mappings: MappingState;
   relationshipQueries: RelationshipQueryState;
@@ -254,6 +281,8 @@ export interface ProgressiveDiscoveryOptions {
   /** Called after every committed page so a caller can publish partial rows. */
   onProgress?: (state: ProgressiveDiscoveryState) => void;
   retry?: Partial<PageRetryOptions>;
+  /** Settings opt-out for the optional families; default loads them. */
+  includeOptionalFamilies?: boolean;
 }
 
 export interface AdvanceDiscoveryOptions {
@@ -354,6 +383,40 @@ function makeRelationshipTask(dmoName: string, apiVersion: string, dataspace: st
   return { ...makeCursor(buildDmoRelationshipsPath(dmoName, apiVersion, dataspace)), dmoName };
 }
 
+function makeOptionalFamily(family: OptionalFamily): OptionalFamilyState {
+  return { family, items: [], tasks: [], seenKeys: new Set<string>(), started: false };
+}
+
+function makeOptionalFamilies(): Record<OptionalFamily, OptionalFamilyState> {
+  return Object.fromEntries(
+    OPTIONAL_FAMILIES.map((family) => [family, makeOptionalFamily(family)]),
+  ) as Record<OptionalFamily, OptionalFamilyState>;
+}
+
+interface OptionalFamilyConfig {
+  normalizer: (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>;
+  /** First request path for one task chain. */
+  initialPath: (apiVersion: string, dataspace: string | null) => string;
+  /** Data spaces this family needs one chain for; `null` entries run unscoped. */
+  taskSpaces: (spaces: readonly string[]) => (string | null)[];
+  /** Raised CLI output cap for this family's calls, when the endpoint needs it. */
+  maxOutputBytes?: number;
+  /** Explicit partial message when a no-paging endpoint exceeds the output cap. */
+  outputLimitMessage?: string;
+}
+
+/**
+ * Per-family wiring for the optional task machinery. A family joins by
+ * adding its config here once its domain family and endpoint exist.
+ */
+const OPTIONAL_FAMILY_CONFIG: Partial<Record<OptionalFamily, OptionalFamilyConfig>> = {
+  'calculated-insights': {
+    normalizer: normalizeCalculatedInsights as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
+    initialPath: (apiVersion) => buildFamilyPath('calculated-insights', apiVersion),
+    taskSpaces: () => [null],
+  },
+};
+
 function makeRelationshipQueries(apiVersion: string): RelationshipQueryState {
   return {
     ...makeCursor(buildData360Path('dmos', apiVersion)),
@@ -367,8 +430,8 @@ function makeRelationshipQueries(apiVersion: string): RelationshipQueryState {
 }
 
 /** Versionless paths for catalog entries that never issued a request. */
-function unavailablePath(family: ResourceFamily): string {
-  return `services/data${DATA360_ENDPOINT_REGISTRY[family]}`;
+function unavailablePath(family: AnyFamily): string {
+  return `services/data${DATA360_ENDPOINT_REGISTRY[family as ResourceFamily] ?? ''}`;
 }
 
 function unavailableFamily(family: NonMappingFamily): FamilyState {
@@ -389,7 +452,7 @@ function isTrustworthyExpectedTotal(total: number | null, loaded: number, hasMor
 
 function setExpectedTotal(
   state: ProgressiveDiscoveryState,
-  family: NonMappingFamily,
+  family: AnyFamily,
   cursor: CursorState,
   total: number,
   source: ExpectedTotalSource,
@@ -405,10 +468,53 @@ function setExpectedTotal(
   cursor.expectedTotalSource = source;
 }
 
-function loadedForFamily(state: ProgressiveDiscoveryState, family: ResourceFamily): number {
-  return family === 'mappings'
-    ? state.mappings.items.length
-    : state.families[family].items.length;
+function loadedForFamily(state: ProgressiveDiscoveryState, family: AnyFamily): number {
+  if (family === 'mappings') return state.mappings.items.length;
+  if (isOptionalFamily(family)) return state.optionalFamilies[family].items.length;
+  return state.families[family].items.length;
+}
+
+/** The five core families settled (done or failed); optional chains may start. */
+function coreSettled(state: ProgressiveDiscoveryState): boolean {
+  return NON_MAPPING_FAMILIES.every((family) =>
+    state.families[family].done || state.families[family].failed);
+}
+
+/**
+ * Create one task per (family, data space) once the core families settle,
+ * mirroring the per-DMO mapping tasks: each task owns its cursor, rows merge
+ * deduped by identity, and the family reports one aggregated status.
+ */
+function syncOptionalTasks(state: ProgressiveDiscoveryState): void {
+  if (!state.options.includeOptionalFamilies || !coreSettled(state) || !state.apiVersion) return;
+  const spaces = (state.families['data-spaces'].items as Array<{ apiName?: string }>)
+    .map((space) => space.apiName?.trim())
+    .filter((name): name is string => Boolean(name));
+  for (const family of OPTIONAL_FAMILIES) {
+    const config = OPTIONAL_FAMILY_CONFIG[family];
+    const optional = state.optionalFamilies[family];
+    if (!config || optional.started || optional.abandoned) continue;
+    optional.tasks = config.taskSpaces(spaces).map((dataspace) => ({
+      ...makeCursor(config.initialPath(state.apiVersion!, dataspace)),
+      dataspace,
+    }));
+    optional.started = true;
+  }
+}
+
+function fetchOptionalTaskPage(
+  state: ProgressiveDiscoveryState,
+  family: OptionalFamily,
+  task: OptionalTask,
+): Promise<boolean> {
+  const config = OPTIONAL_FAMILY_CONFIG[family]!;
+  const optional = state.optionalFamilies[family];
+  return requestPage(state, family, task, family, config.normalizer, {
+    endpoint: task.basePath,
+    target: optional,
+    maxOutputBytes: config.maxOutputBytes,
+    outputLimitMessage: config.outputLimitMessage,
+  });
 }
 
 function expectedCountGap(state: ProgressiveDiscoveryState, family: NonMappingFamily): number {
@@ -483,12 +589,16 @@ function finalizeExpectedCounts(state: ProgressiveDiscoveryState): void {
 
 function contextFor(
   state: ProgressiveDiscoveryState,
-  family: ResourceFamily,
+  family: AnyFamily,
   retrievedAt = state.generatedAt,
+  endpointOverride?: string,
 ): NormalizeContext {
-  const endpoint = family === 'mappings'
-    ? state.mappings.basePath
-    : state.families[family].basePath;
+  const endpoint = endpointOverride
+    ?? (family === 'mappings'
+      ? state.mappings.basePath
+      : isOptionalFamily(family)
+        ? state.optionalFamilies[family].tasks[0]?.basePath ?? ''
+        : state.families[family].basePath);
   return { ...state.base, apiVersion: state.apiVersion ?? '', endpoint, retrievedAt };
 }
 
@@ -504,7 +614,7 @@ function contextForRelationshipTask(
   };
 }
 
-function identityFor(family: ResourceFamily, item: unknown): string {
+function identityFor(family: AnyFamily, item: unknown): string {
   if (family === 'mappings' && typeof item === 'object' && item !== null) {
     const record = item as Record<string, unknown>;
     const fields = Array.isArray(record.fieldMappings)
@@ -525,14 +635,17 @@ function identityFor(family: ResourceFamily, item: unknown): string {
 
 function mergeNormalized<T>(
   state: ProgressiveDiscoveryState,
-  family: ResourceFamily,
+  family: AnyFamily,
   cursor: CursorState,
   normalized: NormalizedCollection<T>,
+  target?: { items: unknown[]; seenKeys: Set<string> },
 ): void {
-  const items = family === 'mappings' ? state.mappings.items : state.families[family as NonMappingFamily].items;
-  // Mapping pages come from several DMO tasks, so dedupe against the shared
-  // mapping state rather than each task's local page keys.
-  const seenKeys = family === 'mappings' ? state.mappings.seenKeys : cursor.seenKeys;
+  const items = target?.items
+    ?? (family === 'mappings' ? state.mappings.items : state.families[family as NonMappingFamily].items);
+  // Mapping/optional pages come from several tasks, so dedupe against the
+  // shared family state rather than each task's local page keys.
+  const seenKeys = target?.seenKeys
+    ?? (family === 'mappings' ? state.mappings.seenKeys : cursor.seenKeys);
   for (const item of normalized.items) {
     const key = identityFor(family, item);
     if (seenKeys.has(key)) continue;
@@ -544,7 +657,7 @@ function mergeNormalized<T>(
 
 function markFailure(
   state: ProgressiveDiscoveryState,
-  family: ResourceFamily,
+  family: AnyFamily,
   cursor: CursorState,
   error: unknown,
   prefix?: string,
@@ -554,13 +667,16 @@ function markFailure(
   cursor.failed = true;
   cursor.error = prefix ? `${prefix} ${classified.message}` : classified.message;
   cursor.errorStatus = classified.status;
+  // Optional families stay quiet on unsupported/forbidden: never degraded-looking.
+  const quiet = isOptionalFamily(family)
+    && (classified.status === 'unsupported' || classified.status === 'forbidden');
   pushWarning(state, family, isOutputLimitMessage(message) ? 'OUTPUT_LIMIT' : classified.status.toUpperCase(),
-    cursor.error, classified.status === 'unsupported' ? 'warning' : 'error');
+    cursor.error, quiet ? 'info' : classified.status === 'unsupported' ? 'warning' : 'error');
 }
 
 function stopWithWarning(
   state: ProgressiveDiscoveryState,
-  family: ResourceFamily,
+  family: AnyFamily,
   cursor: CursorState,
   code: string,
   message: string,
@@ -604,8 +720,35 @@ function stopRelationshipTasks(state: ProgressiveDiscoveryState, code: string, m
   state.relationshipQueries.degraded = true;
 }
 
+/** Stop one optional family: active tasks degrade; a never-started family stays not-started. */
+function stopOptionalFamily(
+  state: ProgressiveDiscoveryState,
+  family: OptionalFamily,
+  code: string,
+  message: string,
+): void {
+  // Families join RESOURCE_FAMILIES phase by phase; never warn about one
+  // that cannot be requested yet.
+  if (!(RESOURCE_FAMILIES as readonly string[]).includes(family)) return;
+  const optional = state.optionalFamilies[family];
+  if (!optional.started) {
+    if (state.options.includeOptionalFamilies && !optional.abandoned) {
+      optional.abandoned = true;
+      pushWarning(state, family, 'OPTIONAL_FAMILIES_NOT_LOADED',
+        'Optional definitions were not loaded in this pass; refresh to load them', 'info');
+    }
+    return;
+  }
+  for (const task of optional.tasks) {
+    if (task.failed || task.done) continue;
+    stopWithWarning(state, family, task, code, message);
+    task.countMismatch = true;
+  }
+}
+
 function stopActiveCursors(state: ProgressiveDiscoveryState, code: string, message: string): void {
   for (const family of NON_MAPPING_FAMILIES) stopFamilyCursor(state, family, code, message);
+  for (const family of OPTIONAL_FAMILIES) stopOptionalFamily(state, family, code, message);
   stopMappingTasks(state, code, message);
   stopRelationshipTasks(state, code, message);
   state.streamEnrichment.attempted = true;
@@ -629,12 +772,15 @@ export function interruptProgressiveFamilies(
   families: readonly ResourceFamily[],
   reason: string,
 ): void {
-  const scope = new Set(families);
+  const scope = new Set<string>(families);
   if (scope.size === 0) return;
   const code = 'DISCOVERY_INTERRUPTED';
   const message = `Background discovery stopped: ${reason}`;
   for (const family of NON_MAPPING_FAMILIES) {
     if (scope.has(family)) stopFamilyCursor(state, family, code, message);
+  }
+  for (const family of OPTIONAL_FAMILIES) {
+    if (scope.has(family)) stopOptionalFamily(state, family, code, message);
   }
   if (scope.has('mappings')) stopMappingTasks(state, code, message);
   if (scope.has('dmos')) stopRelationshipTasks(state, code, message);
@@ -649,7 +795,7 @@ function notifyProgress(state: ProgressiveDiscoveryState, options: AdvanceDiscov
 
 function applyContinuation(
   state: ProgressiveDiscoveryState,
-  family: ResourceFamily,
+  family: AnyFamily,
   cursor: CursorState,
   continuation: ReturnType<typeof extractContinuation>,
   loaded = 0,
@@ -714,7 +860,7 @@ function applyContinuation(
 
 /** Offset families need a bounded first page even when Salesforce omits a next cursor. */
 function continuationForFamily(
-  family: ResourceFamily,
+  family: AnyFamily,
   decoded: unknown,
   path: string,
   itemCount: number,
@@ -725,7 +871,7 @@ function continuationForFamily(
     : offsetContinuation(decoded, path, pageSize, itemCount);
 }
 
-function pageLadderFor(family: ResourceFamily): readonly number[] | null {
+function pageLadderFor(family: AnyFamily): readonly number[] | null {
   switch (family) {
     case 'data-spaces': return DATA_SPACE_PAGE_LADDER;
     case 'dlos': return DLO_PAGE_LADDER;
@@ -735,17 +881,20 @@ function pageLadderFor(family: ResourceFamily): readonly number[] | null {
     case 'calculated-insights': return CALCULATED_INSIGHT_PAGE_LADDER;
     case 'mappings': return null;
   }
+  return null;
 }
 
 function isTimeoutMessage(message: string): boolean {
   return /timed?\s*out|timeout/i.test(message);
 }
 
+const TIMEOUT_SHRINK_FAMILIES: readonly string[] = ['data-streams', 'dmos', 'segments', 'activations', 'activation-targets'];
+
 /** OUTPUT_LIMIT shrinks any ladder family; timeouts shrink only where cost is per-row. */
-function shrinkApplies(family: ResourceFamily, message: string): boolean {
+function shrinkApplies(family: AnyFamily, message: string): boolean {
   if (pageLadderFor(family) === null) return false;
   if (isOutputLimitMessage(message)) return true;
-  return isTimeoutMessage(message) && (family === 'data-streams' || family === 'dmos');
+  return isTimeoutMessage(message) && TIMEOUT_SHRINK_FAMILIES.includes(family);
 }
 
 function replaceCursorPath(cursor: CursorState, path: string): void {
@@ -758,7 +907,7 @@ function replaceCursorPath(cursor: CursorState, path: string): void {
 /** Retry the same offset one rung down; the reduced size is kept for the session. */
 function tryShrinkPage(
   state: ProgressiveDiscoveryState,
-  family: ResourceFamily,
+  family: AnyFamily,
   cursor: CursorState,
 ): boolean {
   const ladder = pageLadderFor(family);
@@ -817,26 +966,38 @@ function adjustDataTransformNextPath(cursor: CursorState, nextPath: string): str
   return nextPath;
 }
 
+interface PageRequestOptions {
+  endpoint?: string;
+  target?: { items: unknown[]; seenKeys: Set<string> };
+  maxOutputBytes?: number;
+  /** No-paging families: an output-limit failure ends the task as partial. */
+  outputLimitMessage?: string;
+}
+
 async function requestPage<T>(
   state: ProgressiveDiscoveryState,
-  family: ResourceFamily,
+  family: AnyFamily,
   cursor: CursorState,
   label: string,
   normalize: (raw: unknown[], context: NormalizeContext) => NormalizedCollection<T>,
+  pageOptions?: PageRequestOptions,
 ): Promise<boolean> {
   if (cursor.done || cursor.failed) return false;
   const before = cursor.pageIndex;
 
   try {
     const attempt = await withPageRetry(async () => {
-      const raw = await state.cli.restGet(state.alias, cursor.path, { signal: state.signal });
+      const raw = await state.cli.restGet(state.alias, cursor.path, {
+        signal: state.signal,
+        ...(pageOptions?.maxOutputBytes !== undefined ? { maxOutputBytes: pageOptions.maxOutputBytes } : {}),
+      });
       return parseJsonResponse(raw, label);
     }, state.options.retry);
 
     const decoded = attempt.value;
     const entries = extractCollection(decoded, label);
-    const normalized = normalize(entries, contextFor(state, family, new Date().toISOString()));
-    mergeNormalized(state, family, cursor, normalized);
+    const normalized = normalize(entries, contextFor(state, family, new Date().toISOString(), pageOptions?.endpoint));
+    mergeNormalized(state, family, cursor, normalized, pageOptions?.target);
     if (family === 'dmos') {
       const relationships = (normalized as NormalizedCollection<unknown> as NormalizedDmos).relationships ?? [];
       const familyState = state.families.dmos;
@@ -864,7 +1025,7 @@ async function requestPage<T>(
       if (continuation.total !== null) {
         cursor.total = Math.max(cursor.total ?? 0, continuation.total);
         if (family !== 'mappings') {
-          setExpectedTotal(state, family as NonMappingFamily, cursor, continuation.total,
+          setExpectedTotal(state, family, cursor, continuation.total,
             'response', loadedForFamily(state, family), true);
         }
       }
@@ -883,13 +1044,21 @@ async function requestPage<T>(
       return true;
     }
     const message = safeErrorMessage(error);
-    // An older bridge cannot read Calculated Insights yet: report that one
-    // family as unsupported with update guidance; everything else still loads.
-    if (family === 'calculated-insights' && isUnsupportedBridgeOperationMessage(message)) {
+    // An older bridge cannot read this optional family yet: report it as
+    // unsupported (quietly) with update guidance; everything else still loads.
+    if (isOptionalFamily(family) && isUnsupportedBridgeOperationMessage(message)) {
       cursor.failed = true;
-      cursor.error = CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE;
+      cursor.error = bridgeTooOldMessage(family);
       cursor.errorStatus = 'unsupported';
-      pushWarning(state, family, 'UNSUPPORTED', CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE, 'warning');
+      pushWarning(state, family, 'UNSUPPORTED', cursor.error, 'info');
+      return true;
+    }
+    // No-paging optional families cannot shrink: an oversized response ends
+    // the task as partial with an explicit message instead of an error.
+    if (pageOptions?.outputLimitMessage && isOutputLimitMessage(message)) {
+      cursor.done = true;
+      cursor.degraded = true;
+      pushWarning(state, family, 'OUTPUT_LIMIT', pageOptions.outputLimitMessage, 'warning');
       return true;
     }
     // The CLI size cap is a page-size problem, not a permanent gap: step the
@@ -914,7 +1083,6 @@ function normalizerFor(family: NonMappingFamily) {
     case 'dmos': return normalizeDmos;
     case 'data-streams': return normalizeDataStreams;
     case 'data-transforms': return normalizeDataTransforms;
-    case 'calculated-insights': return normalizeCalculatedInsights;
   }
 }
 
@@ -1086,10 +1254,46 @@ function anyActive(state: ProgressiveDiscoveryState): boolean {
   }) || pendingMappingDmos(state).length > 0
   || state.mappings.tasks.some((task) => !task.done && !task.failed)
   || pendingRelationshipDmos(state).length > 0
-  || state.relationshipQueries.tasks.some((task) => !task.done && !task.failed);
+  || state.relationshipQueries.tasks.some((task) => !task.done && !task.failed)
+  || (state.options.includeOptionalFamilies
+    && OPTIONAL_FAMILIES.some((family) =>
+      state.optionalFamilies[family].tasks.some((task) => !task.done && !task.failed)));
+}
+
+/** Sum of reported totals across an optional family's tasks, once every task reported one. */
+function optionalExpectedTotal(state: ProgressiveDiscoveryState, family: OptionalFamily): number | null {
+  const tasks = state.optionalFamilies[family].tasks;
+  if (tasks.length === 0 || tasks.some((task) => task.expectedTotal === null)) return null;
+  return tasks.reduce((sum, task) => sum + (task.expectedTotal ?? 0), 0);
+}
+
+function optionalCountGap(state: ProgressiveDiscoveryState, family: OptionalFamily): number {
+  const expected = optionalExpectedTotal(state, family);
+  if (expected === null) return 0;
+  return Math.max(0, expected - state.optionalFamilies[family].items.length);
+}
+
+function optionalStatus(state: ProgressiveDiscoveryState, family: OptionalFamily): ApiCapability['status'] {
+  if (!state.options.includeOptionalFamilies) return 'not-started';
+  const optional = state.optionalFamilies[family];
+  if (!optional.started || optional.tasks.length === 0) return 'not-started';
+  const failed = optional.tasks.filter((task) => task.failed);
+  if (failed.length === optional.tasks.length) {
+    if (optional.items.length > 0) return 'partial';
+    return failed.every((task) => task.errorStatus === 'unsupported') ? 'unsupported'
+      : failed.every((task) => task.errorStatus === 'forbidden') ? 'forbidden'
+        : 'error';
+  }
+  if (failed.length > 0) return 'partial';
+  if (optional.tasks.some((task) => !task.done && !task.failed)) return 'partial';
+  if (optional.tasks.some((task) => task.degraded)) return 'partial';
+  const expected = optionalExpectedTotal(state, family);
+  if (expected !== null && optionalCountGap(state, family) > countGapTolerance(expected)) return 'partial';
+  return 'available';
 }
 
 function statusForFamily(state: ProgressiveDiscoveryState, family: ResourceFamily): ApiCapability['status'] {
+  if (isOptionalFamily(family)) return optionalStatus(state, family);
   if (family === 'mappings') {
     const tasks = state.mappings.tasks;
     const failed = tasks.filter((task) => task.failed);
@@ -1154,6 +1358,36 @@ function mappingGapMessage(state: ProgressiveDiscoveryState, loaded: number): st
   return `${loaded} item(s) loaded; ${detail}${hint}`;
 }
 
+function coreFamilyCursor(state: ProgressiveDiscoveryState, family: ResourceFamily): FamilyState | null {
+  if (family === 'mappings' || isOptionalFamily(family)) return null;
+  return state.families[family];
+}
+
+function optionalEndpoint(state: ProgressiveDiscoveryState, family: OptionalFamily): string {
+  const optional = state.optionalFamilies[family];
+  return optional.tasks[0]?.basePath
+    ?? OPTIONAL_FAMILY_CONFIG[family]?.initialPath(state.apiVersion ?? '', null)
+    ?? unavailablePath(family);
+}
+
+function skippedForFamily(state: ProgressiveDiscoveryState, family: ResourceFamily): number {
+  if (family === 'mappings') return state.mappings.skipped;
+  if (isOptionalFamily(family)) {
+    return state.optionalFamilies[family].tasks.reduce((sum, task) => sum + task.skipped, 0);
+  }
+  return state.families[family].skipped;
+}
+
+function retriedForFamily(state: ProgressiveDiscoveryState, family: ResourceFamily): number {
+  if (family === 'mappings') {
+    return state.mappings.tasks.reduce((count, task) => count + task.retried, 0);
+  }
+  if (isOptionalFamily(family)) {
+    return state.optionalFamilies[family].tasks.reduce((sum, task) => sum + task.retried, 0);
+  }
+  return state.families[family].retried;
+}
+
 function recompute(state: ProgressiveDiscoveryState): void {
   if (!state.apiVersion) return;
 
@@ -1174,34 +1408,40 @@ function recompute(state: ProgressiveDiscoveryState): void {
 
   for (const family of RESOURCE_FAMILIES) {
     const status = statusForFamily(state, family);
-    const loaded = family === 'mappings'
-      ? state.mappings.items.length
-      : state.families[family].items.length;
-    const cursorState = family === 'mappings'
-      ? state.mappings
-      : state.families[family];
+    const loaded = loadedForFamily(state, family);
+    const optional = isOptionalFamily(family) ? state.optionalFamilies[family] : null;
+    const cursorState = family === 'mappings' ? state.mappings : coreFamilyCursor(state, family);
+    const degraded = cursorState ? cursorState.degraded : (optional?.tasks.some((task) => task.degraded) ?? false);
+    const aggregateError = cursorState?.error
+      ?? optional?.tasks.find((task) => task.failed)?.error
+      ?? null;
     const skippedMappings = family === 'mappings'
       && state.families.dmos.done
       && state.mappings.tasks.length === 0;
-    const degradedMessage = status === 'partial' && cursorState.degraded
+    const degradedMessage = status === 'partial' && degraded
       ? family === 'mappings'
         ? mappingGapMessage(state, loaded)
         : `${loaded} item(s) loaded; some results may be missing.`
       : null;
-    const sizeFailureMessage = cursorState.error
-      && (isOutputLimitMessage(cursorState.error) || cursorState.error === CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE)
-      ? cursorState.error
+    const sizeFailureMessage = aggregateError
+      && (isOutputLimitMessage(aggregateError) || aggregateError === bridgeTooOldMessage(family))
+      ? aggregateError
       : null;
+    const endpoint = family === 'mappings'
+      ? state.mappings.basePath
+      : isOptionalFamily(family)
+        ? optionalEndpoint(state, family)
+        : coreFamilyCursor(state, family)?.basePath ?? '';
     const capability: ApiCapability = {
       family,
       status,
-      endpoint: family === 'mappings'
-        ? state.mappings.basePath
-        : state.families[family].basePath,
+      endpoint,
       apiVersion: state.apiVersion,
-      message: skippedMappings
-        ? 'Skipped: no DMOs were found; mapping lookup requires a DMO developer name.'
-        : sizeFailureMessage ?? degradedMessage ?? messageForStatus(status, loaded),
+      message: optional && !state.options.includeOptionalFamilies
+        ? 'Turned off in Settings'
+        : skippedMappings
+          ? 'Skipped: no DMOs were found; mapping lookup requires a DMO developer name.'
+          : sizeFailureMessage ?? degradedMessage ?? messageForStatus(status, loaded),
       durationMs: null,
       itemCount: loaded,
     };
@@ -1211,19 +1451,35 @@ function recompute(state: ProgressiveDiscoveryState): void {
   }
 
   for (const family of RESOURCE_FAMILIES) {
-    const skipped = family === 'mappings'
-      ? state.mappings.skipped
-      : state.families[family].skipped;
+    const optional = isOptionalFamily(family) ? state.optionalFamilies[family] : null;
+    const skipped = skippedForFamily(state, family);
     if (skipped > 0) {
       pushWarning(state, family, 'ITEMS_SKIPPED',
         `${skipped} item(s) were skipped because required identifying fields were missing.`, 'warning');
     }
-    const retried = family === 'mappings'
-      ? state.mappings.tasks.reduce((count, task) => count + task.retried, 0)
-      : state.families[family].retried;
+    const retried = retriedForFamily(state, family);
     if (retried > 0) {
       pushWarning(state, family, 'RETRY_SUCCEEDED',
         `${retried} page(s) succeeded after a bounded transient retry.`, 'info');
+    }
+    // Per-space optional families report one count gap at the family level.
+    if (isOptionalFamily(family) && optional?.started && optional.tasks.length > 0
+      && optional.tasks.every((task) => task.done && !task.failed)
+      && !optional.countGapNoted) {
+      const expected = optionalExpectedTotal(state, family);
+      const gap = optionalCountGap(state, family);
+      if (expected !== null && gap > 0) {
+        optional.countGapNoted = true;
+        if (gap <= countGapTolerance(expected)) {
+          pushWarning(state, family, 'EXPECTED_COUNT_SMALL_GAP',
+            `Salesforce reported ${expected} but returned ${optional.items.length} ${family} records across all pages; this small difference is on the Salesforce side.`,
+            'info');
+        } else {
+          pushWarning(state, family, 'EXPECTED_COUNT_MISMATCH',
+            `Discovery loaded ${optional.items.length} of ${expected} reported ${family} records. Earlier results were kept.`,
+            'warning');
+        }
+      }
     }
   }
 
@@ -1296,6 +1552,40 @@ function currentActivityPhases(state: ProgressiveDiscoveryState): DiscoveryActiv
 
 function familyProgress(state: ProgressiveDiscoveryState, family: ResourceFamily): FamilyProgress {
   const capability = state.capabilities.find((entry) => entry.family === family);
+  if (isOptionalFamily(family)) {
+    const optional = state.optionalFamilies[family];
+    const failedTask = optional.tasks.find((task) => task.failed);
+    const allFailed = optional.tasks.length > 0 && optional.tasks.every((task) => task.failed);
+    const status: FamilyProgressState = allFailed ? 'failed'
+      : capability?.status === 'available' ? 'complete'
+        : capability?.status === 'partial' ? 'partial'
+          : capability?.status === 'not-started' ? 'not-started'
+            : capability?.status === 'error' || capability?.status === 'forbidden' || capability?.status === 'unsupported'
+              ? 'failed'
+              : 'not-started';
+    const pending = state.options.includeOptionalFamilies
+      && Boolean(state.apiVersion)
+      && !optional.started
+      && !optional.abandoned;
+    const hasMore = pending || optional.tasks.some((task) => !task.done && !task.failed);
+    const expectedTotal = optionalExpectedTotal(state, family);
+    const summedTotal = optional.tasks.length > 0 && optional.tasks.every((task) => task.total !== null)
+      ? optional.tasks.reduce((sum, task) => sum + (task.total ?? 0), 0)
+      : null;
+    return {
+      family,
+      status,
+      loaded: optional.items.length,
+      total: summedTotal !== null && (!hasMore || summedTotal > optional.items.length) ? summedTotal : null,
+      expectedTotal,
+      expectedTotalSource: expectedTotal !== null ? 'response' : null,
+      pagesFetched: optional.tasks.reduce((sum, task) => sum + task.pageIndex, 0),
+      hasMore,
+      activity: null,
+      error: failedTask?.error ?? null,
+      errorStatus: failedTask?.errorStatus ?? null,
+    };
+  }
   const relationshipFailures = family === 'dmos'
     ? state.relationshipQueries.tasks.filter((task) => task.failed)
     : [];
@@ -1422,7 +1712,7 @@ export function progressiveSnapshot(state: ProgressiveDiscoveryState): Inventory
     mappings: state.mappings.items as InventorySnapshot['mappings'],
     dataStreams: state.families['data-streams'].items as InventorySnapshot['dataStreams'],
     dataTransforms: state.families['data-transforms'].items as InventorySnapshot['dataTransforms'],
-    calculatedInsights: state.families['calculated-insights'].items as InventorySnapshot['calculatedInsights'],
+    calculatedInsights: state.optionalFamilies['calculated-insights'].items as InventorySnapshot['calculatedInsights'],
     relationships: state.relationships,
     warnings: state.warnings,
     progress: discoveryProgress(state),
@@ -1461,6 +1751,7 @@ function unavailableState(
       maxMappingQueries: options.maxMappingQueries ?? DEFAULT_MAX_MAPPING_QUERIES,
       maxRelationshipQueries: options.maxRelationshipQueries ?? MAX_RELATIONSHIP_DMO_QUERIES,
       retry: retryOptions(options.retry),
+      includeOptionalFamilies: options.includeOptionalFamilies ?? true,
     },
     families: {
       'data-spaces': unavailableFamily('data-spaces'),
@@ -1468,8 +1759,8 @@ function unavailableState(
       dmos: unavailableFamily('dmos'),
       'data-streams': unavailableFamily('data-streams'),
       'data-transforms': unavailableFamily('data-transforms'),
-      'calculated-insights': unavailableFamily('calculated-insights'),
     },
+    optionalFamilies: makeOptionalFamilies(),
     streamEnrichment: { attempted: true },
     mappings: {
       ...makeCursor(unavailablePath('mappings')),
@@ -1516,12 +1807,13 @@ function unavailableState(
     relationships: [],
   };
   for (const family of RESOURCE_FAMILIES) {
+    const turnedOff = isOptionalFamily(family) && options.includeOptionalFamilies === false;
     state.capabilities.push({
       family,
-      status,
+      status: turnedOff ? 'not-started' : status,
       endpoint: unavailablePath(family),
       apiVersion: null,
-      message: 'API version could not be discovered; no metadata was requested.',
+      message: turnedOff ? 'Turned off in Settings' : 'API version could not be discovered; no metadata was requested.',
       durationMs: null,
       itemCount: null,
     });
@@ -1635,6 +1927,7 @@ export async function initializeProgressiveDiscovery(
       maxMappingQueries: options.maxMappingQueries ?? DEFAULT_MAX_MAPPING_QUERIES,
       maxRelationshipQueries: options.maxRelationshipQueries ?? MAX_RELATIONSHIP_DMO_QUERIES,
       retry: retryOptions(options.retry),
+      includeOptionalFamilies: options.includeOptionalFamilies ?? true,
     },
     families: {
       'data-spaces': makeFamily('data-spaces', apiVersion),
@@ -1642,8 +1935,8 @@ export async function initializeProgressiveDiscovery(
       dmos: makeFamily('dmos', apiVersion),
       'data-streams': makeFamily('data-streams', apiVersion),
       'data-transforms': makeFamily('data-transforms', apiVersion),
-      'calculated-insights': makeFamily('calculated-insights', apiVersion),
     },
+    optionalFamilies: makeOptionalFamilies(),
     streamEnrichment: { attempted: false },
     mappings: {
       ...makeCursor(buildData360Path('mappings', apiVersion)),
@@ -1801,6 +2094,25 @@ export async function advanceProgressiveDiscovery(
     changedFlags.push(...relationshipResults);
   }
 
+  // Optional families start only after the core families settle; they run
+  // alongside mapping/relationship lookups but never gate primarySettled.
+  if (primarySettled) {
+    syncOptionalTasks(state);
+    const activeTasks = OPTIONAL_FAMILIES.flatMap((family) =>
+      state.optionalFamilies[family].started
+        ? state.optionalFamilies[family].tasks
+          .filter((task) => !task.done && !task.failed)
+          .map((task) => ({ family, task }))
+        : []);
+    if (activeTasks.length > 0) notifyProgress(state, options);
+    const optionalResults = await Promise.all(activeTasks.slice(0, OPTIONAL_TASK_CONCURRENCY).map(async ({ family, task }) => {
+      const result = await fetchOptionalTaskPage(state, family, task);
+      notifyProgress(state, options);
+      return result;
+    }));
+    changedFlags.push(...optionalResults);
+  }
+
   const changed = changedFlags.some(Boolean) || enrichmentChanged;
   // Freshness follows the most recently loaded page, not the session start.
   if (changed) state.generatedAt = new Date().toISOString();
@@ -1851,6 +2163,34 @@ export function resumeProgressiveDiscovery(
     cursor.error = null;
     cursor.errorStatus = 'error';
     clearedFamilies.add(name);
+  }
+  for (const name of OPTIONAL_FAMILIES) {
+    const optional = state.optionalFamilies[name];
+    if (clearInterruption(name)) {
+      if (optional.abandoned) {
+        optional.abandoned = false;
+        optional.started = false;
+        optional.tasks = [];
+      }
+      for (const task of optional.tasks) {
+        if (!task.failed && task.degraded) reopen(task);
+      }
+    }
+    if (family && family !== name) continue;
+    if (optional.abandoned) {
+      optional.abandoned = false;
+      optional.started = false;
+      optional.tasks = [];
+      clearedFamilies.add(name);
+    }
+    for (const task of optional.tasks) {
+      if (!task.failed || task.errorStatus !== 'error') continue;
+      task.failed = false;
+      task.error = null;
+      task.errorStatus = 'error';
+      task.done = false;
+      clearedFamilies.add(name);
+    }
   }
   if (!family || family === 'mappings') {
     if (clearInterruption('mappings')) {
@@ -1964,13 +2304,16 @@ export function restartProgressiveDiscovery(
   families: readonly ResourceFamily[],
   generation = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
 ): void {
-  const scope = new Set(families);
+  const scope = new Set<string>(families);
   const apiVersion = state.apiVersion;
   // An unavailable session has no cursors to restart; the caller starts fresh.
   if (scope.size === 0 || !apiVersion) return;
 
   for (const family of NON_MAPPING_FAMILIES) {
     if (scope.has(family)) state.families[family] = makeFamily(family, apiVersion);
+  }
+  for (const family of OPTIONAL_FAMILIES) {
+    if (scope.has(family)) state.optionalFamilies[family] = makeOptionalFamily(family);
   }
   if (scope.has('mappings')) {
     state.mappings = {

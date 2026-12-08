@@ -799,9 +799,44 @@ describe('progressive discovery', () => {
     expect(insights?.message).toMatch(/bridge is too old to read Calculated Insights/i);
     expect(snapshot.calculatedInsights).toEqual([]);
     expect(snapshot.dmos.length).toBeGreaterThan(0);
+    // Optional families are quiet: unsupported on an old bridge is info.
     expect(snapshot.warnings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'warning' }),
+      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'info' }),
     ]));
+  });
+
+  it('starts optional families only after the core families settle', async () => {
+    const cli = fakeCli();
+    const state = await initializeProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await advanceProgressiveDiscovery(state);
+
+    // DLOs page through a next-token chain, so core has not settled yet and
+    // no optional request may have been issued.
+    expect(cli.calls.some((path) => path.includes('/calculated-insights'))).toBe(false);
+
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    expect(cli.calls.some((path) => path.includes('/calculated-insights'))).toBe(true);
+    expect(snapshot.calculatedInsights).toHaveLength(1);
+    expect(snapshot.progress?.state).toBe('complete');
+  });
+
+  it('issues zero optional requests when optional families are turned off', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+      includeOptionalFamilies: false,
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.some((path) => path.includes('/calculated-insights'))).toBe(false);
+    expect(snapshot.calculatedInsights).toEqual([]);
+    const insights = snapshot.capabilities.find((capability) => capability.family === 'calculated-insights');
+    expect(insights).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    expect(snapshot.progress?.state).toBe('complete');
   });
 
   it('uses cursor completion when no trustworthy count is available', async () => {

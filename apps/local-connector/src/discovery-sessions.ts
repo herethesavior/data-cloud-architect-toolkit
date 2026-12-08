@@ -94,6 +94,8 @@ export interface DiscoverySessionOptions {
   family?: ResourceFamily;
   /** Families to re-run inside an existing session; omitted means all of them. */
   families?: readonly ResourceFamily[];
+  /** Settings opt-out for the optional families; default loads them. */
+  includeOptionalFamilies?: boolean;
   /** Request cancellation, including the version probe before a session exists. */
   signal?: AbortSignal;
 }
@@ -279,6 +281,7 @@ async function startDiscoverySessionNow(
       sessionId,
       generation,
       signal: controller.signal,
+      includeOptionalFamilies: options.includeOptionalFamilies,
       apiVersionSelection: state.compatibility.selection,
       onApiVersionResolved: recordApiVersionResolution(state),
     });

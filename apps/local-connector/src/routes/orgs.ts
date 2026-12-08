@@ -31,6 +31,7 @@ const discoveryStartSchema = z.object({
   sessionId: sessionIdSchema.optional(),
   refresh: z.boolean().optional(),
   families: refreshFamiliesSchema.optional(),
+  includeOptionalFamilies: z.boolean().optional(),
 });
 const discoveryStatusSchema = z.object({
   resume: z.boolean().optional(),

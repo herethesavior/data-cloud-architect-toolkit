@@ -61,6 +61,11 @@ export const relayOperationSchema = z.discriminatedUnion('operation', [
     refresh: z.boolean().optional(),
     /** A scoped refresh restarts these families inside the existing session. */
     families: refreshFamiliesSchema.optional(),
+    /**
+     * Settings opt-out for the optional families. Additive and optional:
+     * older bridges strip unknown keys, so a new web app keeps working.
+     */
+    includeOptionalFamilies: z.boolean().optional(),
   }),
   z.object({
     operation: z.literal('inventory.status'),

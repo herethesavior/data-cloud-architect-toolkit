@@ -26,6 +26,7 @@ import type {
   ThemePalette,
   ThemePreference,
 } from '../lib/preferences.ts';
+import { getLoadOptionalFamilies, setLoadOptionalFamilies } from '../lib/preferences.ts';
 
 const themeOptions: { value: ThemePreference; label: string; icon: IconName }[] = [
   { value: 'light', label: 'Light', icon: 'sun' },
@@ -83,6 +84,7 @@ export function Settings({
   const [dataError, setDataError] = useState('');
   const [eraseOpen, setEraseOpen] = useState(false);
   const [erasing, setErasing] = useState(false);
+  const [loadOptionalFamilies, setLoadOptionalFamiliesState] = useState(() => getLoadOptionalFamilies());
 
   // Settings stays mounted across mode switches so its action results survive.
   // A diagnostic error from the previous mode must not survive with them.
@@ -518,6 +520,26 @@ export function Settings({
             </p>
           ) : null}
           <div className="mt-4 divide-y divide-line rounded-lg border border-line">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+              <div className="min-w-0">
+                <label htmlFor="settings-optional-families" className="text-sm font-medium text-ink">
+                  Load audience and profile definitions
+                </label>
+                <p className="mt-1 text-xs text-ink-soft">
+                  Turn off to skip Calculated Insights, Segments, Activations, Targets, Identity Resolution, Data Graphs, Data Actions and Action Targets. Turning it off makes refreshes shorter.
+                </p>
+              </div>
+              <input
+                id="settings-optional-families"
+                type="checkbox"
+                className="min-h-6 min-w-6 accent-brand"
+                checked={loadOptionalFamilies}
+                onChange={(event) => {
+                  setLoadOptionalFamilies(event.target.checked);
+                  setLoadOptionalFamiliesState(event.target.checked);
+                }}
+              />
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-ink">Clear cached metadata</p>

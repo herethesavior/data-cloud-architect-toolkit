@@ -511,9 +511,24 @@ describe('live Data 360 discovery', () => {
     // Every other family still loads.
     expect(inventory.dmos.length).toBeGreaterThan(0);
     expect(inventory.dataTransforms.length).toBeGreaterThan(0);
+    // Optional families are quiet: unsupported on an old bridge is info.
     expect(inventory.warnings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'warning' }),
+      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'info' }),
     ]));
+  });
+
+  it('issues zero optional requests when optional families are turned off', async () => {
+    const cli = fakeCli();
+    const inventory = await discoverInventory({
+      cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' },
+      includeOptionalFamilies: false,
+    });
+
+    expect(pathCalls(cli, `${base}/calculated-insights?batchSize=50&offset=0`)).toBe(0);
+    expect(inventory.calculatedInsights).toEqual([]);
+    const insights = inventory.capabilities.find((entry) => entry.family === 'calculated-insights');
+    expect(insights).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    expect(inventory.dmos.length).toBeGreaterThan(0);
   });
 
   it('reports malformed responses as errors instead of inventing empty results', async () => {
