@@ -1,8 +1,13 @@
 import dagre from '@dagrejs/dagre';
 import { cardinalityWords, normalizeCardinality, reverseCardinality } from '@dcat/core';
-import type { CanonicalCardinality, DataModelObject, InventorySnapshot } from '@dcat/core';
+import type {
+  CanonicalCardinality,
+  DataLakeObject,
+  DataModelObject,
+  InventorySnapshot,
+} from '@dcat/core';
 import type { ErdCertaintyFilter, ErdLayoutDirection } from '@dcat/exporters';
-import { matchesErdFilter } from '@dcat/exporters';
+import { buildLineageGraph, matchesErdFilter } from '@dcat/exporters';
 import { MarkerType, Position } from '@xyflow/react';
 import type { Edge, Node } from '@xyflow/react';
 
@@ -21,9 +26,28 @@ export interface ErdFieldModel {
   isForeignKey: boolean;
 }
 
+export type ErdObjectType = 'dmo' | 'dlo' | 'both';
+
+/** Above this many nodes the explorer asks the user to narrow the view (see ErdExplorer). */
+export const ERD_NODE_SOFT_LIMIT = 150;
+
+export function exceedsErdSoftLimit(nodeCount: number): boolean {
+  return nodeCount > ERD_NODE_SOFT_LIMIT;
+}
+
+type ErdObject = DataModelObject | DataLakeObject;
+type ErdSelection = Array<{ kind: 'dlo' | 'dmo'; object: ErdObject }>;
+
+function erdNodeId(kind: 'dlo' | 'dmo', apiName: string): string {
+  return kind === 'dlo' ? `dlo:${apiName}` : apiName;
+}
+
 export interface ErdObjectNodeData extends Record<string, unknown> {
   label: string;
   apiName: string;
+  kind: 'dlo' | 'dmo';
+  category: string | null;
+  dataSpace: string | null;
   fields: ErdFieldModel[];
   fieldCount: number;
   connectionCount: number;
@@ -33,6 +57,11 @@ export interface ErdObjectNodeData extends Record<string, unknown> {
 }
 
 export interface ErdRelationshipEdgeData extends Record<string, unknown> {
+  kind: 'relationship' | 'flow';
+  /** Only for flow edges: data moving through a mapping or a transform. */
+  flowKind?: 'mapping' | 'transform';
+  /** Only for flow edges: the mapping name or transform label carrying the data. */
+  via?: string;
   certainty: 'confirmed' | 'inferred' | 'unknown';
   /** Raw cardinality exactly as the source stated it ('' when none). */
   cardinality: string;
@@ -84,7 +113,7 @@ function normalized(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function sortedFields(object: DataModelObject, foreignKeys: Set<string>): ErdFieldModel[] {
+function sortedFields(object: ErdObject, foreignKeys: Set<string>): ErdFieldModel[] {
   return [...object.fields]
     .sort((left, right) => left.apiName.localeCompare(right.apiName))
     .map((field) => ({
@@ -96,7 +125,7 @@ function sortedFields(object: DataModelObject, foreignKeys: Set<string>): ErdFie
     }));
 }
 
-function findJoinField(object: DataModelObject, joinField: string): string | null {
+function findJoinField(object: ErdObject, joinField: string): string | null {
   const target = normalized(joinField);
   if (!target) return null;
   // Exact name/label matches win over suffix matches anywhere in the list.
@@ -113,24 +142,35 @@ function findJoinField(object: DataModelObject, joinField: string): string | nul
 }
 
 function sortedObjects(
-  objects: DataModelObject[],
+  selection: ErdSelection,
   sortMode: ErdSortMode,
   connectionCounts: Map<string, number>,
-): DataModelObject[] {
-  return [...objects].sort((left, right) => {
-    const leftLabel = left.label ?? left.apiName;
-    const rightLabel = right.label ?? right.apiName;
+): ErdSelection {
+  return [...selection].sort((left, right) => {
+    const leftLabel = left.object.label ?? left.object.apiName;
+    const rightLabel = right.object.label ?? right.object.apiName;
     if (sortMode === 'connected') {
-      const difference = (connectionCounts.get(right.apiName) ?? 0) - (connectionCounts.get(left.apiName) ?? 0);
+      const difference = (connectionCounts.get(erdNodeId(right.kind, right.object.apiName)) ?? 0)
+        - (connectionCounts.get(erdNodeId(left.kind, left.object.apiName)) ?? 0);
       if (difference !== 0) return difference;
     }
-    return leftLabel.localeCompare(rightLabel) || left.apiName.localeCompare(right.apiName);
+    return leftLabel.localeCompare(rightLabel) || left.object.apiName.localeCompare(right.object.apiName);
   });
 }
 
 export interface ErdGraph {
   nodes: ErdObjectNode[];
   edges: ErdRelationshipEdge[];
+  /** Flow references skipped because an endpoint is not in this snapshot. */
+  skippedFlowReferences: number;
+}
+
+interface ErdFlowDescriptor {
+  id: string;
+  source: string;
+  target: string;
+  flowKind: 'mapping' | 'transform';
+  via: string;
 }
 
 /**
@@ -139,32 +179,123 @@ export interface ErdGraph {
  */
 export function buildErdGraph(
   inventory: InventorySnapshot,
-  options: { direction: ErdLayoutDirection; sortMode: ErdSortMode } = {
+  options: {
+    direction: ErdLayoutDirection;
+    sortMode: ErdSortMode;
+    objectType?: ErdObjectType;
+  } = {
     direction: 'LR',
     sortMode: 'connected',
   },
 ): ErdGraph {
+  const objectType = options.objectType ?? 'dmo';
+  const selection: ErdSelection = [
+    ...(objectType !== 'dmo' ? inventory.dlos.map((object) => ({ kind: 'dlo' as const, object })) : []),
+    ...(objectType !== 'dlo' ? inventory.dmos.map((object) => ({ kind: 'dmo' as const, object })) : []),
+  ];
+  const selectedIds = new Set(selection.map(({ kind, object }) => erdNodeId(kind, object.apiName)));
+
   // Relationship endpoint names come from a different payload than the DMO
   // list, so joins must tolerate casing differences like every other family.
+  // Relationship edges are DMO↔DMO only, so DLO-only mode draws none of them.
   const canonicalByKey = new Map(inventory.dmos.map((object) => [object.apiName.trim().toLowerCase(), object.apiName]));
-  const relationships = inventory.relationships.flatMap((edge) => {
-    const source = canonicalByKey.get(edge.source.trim().toLowerCase());
-    const target = canonicalByKey.get(edge.target.trim().toLowerCase());
-    return source && target ? [{ ...edge, source, target }] : [];
-  });
+  const relationships = objectType === 'dlo'
+    ? []
+    : inventory.relationships.flatMap((edge) => {
+      const source = canonicalByKey.get(edge.source.trim().toLowerCase());
+      const target = canonicalByKey.get(edge.target.trim().toLowerCase());
+      return source && target ? [{ ...edge, source, target }] : [];
+    });
+
+  // Flow edges (mappings and transform hops) come from the grounded lineage
+  // graph. Anything touching a missing reference is skipped and counted;
+  // edges whose ends exist but are outside the selected object types are
+  // simply not drawn in this mode.
+  const flowDescriptors: ErdFlowDescriptor[] = [];
+  let skippedFlowReferences = 0;
+  if (objectType !== 'dmo') {
+    const lineage = buildLineageGraph(inventory);
+    const lineageById = new Map(lineage.nodes.map((node) => [node.id, node]));
+    const toErdId = (lineageId: string): string | null => {
+      if (lineageId.startsWith('dlo:')) return lineageId;
+      if (lineageId.startsWith('dmo:')) return lineageId.slice('dmo:'.length);
+      return null;
+    };
+    const touchesExternal = (lineageId: string) => lineageById.get(lineageId)?.kind === 'external';
+    for (const edge of lineage.edges) {
+      if (edge.kind !== 'mapping') continue;
+      if (touchesExternal(edge.source) || touchesExternal(edge.target)) {
+        skippedFlowReferences += 1;
+        continue;
+      }
+      if (edge.confidence !== 'source') continue;
+      const source = toErdId(edge.source);
+      const target = toErdId(edge.target);
+      if (source && target && selectedIds.has(source) && selectedIds.has(target)) {
+        flowDescriptors.push({ id: edge.id, source, target, flowKind: 'mapping', via: edge.label });
+      }
+    }
+    const transformInputs = new Map<string, string[]>();
+    const transformOutputs = new Map<string, string[]>();
+    for (const edge of lineage.edges) {
+      if (edge.kind === 'transform-input') {
+        if (touchesExternal(edge.source)) {
+          skippedFlowReferences += 1;
+          continue;
+        }
+        if (edge.confidence !== 'source') continue;
+        const list = transformInputs.get(edge.target) ?? [];
+        list.push(edge.source);
+        transformInputs.set(edge.target, list);
+      } else if (edge.kind === 'transform-output') {
+        if (touchesExternal(edge.target)) {
+          skippedFlowReferences += 1;
+          continue;
+        }
+        if (edge.confidence !== 'source') continue;
+        const list = transformOutputs.get(edge.source) ?? [];
+        list.push(edge.target);
+        transformOutputs.set(edge.source, list);
+      }
+    }
+    for (const [transformId, inputs] of transformInputs) {
+      const outputs = transformOutputs.get(transformId) ?? [];
+      const transformNode = lineageById.get(transformId);
+      for (const input of inputs) {
+        for (const output of outputs) {
+          const source = toErdId(input);
+          const target = toErdId(output);
+          if (source && target && selectedIds.has(source) && selectedIds.has(target)) {
+            flowDescriptors.push({
+              id: `flow:${transformNode?.apiName ?? transformId}:${source}:${target}`,
+              source,
+              target,
+              flowKind: 'transform',
+              via: transformNode?.label ?? transformId,
+            });
+          }
+        }
+      }
+    }
+  }
 
   const connectionCounts = new Map<string, number>();
   for (const relationship of relationships) {
     connectionCounts.set(relationship.source, (connectionCounts.get(relationship.source) ?? 0) + 1);
     connectionCounts.set(relationship.target, (connectionCounts.get(relationship.target) ?? 0) + 1);
   }
+  for (const flow of flowDescriptors) {
+    connectionCounts.set(flow.source, (connectionCounts.get(flow.source) ?? 0) + 1);
+    connectionCounts.set(flow.target, (connectionCounts.get(flow.target) ?? 0) + 1);
+  }
 
-  const objects = sortedObjects(inventory.dmos, options.sortMode, connectionCounts);
+  const objects = sortedObjects(selection, options.sortMode, connectionCounts);
+  const dmoByApiName = new Map(inventory.dmos.map((object) => [object.apiName, object]));
 
   const foreignKeys = new Map<string, Set<string>>();
   for (const relationship of relationships) {
     if (!relationship.label) continue;
-    const source = objects.find((object) => object.apiName === relationship.source);
+    const source = dmoByApiName.get(relationship.source);
     const field = source ? findJoinField(source, relationship.label) : null;
     if (!source || !field) continue;
     const keys = foreignKeys.get(source.apiName) ?? new Set<string>();
@@ -183,8 +314,8 @@ export function buildErdGraph(
     ranker: 'network-simplex',
   });
 
-  for (const object of objects) {
-    graph.setNode(object.apiName, {
+  for (const { kind, object } of objects) {
+    graph.setNode(erdNodeId(kind, object.apiName), {
       width: ERD_NODE_WIDTH,
       height: erdNodeHeight(object.fields.length),
     });
@@ -192,13 +323,17 @@ export function buildErdGraph(
   for (const relationship of relationships) {
     graph.setEdge(relationship.source, relationship.target, {}, relationship.id);
   }
+  for (const flow of flowDescriptors) {
+    graph.setEdge(flow.source, flow.target, {}, flow.id);
+  }
   dagre.layout(graph);
 
-  const nodes: ErdObjectNode[] = objects.map((object) => {
-    const laidOut = graph.node(object.apiName) as { x?: number; y?: number } | undefined;
+  const nodes: ErdObjectNode[] = objects.map(({ kind, object }) => {
+    const nodeId = erdNodeId(kind, object.apiName);
+    const laidOut = graph.node(nodeId) as { x?: number; y?: number } | undefined;
     const height = erdNodeHeight(object.fields.length);
     return {
-      id: object.apiName,
+      id: nodeId,
       type: 'erdObject',
       position: {
         x: (laidOut?.x ?? ERD_NODE_WIDTH / 2) - ERD_NODE_WIDTH / 2,
@@ -209,9 +344,12 @@ export function buildErdGraph(
       data: {
         label: object.label ?? object.apiName,
         apiName: object.apiName,
+        kind,
+        category: object.category ?? null,
+        dataSpace: object.dataSpace ?? null,
         fields: sortedFields(object, foreignKeys.get(object.apiName) ?? new Set<string>()),
         fieldCount: object.fields.length,
-        connectionCount: connectionCounts.get(object.apiName) ?? 0,
+        connectionCount: connectionCounts.get(nodeId) ?? 0,
         direction: options.direction,
         dimmed: false,
         related: false,
@@ -221,8 +359,9 @@ export function buildErdGraph(
     };
   });
 
-  const byApiName = new Map(objects.map((object) => [object.apiName, object]));
-  const edges: ErdRelationshipEdge[] = relationships.map((relationship) => {
+  const byApiName = new Map(inventory.dmos.map((object) => [object.apiName, object]));
+  const byErdId = new Map(objects.map(({ kind, object }) => [erdNodeId(kind, object.apiName), object]));
+  const relationshipEdges: ErdRelationshipEdge[] = relationships.map((relationship) => {
     const source = byApiName.get(relationship.source)!;
     const target = byApiName.get(relationship.target)!;
     const joinField = relationship.label ?? relationship.certainty;
@@ -253,6 +392,7 @@ export function buildErdGraph(
       markerEnd: { type: MarkerType.ArrowClosed, color: tone, width: 16, height: 16 },
       ariaLabel: `${source.label ?? source.apiName} to ${target.label ?? target.apiName} via ${joinField}${targetJoinField ? ` to ${targetJoinField}` : ''}, ${normalized.canonical ? cardinalityWords(normalized.canonical) : 'cardinality not provided'}, ${relationship.certainty}`,
       data: {
+        kind: 'relationship',
         certainty: relationship.certainty,
         cardinality: relationship.cardinality ?? '',
         cardinalityCanonical: normalized.canonical,
@@ -267,7 +407,49 @@ export function buildErdGraph(
     };
   });
 
-  return { nodes, edges };
+  // Flow edges carry no cardinality (they show data moving, not object
+  // relationships): neutral dotted style, certainty data reads 'confirmed'
+  // only so the certainty filter treats them as grounded, never as inferred.
+  const flowEdges: ErdRelationshipEdge[] = flowDescriptors.map((flow) => {
+    const source = byErdId.get(flow.source)!;
+    const target = byErdId.get(flow.target)!;
+    const tone = 'var(--color-ink-soft)';
+    return {
+      id: flow.id,
+      source: flow.source,
+      target: flow.target,
+      sourceHandle: erdSourceHandleId(),
+      targetHandle: erdTargetHandleId(),
+      type: 'smoothstep',
+      sourcePosition: erdHandlePosition(options.direction, 'source'),
+      targetPosition: erdHandlePosition(options.direction, 'target'),
+      label: flow.via,
+      labelStyle: { fill: 'var(--color-ink-soft)', fontSize: 11, fontWeight: 500 },
+      labelBgStyle: { fill: 'var(--color-surface)', stroke: 'var(--color-line)' },
+      labelBgPadding: [6, 3],
+      labelBgBorderRadius: 4,
+      style: { stroke: tone, strokeWidth: 1.8, strokeDasharray: '2 4' },
+      markerEnd: { type: MarkerType.ArrowClosed, color: tone, width: 16, height: 16 },
+      ariaLabel: `${source.label ?? source.apiName} to ${target.label ?? target.apiName} via ${flow.via}, data flow`,
+      data: {
+        kind: 'flow',
+        flowKind: flow.flowKind,
+        via: flow.via,
+        certainty: 'confirmed',
+        cardinality: '',
+        cardinalityCanonical: null,
+        status: null,
+        joinField: '',
+        targetField: null,
+        sourceLabel: source.label ?? source.apiName,
+        targetLabel: target.label ?? target.apiName,
+      },
+      deletable: false,
+      focusable: true,
+    };
+  });
+
+  return { nodes, edges: [...relationshipEdges, ...flowEdges], skippedFlowReferences };
 }
 
 /** Cardinality filter values; `none` matches edges with no canonical cardinality. */
@@ -281,15 +463,33 @@ export function filterErdEdges(
   return edges.filter((edge) => {
     if (!matchesErdFilter(edge.data?.certainty ?? 'unknown', filter)) return false;
     if (cardinality === 'all') return true;
+    // Flow edges have no cardinality, so any specific cardinality filter hides them.
+    if (edge.data?.kind === 'flow') return false;
     const canonical = edge.data?.cardinalityCanonical ?? null;
     return cardinality === 'none' ? canonical === null : canonical === cardinality;
   });
 }
 
-/** Counts per cardinality filter value over the given edges. */
+/**
+ * Narrow a graph to one Data Space for the large-org guard. Objects with no
+ * Data Space stay visible (the same rule the Lineage filter uses), and only
+ * edges between visible nodes are kept.
+ */
+export function narrowErdGraphByDataSpace(graph: ErdGraph, dataSpace: string): ErdGraph {
+  const keep = new Set(graph.nodes
+    .filter((node) => node.data.dataSpace === null || node.data.dataSpace === dataSpace)
+    .map((node) => node.id));
+  return {
+    nodes: graph.nodes.filter((node) => keep.has(node.id)),
+    edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
+    skippedFlowReferences: graph.skippedFlowReferences,
+  };
+}
+
+/** Counts per cardinality filter value over relationship edges (flow edges excluded). */
 export function countErdCardinalities(edges: ErdRelationshipEdge[]): Record<ErdCardinalityFilter, number> {
   const counts: Record<ErdCardinalityFilter, number> = {
-    all: edges.length,
+    all: 0,
     '1:1': 0,
     '1:N': 0,
     'N:1': 0,
@@ -297,6 +497,8 @@ export function countErdCardinalities(edges: ErdRelationshipEdge[]): Record<ErdC
     none: 0,
   };
   for (const edge of edges) {
+    if (edge.data?.kind === 'flow') continue;
+    counts.all += 1;
     const canonical = edge.data?.cardinalityCanonical ?? null;
     if (canonical) counts[canonical] += 1;
     else counts.none += 1;

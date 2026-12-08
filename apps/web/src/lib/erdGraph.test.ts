@@ -4,10 +4,13 @@ import {
   applyErdPositions,
   buildErdGraph,
   countErdCardinalities,
+  ERD_NODE_SOFT_LIMIT,
   erdSourceHandleId,
   erdTargetHandleId,
+  exceedsErdSoftLimit,
   filterErdEdges,
   getErdPositions,
+  narrowErdGraphByDataSpace,
   nodeMatchesSearch,
   perspectiveCardinality,
 } from './erdGraph.ts';
@@ -185,6 +188,102 @@ describe('ERD graph model', () => {
     expect(perspectiveCardinality('1:N', false)).toBe('N:1');
     expect(perspectiveCardinality('1:1', false)).toBe('1:1');
     expect(perspectiveCardinality(null, false)).toBeNull();
+  });
+
+  it('dmo mode is exactly the pre-selector graph: bare ids, relationship edges only', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'dmo' });
+    expect(graph.nodes.map((node) => node.id).sort()).toEqual(
+      demoInventory.dmos.map((object) => object.apiName).sort(),
+    );
+    expect(graph.nodes.every((node) => node.data.kind === 'dmo')).toBe(true);
+    expect(graph.edges).toHaveLength(10);
+    expect(graph.edges.every((edge) => edge.data?.kind === 'relationship')).toBe(true);
+    expect(graph.skippedFlowReferences).toBe(0);
+  });
+
+  it('dlo mode draws only DLO nodes and the DLO→DLO transform flow edge', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'dlo' });
+    expect(graph.nodes).toHaveLength(9);
+    expect(graph.nodes.every((node) => node.id.startsWith('dlo:') && node.data.kind === 'dlo')).toBe(true);
+    expect(graph.edges).toHaveLength(1);
+    expect(graph.edges[0]).toMatchObject({
+      source: 'dlo:Account_DLO__dll',
+      target: 'dlo:Account_Clean_DLO__dll',
+    });
+    expect(graph.edges[0]!.data).toMatchObject({ kind: 'flow', flowKind: 'transform', via: 'Legacy Account Sync' });
+  });
+
+  it('both mode draws the medallion chain as flow edges without cardinality', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    expect(graph.nodes).toHaveLength(17);
+    const flows = graph.edges.filter((edge) => edge.data?.kind === 'flow');
+    const hasFlow = (source: string, target: string, via: string) => flows.some(
+      (edge) => edge.source === source && edge.target === target && edge.data?.via === via,
+    );
+    expect(hasFlow('dlo:Account_DLO__dll', 'dlo:Account_Clean_DLO__dll', 'Legacy Account Sync')).toBe(true);
+    expect(hasFlow('dlo:Account_Clean_DLO__dll', 'Contact_DMO__dlm', 'Normalize Contacts')).toBe(true);
+    expect(hasFlow('dlo:Account_Clean_DLO__dll', 'Account_DMO__dlm', 'Account_Clean_Map')).toBe(true);
+    // 10 relationships + 8 mapping flows + 13 transform flows (3+1+1+6+2) = 31.
+    expect(graph.edges).toHaveLength(31);
+    expect(flows).toHaveLength(21);
+    for (const flow of flows) {
+      expect(flow.data?.cardinality).toBe('');
+      expect(flow.data?.cardinalityCanonical).toBeNull();
+      expect(flow.label).not.toContain('·');
+    }
+    // Any specific cardinality filter hides flow edges entirely.
+    expect(filterErdEdges(graph.edges, 'all', 'N:1')).toHaveLength(3);
+    expect(filterErdEdges(graph.edges, 'all', 'all')).toHaveLength(31);
+    expect(countErdCardinalities(graph.edges).all).toBe(10);
+  });
+
+  it('creates no flow edge for unresolved references and counts them as skipped', () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.dataTransforms[0]!.outputs = ['Contact_DMO__dlm', 'Missing_Output__dlm'];
+    const graph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    expect(graph.edges.some((edge) => edge.source.includes('Missing') || edge.target.includes('Missing'))).toBe(false);
+    expect(graph.skippedFlowReferences).toBe(1);
+  });
+
+  it('narrows by Data Space keeping spaceless objects and only internal edges', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const narrowed = narrowErdGraphByDataSpace(graph, 'sales_space');
+    const ids = new Set(narrowed.nodes.map((node) => node.id));
+    // Product DLO has no Data Space and stays visible in either space.
+    expect(ids.has('dlo:Product_DLO__dll')).toBe(true);
+    expect(ids.has('dlo:Account_DLO__dll')).toBe(false);
+    expect(narrowed.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))).toBe(true);
+    expect(narrowed.nodes.length).toBeLessThan(graph.nodes.length);
+  });
+
+  it('enforces the large-org soft limit strictly above it', () => {
+    expect(ERD_NODE_SOFT_LIMIT).toBe(150);
+    expect(exceedsErdSoftLimit(0)).toBe(false);
+    expect(exceedsErdSoftLimit(150)).toBe(false);
+    expect(exceedsErdSoftLimit(151)).toBe(true);
+  });
+
+  it('calibration: times buildErdGraph at 150 / 300 / 700 nodes (40 fields each)', () => {
+    const template = demoInventory.dmos[0]!;
+    for (const count of [150, 300, 700]) {
+      const dmos = Array.from({ length: count }, (_, index) => ({
+        ...template,
+        apiName: `Synth_${String(index).padStart(4, '0')}__dlm`,
+        label: `Synthetic ${index}`,
+        fields: Array.from({ length: 40 }, (_, fieldIndex) => ({
+          ...template.fields[0]!,
+          apiName: `Field_${fieldIndex}`,
+          label: null,
+        })),
+      }));
+      const inventory = { ...demoInventory, dmos, relationships: [] };
+      const started = performance.now();
+      const graph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected' });
+      const elapsed = performance.now() - started;
+      // Log-only calibration (Phase 6): keep 150 unless this shows it is untenable.
+      console.log(`[erd-calibration] ${count} nodes built in ${elapsed.toFixed(1)}ms`);
+      expect(graph.nodes).toHaveLength(count);
+    }
   });
 
   it('applies only valid persisted positions and matches search text', () => {

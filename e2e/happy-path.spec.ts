@@ -1331,6 +1331,26 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
   await page.getByRole('button', { name: '1:1 (1)' }).click();
   await page.getByRole('button', { name: /Campaign_DMO__dlm/ }).first().click();
   await expect(page.getByText('1:1 (raw: OneToOne)', { exact: true })).toBeVisible();
+
+  // The object-type selector reveals the DLO→DMO medallion chain as flow edges.
+  await page.getByRole('button', { name: 'All cardinalities (10)' }).click();
+  await page.getByRole('button', { name: 'DLO + DMO' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(31);
+  await expect(page.locator('.react-flow__node-erdObject').getByText('Account DLO (cleaned)', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(9);
+
+  await page.getByRole('button', { name: 'DMO only' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
+
+  // The object-type choice persists across reload.
+  await page.getByRole('button', { name: 'DLO + DMO' }).click();
+  await page.reload();
+  await page.locator('.react-flow__node-erdObject').first().waitFor();
+  await expect(page.getByRole('button', { name: 'DLO + DMO' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
 });
 
 test('ERD canvas catches up when progressive discovery adds objects after mount', async ({ page }) => {
@@ -1369,6 +1389,38 @@ test('ERD canvas catches up when progressive discovery adds objects after mount'
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
   await expect(page.getByText('8 objects', { exact: true })).toBeVisible();
   expect(sessionCalls).toBeGreaterThanOrEqual(2);
+});
+
+test('ERD large-org guard asks to narrow the view instead of drawing everything', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+    dataSpace: index < 160 ? 'default' : 'sales_space',
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(0);
+
+  // Narrowing by Data Space draws just that space's objects.
+  await page.getByLabel('Data Space').selectOption('sales_space');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(20);
+
+  // Switching object type resets the narrowing; drawing everything is opt-in.
+  await page.getByRole('button', { name: 'DMO only' }).click();
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+  await page.getByRole('button', { name: 'Draw all 180 anyway' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(180, { timeout: 15_000 });
 });
 
 test('navigating pages does not restart a fully loaded live inventory with gapped families', async ({ page }) => {

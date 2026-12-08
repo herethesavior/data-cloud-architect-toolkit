@@ -21,6 +21,7 @@ import {
 } from '@dcat/exporters';
 import type { ErdCertaintyFilter, ErdLayoutDirection } from '@dcat/exporters';
 import { navigateFromLink } from '../components/AppShell.tsx';
+import { EmptyState } from '../components/DataStates.tsx';
 import { ErdObjectNodeComponent } from '../components/erd/ErdObjectNode.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
@@ -42,13 +43,21 @@ import {
   applyErdPositions,
   buildErdGraph,
   countErdCardinalities,
+  exceedsErdSoftLimit,
   filterErdEdges,
   getErdPositions,
+  narrowErdGraphByDataSpace,
   nodeMatchesSearch,
   perspectiveCardinality,
   relatedNodeIds,
 } from '../lib/erdGraph.ts';
-import type { ErdCardinalityFilter, ErdObjectNode, ErdRelationshipEdge, ErdSortMode } from '../lib/erdGraph.ts';
+import type {
+  ErdCardinalityFilter,
+  ErdObjectNode,
+  ErdObjectType,
+  ErdRelationshipEdge,
+  ErdSortMode,
+} from '../lib/erdGraph.ts';
 import { clearErdViewState, loadErdViewState, saveErdViewState } from '../lib/erdPreferences.ts';
 import type { ErdViewState } from '../lib/erdPreferences.ts';
 import { getThemePalette } from '../lib/theme.ts';
@@ -61,6 +70,12 @@ const filters: { value: ErdCertaintyFilter; label: string }[] = [
   { value: 'all', label: 'All edges' },
   { value: 'confirmed', label: 'Confirmed' },
   { value: 'inferred', label: 'Inferred' },
+];
+
+const objectTypeOptions: { value: ErdObjectType; label: string }[] = [
+  { value: 'dmo', label: 'DMO only' },
+  { value: 'dlo', label: 'DLO only' },
+  { value: 'both', label: 'DLO + DMO' },
 ];
 
 const cardinalityFilters: { value: ErdCardinalityFilter; label: string }[] = [
@@ -111,6 +126,9 @@ function ErdExplorerView({
   const [initial] = useState(() => loadErdViewState(contextId));
   const [filter, setFilter] = useState<ErdCertaintyFilter>(initial.filter);
   const [cardinalityFilter, setCardinalityFilter] = useState<ErdCardinalityFilter>(initial.cardinality);
+  const [objectType, setObjectType] = useState<ErdObjectType>(initial.objectType);
+  const [drawAllAnyway, setDrawAllAnyway] = useState(false);
+  const [guardDataSpace, setGuardDataSpace] = useState('all');
   const [direction, setDirection] = useState<ErdLayoutDirection>(initial.direction);
   const [sortMode, setSortMode] = useState<ErdSortMode>(initial.sortMode);
   const [grid, setGrid] = useState(initial.grid);
@@ -127,6 +145,7 @@ function ErdExplorerView({
   const [initialGraph] = useState(() => buildErdGraph(inventory, {
     direction: initial.direction,
     sortMode: initial.sortMode,
+    objectType: initial.objectType,
   }));
 
   const [nodes, setNodes, onNodesChange] = useNodesState(
@@ -140,12 +159,25 @@ function ErdExplorerView({
   // arriving after mount. Always rebuild from the current inventory so the canvas
   // cannot fall behind exports or the rest of the inventory views.
   const graph = useMemo(
-    () => buildErdGraph(inventory, { direction, sortMode }),
-    [inventory, direction, sortMode],
+    () => buildErdGraph(inventory, { direction, sortMode, objectType }),
+    [inventory, direction, sortMode, objectType],
   );
 
-  const preferencesRef = useRef({ filter, cardinality: cardinalityFilter, direction, sortMode, grid, minimap });
-  preferencesRef.current = { filter, cardinality: cardinalityFilter, direction, sortMode, grid, minimap };
+  // Large-org guard: above the soft limit we do not mount the canvas until
+  // the view is narrowed by Data Space (objects with no space stay visible,
+  // matching the Lineage filter rule) or the user draws everything anyway.
+  const guardActive = !drawAllAnyway && exceedsErdSoftLimit(graph.nodes.length);
+  const guardSpaces = useMemo(() => [...new Set(
+    graph.nodes.flatMap((node) => node.data.dataSpace ? [node.data.dataSpace] : []),
+  )].sort((left, right) => left.localeCompare(right)), [graph]);
+  const filteredGraph = useMemo(() => {
+    if (!guardActive || guardDataSpace === 'all') return graph;
+    return narrowErdGraphByDataSpace(graph, guardDataSpace);
+  }, [graph, guardActive, guardDataSpace]);
+  const showGuardPanel = guardActive && exceedsErdSoftLimit(filteredGraph.nodes.length);
+
+  const preferencesRef = useRef({ filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap });
+  preferencesRef.current = { filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap };
 
   useEffect(() => {
     const layoutKey = `${direction}:${sortMode}`;
@@ -154,7 +186,7 @@ function ErdExplorerView({
 
     setNodes((current) => {
       const byId = new Map(current.map((node) => [node.id, node]));
-      return graph.nodes.map((node) => {
+      return filteredGraph.nodes.map((node) => {
         const existing = byId.get(node.id);
         return {
           ...node,
@@ -163,8 +195,8 @@ function ErdExplorerView({
         };
       });
     });
-    setEdges(filterErdEdges(graph.edges, filter, cardinalityFilter));
-  }, [graph, filter, cardinalityFilter, direction, sortMode, setNodes, setEdges]);
+    setEdges(filterErdEdges(filteredGraph.edges, filter, cardinalityFilter));
+  }, [filteredGraph, filter, cardinalityFilter, direction, sortMode, setNodes, setEdges]);
 
   useEffect(() => {
     const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === canvasRef.current);
@@ -245,12 +277,15 @@ function ErdExplorerView({
   // filter would hide the relationship. Reset the filter, then focus it once
   // the rebuilt canvas contains the id.
   useEffect(() => {
-    if (!focusObject || (focusObject.kind !== 'relationship' && focusObject.kind !== 'dmo')) return;
+    if (!focusObject || (focusObject.kind !== 'relationship' && focusObject.kind !== 'dmo' && focusObject.kind !== 'dlo')) return;
     const targetId = focusObject.kind === 'relationship'
       ? graph.edges.find((edge) => sameFocusKey(edge.id, focusObject.apiName))?.id
-      : graph.nodes.find((node) => sameFocusKey(node.id, focusObject.apiName))?.id;
+      : graph.nodes.find((node) => sameFocusKey(node.data.apiName, focusObject.apiName))?.id;
     if (targetId) {
-      pendingFocusRef.current = { kind: focusObject.kind, id: targetId };
+      pendingFocusRef.current = {
+        kind: focusObject.kind === 'relationship' ? 'relationship' : 'dmo',
+        id: targetId,
+      };
       if (focusObject.kind === 'relationship') {
         setFilter('all');
         setCardinalityFilter('all');
@@ -306,8 +341,15 @@ function ErdExplorerView({
 
   const cardinalityCounts = useMemo(() => countErdCardinalities(graph.edges), [graph]);
 
+  const handleObjectType = (next: ErdObjectType) => {
+    setObjectType(next);
+    setDrawAllAnyway(false);
+    setGuardDataSpace('all');
+    persist({ objectType: next });
+  };
+
   const applyLayout = useCallback((nextDirection: ErdLayoutDirection, nextSortMode: ErdSortMode) => {
-    const nextGraph = buildErdGraph(inventory, { direction: nextDirection, sortMode: nextSortMode });
+    const nextGraph = buildErdGraph(inventory, { direction: nextDirection, sortMode: nextSortMode, objectType });
     const positions = getErdPositions(nextGraph.nodes);
     setNodes((current) => applyErdPositions(nextGraph.nodes, positions).map((node) => ({
       ...node,
@@ -315,7 +357,7 @@ function ErdExplorerView({
     })));
     persist({ direction: nextDirection, sortMode: nextSortMode, positions });
     requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
-  }, [flow, inventory, persist, setNodes]);
+  }, [flow, inventory, objectType, persist, setNodes]);
 
   const handleDirection = (next: ErdLayoutDirection) => {
     setDirection(next);
@@ -329,9 +371,12 @@ function ErdExplorerView({
 
   const handleReset = () => {
     clearErdViewState(contextId);
-    const resetGraph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected' });
+    const resetGraph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected', objectType: 'dmo' });
     setFilter('all');
     setCardinalityFilter('all');
+    setObjectType('dmo');
+    setDrawAllAnyway(false);
+    setGuardDataSpace('all');
     setDirection('LR');
     setSortMode('connected');
     setGrid(true);
@@ -418,8 +463,11 @@ function ErdExplorerView({
   ];
 
   const selectedNode = selectedNodeId ? nodeById.get(selectedNodeId) : null;
-  const selectedObject = selectedNodeId
-    ? inventory.dmos.find((object) => object.apiName === selectedNodeId)
+  const selectedKind = selectedNode?.data.kind ?? 'dmo';
+  const selectedObject = selectedNode
+    ? (selectedKind === 'dlo'
+      ? inventory.dlos.find((object) => object.apiName === selectedNode.data.apiName)
+      : inventory.dmos.find((object) => object.apiName === selectedNode.data.apiName))
     : null;
   const selectedRelationships = selectedNodeId
     ? edges.filter((edge) => edge.source === selectedNodeId || edge.target === selectedNodeId)
@@ -449,6 +497,22 @@ function ErdExplorerView({
                 </button>
               ))}
             </div>
+            <div className="inline-flex items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
+              <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
+              {objectTypeOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => handleObjectType(option.value)}
+                  aria-pressed={objectType === option.value}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    objectType === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
             <div className="inline-flex rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
               {cardinalityFilters.map((option) => (
                 <button
@@ -470,7 +534,7 @@ function ErdExplorerView({
         }
         meta={
           <>
-            <Badge tone="brand">{graph.nodes.length} objects</Badge>
+            <Badge tone="brand">{filteredGraph.nodes.length} objects</Badge>
             <Badge tone="neutral">{edges.length} visible edges</Badge>
           </>
         }
@@ -582,11 +646,52 @@ function ErdExplorerView({
         className="panel erd-canvas-shell relative overflow-hidden"
       >
         <div className="erd-stage">
-          {graph.nodes.length === 0 ? (
+          {filteredGraph.nodes.length === 0 ? (
+            <div className="grid h-full place-items-center px-6 py-8">
+              <EmptyState
+                title={objectType === 'dlo'
+                  ? 'No data lake objects available'
+                  : objectType === 'both'
+                    ? 'No data lake or data model objects available'
+                    : 'No data model objects available'}
+                description={objectType === 'dlo'
+                  ? 'The current inventory has no DLOs to place on the diagram.'
+                  : objectType === 'both'
+                    ? 'The current inventory has no DLOs or DMOs to place on the diagram.'
+                    : 'The current inventory has no DMOs to place on the diagram.'}
+              />
+            </div>
+          ) : showGuardPanel ? (
             <div className="grid h-full place-items-center px-6 text-center">
-              <div>
-                <p className="text-sm font-medium text-ink">No data model objects available</p>
-                <p className="mt-1 text-xs text-ink-soft">The current inventory has no DMOs to place on the diagram.</p>
+              <div className="max-w-md space-y-3">
+                <p className="text-sm font-medium text-ink">
+                  {graph.nodes.length} objects is too many to draw at once. Narrow the view by
+                  choosing a Data Space or searching for an object.
+                </p>
+                <label className="flex items-center justify-center gap-2 text-xs text-ink-soft">
+                  <span>Data Space</span>
+                  <select
+                    aria-label="Data Space"
+                    className="input w-auto py-1.5 text-xs"
+                    onChange={(event) => setGuardDataSpace(event.target.value)}
+                    value={guardDataSpace}
+                  >
+                    <option value="all">All Data Spaces</option>
+                    {guardSpaces.map((space) => (
+                      <option key={space} value={space}>{space}</option>
+                    ))}
+                  </select>
+                </label>
+                <div>
+                  <button
+                    type="button"
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                    onClick={() => setDrawAllAnyway(true)}
+                  >
+                    Draw all {graph.nodes.length} anyway
+                  </button>
+                  <p className="mt-1 text-[11px] text-ink-faint">This may be slow.</p>
+                </div>
               </div>
             </div>
           ) : (
@@ -649,6 +754,12 @@ function ErdExplorerView({
                 <span>Confirmed</span>
                 <span className="erd-legend-line erd-legend-dashed" aria-hidden="true" />
                 <span>Inferred / unknown</span>
+                {objectType !== 'dmo' ? (
+                  <>
+                    <span className="erd-legend-line erd-legend-flow" aria-hidden="true" />
+                    <span>Data flow (mapping / transform)</span>
+                  </>
+                ) : null}
               </FlowPanel>
               {isFullscreen ? (
                 <FlowPanel position="top-right" className="erd-fullscreen-exit">
@@ -666,6 +777,15 @@ function ErdExplorerView({
         </div>
       </section>
 
+      {graph.skippedFlowReferences > 0 ? (
+        <p className="mt-2 text-[11px] text-ink-faint">
+          {graph.skippedFlowReferences} reference{graph.skippedFlowReferences === 1 ? '' : 's'} not in this snapshot
+        </p>
+      ) : null}
+      <p className="mt-2 text-[11px] text-ink-faint">
+        ERD exports contain DMO relationships; use the Lineage export for data flow.
+      </p>
+
       <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
         <Panel>
           <SectionHeading
@@ -682,6 +802,7 @@ function ErdExplorerView({
             <p>
               “Not provided” means Salesforce did not state a cardinality, so DCAT shows none.
               N:1 reads source → target. Mapping and transform arrows show data flow, not cardinality.
+              Choosing a cardinality filter hides flow arrows.
             </p>
           </div>
           <PaginatedList
@@ -698,34 +819,49 @@ function ErdExplorerView({
                   selectedEdgeId === edge.id ? 'border-brand bg-brand-soft' : 'border-line-strong bg-surface-alt hover:border-brand'
                 }`}
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={badgeTone(edge.data?.certainty ?? 'unknown')} dot>{edge.data?.certainty ?? 'unknown'}</Badge>
-                  {edge.data?.status ? (
-                    <Badge tone={edge.data.status === 'ACTIVE' ? 'success' : 'neutral'} dot>{edge.data.status}</Badge>
-                  ) : null}
-                  {edge.data?.cardinalityCanonical ? (
+                {edge.data?.kind === 'flow' ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="neutral" dot>Data flow</Badge>
                     <span className="text-xs text-ink-soft">
-                      Cardinality:{' '}
-                      <span className="font-semibold">
-                        {edge.data.cardinalityCanonical} · {cardinalityWords(edge.data.cardinalityCanonical)}
-                      </span>
-                      {edge.data.cardinality && edge.data.cardinality !== edge.data.cardinalityCanonical
-                        ? ` (raw: ${edge.data.cardinality})`
-                        : ''}
+                      {edge.data.flowKind === 'mapping' ? 'Mapping' : 'Transform'} · {edge.data.via}
                     </span>
-                  ) : (
-                    <span className="text-xs italic text-ink-faint">Cardinality not provided</span>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={badgeTone(edge.data?.certainty ?? 'unknown')} dot>{edge.data?.certainty ?? 'unknown'}</Badge>
+                    {edge.data?.status ? (
+                      <Badge tone={edge.data.status === 'ACTIVE' ? 'success' : 'neutral'} dot>{edge.data.status}</Badge>
+                    ) : null}
+                    {edge.data?.cardinalityCanonical ? (
+                      <span className="text-xs text-ink-soft">
+                        Cardinality:{' '}
+                        <span className="font-semibold">
+                          {edge.data.cardinalityCanonical} · {cardinalityWords(edge.data.cardinalityCanonical)}
+                        </span>
+                        {edge.data.cardinality && edge.data.cardinality !== edge.data.cardinalityCanonical
+                          ? ` (raw: ${edge.data.cardinality})`
+                          : ''}
+                      </span>
+                    ) : (
+                      <span className="text-xs italic text-ink-faint">Cardinality not provided</span>
+                    )}
+                  </div>
+                )}
                 <p className="mono mt-2 text-xs text-ink">
                   {edge.source} <span className="text-ink-faint">→</span> {edge.target}
                 </p>
-                <p className="mt-1 text-xs text-ink-soft">
-                  Join fields: <span className="mono">{edge.data?.joinField}</span>
-                  {edge.data?.targetField && edge.data.targetField !== edge.data.joinField ? (
-                    <><span className="text-ink-faint"> → </span><span className="mono">{edge.data.targetField}</span></>
-                  ) : null}
-                </p>
+                {edge.data?.kind === 'flow' ? (
+                  <p className="mt-1 text-xs text-ink-soft">
+                    Via: <span className="mono">{edge.data.via}</span>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-ink-soft">
+                    Join fields: <span className="mono">{edge.data?.joinField}</span>
+                    {edge.data?.targetField && edge.data.targetField !== edge.data.joinField ? (
+                      <><span className="text-ink-faint"> → </span><span className="mono">{edge.data.targetField}</span></>
+                    ) : null}
+                  </p>
+                )}
               </button>
             )}
           />
@@ -746,7 +882,7 @@ function ErdExplorerView({
                 </p>
                 {selectedRelationships.length > 0 ? (
                   <div className="mt-2 space-y-1 text-xs text-ink-soft">
-                    {selectedRelationships.map((edge) => {
+                    {selectedRelationships.filter((edge) => edge.data?.kind === 'relationship').map((edge) => {
                       const canonical = edge.data?.cardinalityCanonical ?? null;
                       const perspective = perspectiveCardinality(canonical, edge.source === selectedNodeId);
                       return (
@@ -794,19 +930,19 @@ function ErdExplorerView({
                 />
               </div>
               <a
-                href={focusHref('dmos', { kind: 'dmo', apiName: selectedObject.apiName })}
+                href={focusHref(selectedKind === 'dlo' ? 'dlos' : 'dmos', { kind: selectedKind, apiName: selectedObject.apiName })}
                 onClick={(event) => {
                   if (!onFocusObject) {
-                    navigateFromLink(event, 'dmos', onNavigate);
+                    navigateFromLink(event, selectedKind === 'dlo' ? 'dlos' : 'dmos', onNavigate);
                     return;
                   }
                   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
-                  onFocusObject({ kind: 'dmo', apiName: selectedObject.apiName });
+                  onFocusObject({ kind: selectedKind, apiName: selectedObject.apiName });
                 }}
                 className="text-xs font-semibold text-brand underline underline-offset-2"
               >
-                Open in DMO Explorer →
+                Open in {selectedKind === 'dlo' ? 'DLO' : 'DMO'} Explorer →
               </a>
               {selectedEdge ? (() => {
                 const href = `${pagePath('change-impact')}?target=${encodeURIComponent(`relationship:${selectedEdge.id}`)}`;
@@ -817,15 +953,22 @@ function ErdExplorerView({
                   : rawCardinality
                     ? `Unrecognised (raw: ${rawCardinality})`
                     : 'Not provided';
-                const rows: Array<[string, string]> = [
-                  ['Source', selectedEdge.data?.sourceLabel ?? selectedEdge.source],
-                  ['Target', selectedEdge.data?.targetLabel ?? selectedEdge.target],
-                  ['Join field', selectedEdge.data?.joinField ?? '—'],
-                  ['Target field', selectedEdge.data?.targetField ?? '—'],
-                  ['Cardinality', cardinalityText],
-                  ['Certainty', selectedEdge.data?.certainty ?? 'unknown'],
-                  ['Status', selectedEdge.data?.status ?? '—'],
-                ];
+                const rows: Array<[string, string]> = selectedEdge.data?.kind === 'flow'
+                  ? [
+                    ['Source', selectedEdge.data?.sourceLabel ?? selectedEdge.source],
+                    ['Target', selectedEdge.data?.targetLabel ?? selectedEdge.target],
+                    ['Via', selectedEdge.data?.via ?? '—'],
+                    ['Flow', selectedEdge.data?.flowKind === 'mapping' ? 'Mapping' : 'Transform'],
+                  ]
+                  : [
+                    ['Source', selectedEdge.data?.sourceLabel ?? selectedEdge.source],
+                    ['Target', selectedEdge.data?.targetLabel ?? selectedEdge.target],
+                    ['Join field', selectedEdge.data?.joinField ?? '—'],
+                    ['Target field', selectedEdge.data?.targetField ?? '—'],
+                    ['Cardinality', cardinalityText],
+                    ['Certainty', selectedEdge.data?.certainty ?? 'unknown'],
+                    ['Status', selectedEdge.data?.status ?? '—'],
+                  ];
                 return (
                   <div className="rounded-lg border border-line bg-surface-alt px-3 py-2 text-xs text-ink-soft">
                     <dl className="space-y-1">
