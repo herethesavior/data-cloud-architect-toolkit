@@ -979,18 +979,22 @@ function ErdExplorerView({
                         </div>
                       ))}
                     </dl>
-                    <a
-                      href={href}
-                      onClick={(event) => {
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                        event.preventDefault();
-                        window.history.pushState(null, '', href);
-                        onNavigate('change-impact');
-                      }}
-                      className="mt-2 inline-block font-semibold text-brand underline underline-offset-2"
-                    >
-                      Analyze impact
-                    </a>
+                    {/* Impact targets exist only for objects/fields/relationships;
+                        a flow edge id would never resolve, so offer no dead link. */}
+                    {selectedEdge.data?.kind === 'relationship' ? (
+                      <a
+                        href={href}
+                        onClick={(event) => {
+                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                          event.preventDefault();
+                          window.history.pushState(null, '', href);
+                          onNavigate('change-impact');
+                        }}
+                        className="mt-2 inline-block font-semibold text-brand underline underline-offset-2"
+                      >
+                        Analyze impact
+                      </a>
+                    ) : null}
                   </div>
                 );
               })() : null}

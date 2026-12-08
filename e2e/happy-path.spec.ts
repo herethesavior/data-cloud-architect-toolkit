@@ -1339,6 +1339,13 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
   await expect(page.locator('.react-flow__edge')).toHaveCount(31);
   await expect(page.locator('.react-flow__node-erdObject').getByText('Account DLO (cleaned)', { exact: true })).toBeVisible();
 
+  // A flow edge is not an impact target: no dead Analyze impact link.
+  await page.getByRole('button', { name: /Account_Clean_Map/ }).first().click();
+  await expect(page.getByRole('link', { name: 'Analyze impact' })).toHaveCount(0);
+  // A relationship edge still offers it.
+  await page.getByRole('button', { name: /Campaign_DMO__dlm/ }).first().click();
+  await expect(page.getByRole('link', { name: 'Analyze impact' })).toBeVisible();
+
   await page.getByRole('button', { name: 'DLO only' }).click();
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(9);
 
