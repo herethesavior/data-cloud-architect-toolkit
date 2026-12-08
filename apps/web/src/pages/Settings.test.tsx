@@ -113,6 +113,42 @@ describe('Settings bridge diagnostics', () => {
     vi.unstubAllEnvs();
   });
 
+  it('hides bridge and connector diagnostics in demo mode, hosted and local', async () => {
+    const unavailableBridge: BridgeStatus = {
+      ...bridge,
+      relay: 'unavailable',
+      paired: false,
+      agentVersion: null,
+    };
+    vi.mocked(api.checkBridgeStatus).mockResolvedValue(unavailableBridge);
+    vi.mocked(api.bridgeStatus).mockResolvedValue(unavailableBridge);
+    vi.mocked(api.health).mockRejectedValue(new Error('connector down'));
+
+    // Hosted demo: stale live status must not render as Unavailable/alert.
+    vi.stubEnv('VITE_HOSTED', 'true');
+    renderSettings({ mode: 'demo' });
+    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bridge status is temporarily unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Bridge status')).not.toBeInTheDocument();
+    const refresh = screen.getByRole('button', { name: 'Refresh status' });
+    expect(refresh).toBeDisabled();
+    expect(api.checkBridgeStatus).not.toHaveBeenCalled();
+
+    cleanup();
+
+    // Local demo: connector diagnostics are hidden too, wording stays Refresh status.
+    vi.unstubAllEnvs();
+    renderSettings({ mode: 'demo' });
+    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
+    expect(screen.queryByText('Connector status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Re-check CLI')).not.toBeInTheDocument();
+    const localRefresh = screen.getByRole('button', { name: 'Refresh status' });
+    expect(localRefresh).toBeDisabled();
+    expect(api.health).not.toHaveBeenCalled();
+    expect(api.bridgeStatus).not.toHaveBeenCalled();
+  });
+
   it('shows local connector diagnostics in local mode', async () => {
     vi.mocked(api.bridgeStatus).mockResolvedValue({ ...bridge, agentVersion: null });
     renderSettings();

@@ -191,6 +191,9 @@ export function OrgConnections({
       queryClient.getQueryData<BridgeStatus>(['bridge-status']),
       hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
     ),
+    // Demo mode never reads bridge status; a live-mode cache entry must not
+    // leak into the demo view or fire needless checks.
+    enabled: !demo,
     // In hosted live mode the App root is the single poller. A second observer
     // here would add overlapping liveness checks and could overwrite an explicit
     // Refresh status with a result that started before the click.
@@ -339,7 +342,7 @@ export function OrgConnections({
   // describe the previous mode after a switch.
   const liveMode = hosted && mode === 'live';
   // Hosted refresh reads the relay snapshot; local refresh re-runs the installed CLI.
-  const statusRefreshLabel = !demo && hosted ? 'Refresh status' : 'Re-check CLI';
+  const statusRefreshLabel = hosted || demo ? 'Refresh status' : 'Re-check CLI';
   // The shared cache can briefly contain fixtures from a prior mode switch.
   const candidateOrgs = (orgsQuery.data ?? []).filter(
     (org) => !liveMode || org.source !== 'demo-fixture',
