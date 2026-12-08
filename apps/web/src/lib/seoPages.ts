@@ -14,6 +14,7 @@ export type SeoPage =
   | 'mappings'
   | 'data-streams'
   | 'data-transforms'
+  | 'audiences'
   | 'erd'
   | 'lineage'
   | 'change-impact'
@@ -62,6 +63,10 @@ export const PAGE_SEO: Record<SeoPage, PageSeo> = {
   'data-transforms': {
     title: 'Data Transform Explorer | DCAT',
     description: 'Inspect transformation metadata and how it fits into the data path.',
+  },
+  audiences: {
+    title: 'Audiences & Profiles | DCAT',
+    description: 'Review segment, activation, identity resolution, data graph, insight, and data action definitions in Data 360.',
   },
   erd: {
     title: 'ERD Explorer | DCAT',

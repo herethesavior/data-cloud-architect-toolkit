@@ -9,8 +9,15 @@ const stageLabels: Record<LineageNodeKind, string> = {
   stream: 'STREAM',
   dlo: 'DLO',
   transform: 'TRANSFORM',
+  identity: 'IDENTITY',
   dmo: 'DMO',
+  graph: 'GRAPH',
+  dataaction: 'ACTION',
+  actiontarget: 'TARGET',
   insight: 'INSIGHT',
+  segment: 'SEGMENT',
+  activation: 'ACTIVATION',
+  target: 'TARGET',
   external: 'GAP',
 };
 

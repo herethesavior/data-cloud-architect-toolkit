@@ -16,6 +16,7 @@ import {
   ALL_LINEAGE_CONFIDENCES,
   ALL_LINEAGE_NODE_KINDS,
   buildLineageGraph,
+  defaultVisibleKinds,
   downloadTextFile,
   exportInventoryJson,
   exportLineageJson,
@@ -88,8 +89,15 @@ const kindLabels: Record<LineageNodeKind, string> = {
   stream: 'Streams',
   dlo: 'DLOs',
   transform: 'Transforms',
+  identity: 'Identity',
   dmo: 'DMOs',
+  graph: 'Graphs',
+  dataaction: 'Data Actions',
+  actiontarget: 'Action Targets',
   insight: 'Insights',
+  segment: 'Segments',
+  activation: 'Activations',
+  target: 'Targets',
   external: 'Gaps',
 };
 
@@ -117,9 +125,10 @@ function confidenceTone(confidence: LineageConfidence): BadgeTone {
 }
 
 function kindTone(kind: LineageNodeKind): BadgeTone {
-  if (kind === 'dlo') return 'success';
-  if (kind === 'transform') return 'warning';
-  if (kind === 'dmo') return 'brand';
+  if (kind === 'dlo' || kind === 'segment' || kind === 'graph') return 'success';
+  if (kind === 'transform' || kind === 'activation' || kind === 'target'
+    || kind === 'dataaction' || kind === 'actiontarget') return 'warning';
+  if (kind === 'dmo' || kind === 'identity') return 'brand';
   if (kind === 'external') return 'danger';
   return 'neutral';
 }
@@ -129,6 +138,9 @@ function explorerFor(node: LineageNode): Page | null {
   if (node.kind === 'dlo') return 'dlos';
   if (node.kind === 'transform') return 'data-transforms';
   if (node.kind === 'dmo') return 'dmos';
+  if (node.kind === 'segment' || node.kind === 'activation' || node.kind === 'target'
+    || node.kind === 'identity' || node.kind === 'graph' || node.kind === 'dataaction'
+    || node.kind === 'actiontarget' || node.kind === 'insight') return 'audiences';
   // An unresolved reference with no expected kind is not guessed into an explorer.
   if (node.kind === 'external') return node.expectedKind === 'dmo' ? 'dmos' : node.expectedKind === 'dlo' ? 'dlos' : null;
   return null;
@@ -156,6 +168,7 @@ function DataLineageExplorerView({
   const contextId = context?.contextId ?? 'none';
   const [initial] = useState(() => loadLineageViewState(contextId));
   const [kinds, setKinds] = useState<LineageNodeKind[]>(initial.kinds);
+  const [kindsMode, setKindsMode] = useState<LineageViewState['kindsMode']>(initial.kindsMode);
   const [confidences, setConfidences] = useState<LineageConfidence[]>(initial.confidences);
   const [dataSpace, setDataSpace] = useState<string | null>(initial.dataSpace);
   const [direction, setDirection] = useState<LineageLayoutDirection>(initial.direction);
@@ -173,11 +186,25 @@ function DataLineageExplorerView({
   const flow = useReactFlow<LineageFlowNode, LineageFlowEdge>();
 
   const fullGraph = useMemo(() => buildLineageGraph(inventory), [inventory]);
-  const visibleGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds, confidences, dataSpace }),
-    [fullGraph, kinds, confidences, dataSpace]);
+  const focusedNodeIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (selectedNodeId) ids.add(selectedNodeId);
+    if (selectedEdgeId) {
+      const edge = fullGraph.edges.find((candidate) => candidate.id === selectedEdgeId);
+      if (edge) { ids.add(edge.source); ids.add(edge.target); }
+    }
+    return ids;
+  }, [selectedNodeId, selectedEdgeId, fullGraph]);
+  const autoKinds = useMemo(
+    () => defaultVisibleKinds(fullGraph, focusedNodeIds),
+    [fullGraph, focusedNodeIds],
+  );
+  const effectiveKinds = kindsMode === 'auto' ? autoKinds : kinds;
+  const visibleGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds: effectiveKinds, confidences, dataSpace }),
+    [fullGraph, effectiveKinds, confidences, dataSpace]);
   const [initialFlow] = useState(() => buildLineageFlow(
     filterLineageGraph(fullGraph, {
-      kinds: initial.kinds,
+      kinds: initial.kindsMode === 'auto' ? defaultVisibleKinds(fullGraph) : initial.kinds,
       confidences: initial.confidences,
       dataSpace: initial.dataSpace,
     }),
@@ -191,8 +218,8 @@ function DataLineageExplorerView({
 
   const flowBase = useMemo(() => buildLineageFlow(visibleGraph, direction), [visibleGraph, direction]);
 
-  const preferencesRef = useRef({ kinds, confidences, dataSpace, direction, traceMode, grid, minimap });
-  preferencesRef.current = { kinds, confidences, dataSpace, direction, traceMode, grid, minimap };
+  const preferencesRef = useRef({ kinds, kindsMode, confidences, dataSpace, direction, traceMode, grid, minimap });
+  preferencesRef.current = { kinds, kindsMode, confidences, dataSpace, direction, traceMode, grid, minimap };
 
   useEffect(() => {
     const reapplyLayout = layoutKeyRef.current !== direction;
@@ -304,6 +331,7 @@ function DataLineageExplorerView({
     if (targetId) {
       pendingFocusRef.current = { kind: focusObject.kind, id: targetId };
       setKinds([...ALL_LINEAGE_NODE_KINDS]);
+      setKindsMode('custom');
       setConfidences([...ALL_LINEAGE_CONFIDENCES]);
       setDataSpace(null);
       setSearch('');
@@ -352,15 +380,24 @@ function DataLineageExplorerView({
   };
 
   const toggleKind = (kind: LineageNodeKind) => {
-    const next = kinds.includes(kind)
-      ? kinds.filter((entry) => entry !== kind)
-      : [...kinds, kind];
+    // The first manual toggle switches auto mode to a stored custom choice.
+    const base = kindsMode === 'auto' ? autoKinds : kinds;
+    const next = base.includes(kind)
+      ? base.filter((entry) => entry !== kind)
+      : [...base, kind];
     if (next.length === 0) {
       setMessage('Keep at least one step type visible.');
       return;
     }
     setKinds(next);
-    persist({ kinds: next });
+    setKindsMode('custom');
+    persist({ kinds: next, kindsMode: 'custom' });
+  };
+
+  const showAllKinds = () => {
+    setKinds([...ALL_LINEAGE_NODE_KINDS]);
+    setKindsMode('custom');
+    persist({ kinds: [...ALL_LINEAGE_NODE_KINDS], kindsMode: 'custom' });
   };
 
   const handleDataSpace = (value: string) => {
@@ -405,6 +442,7 @@ function DataLineageExplorerView({
     setSelectedEdgeId(null);
     setNodes(resetFlow.nodes);
     setEdges(resetFlow.edges);
+    setKindsMode('auto');
     layoutKeyRef.current = 'LR';
     requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
     setMessage('Lineage view reset to the current snapshot.');
@@ -447,27 +485,28 @@ function DataLineageExplorerView({
     setMessage(`${formatLabels[format]} export downloaded.`);
   };
 
+  // Exports always contain the full graph, even when kinds are auto-hidden.
   const exportItems: ExportMenuItem[] = [
     {
       id: 'svg',
       label: 'SVG',
-      description: 'Static diagram of the visible flow',
+      description: 'Static diagram of the full flow',
       icon: 'graph',
-      onSelect: () => download('svg', exportLineageSvg(visibleGraph, getThemePalette(), direction), 'svg', 'image/svg+xml'),
+      onSelect: () => download('svg', exportLineageSvg(fullGraph, getThemePalette(), direction), 'svg', 'image/svg+xml'),
     },
     {
       id: 'mermaid',
       label: 'Mermaid',
       description: 'Portable .mmd text for docs and review',
       icon: 'book',
-      onSelect: () => download('mermaid', exportLineageMermaid(visibleGraph, direction), 'mmd', 'text/plain'),
+      onSelect: () => download('mermaid', exportLineageMermaid(fullGraph, direction), 'mmd', 'text/plain'),
     },
     {
       id: 'json',
       label: 'Lineage JSON',
-      description: 'Visible steps, links, and integrity gaps',
+      description: 'Full steps, links, and integrity gaps',
       icon: 'layers',
-      onSelect: () => download('json', exportLineageJson(visibleGraph), 'json', 'application/json'),
+      onSelect: () => download('json', exportLineageJson(fullGraph), 'json', 'application/json'),
     },
     {
       id: 'inventory',
@@ -481,9 +520,21 @@ function DataLineageExplorerView({
       label: 'Lineage Markdown',
       description: 'Review-friendly flow documentation',
       icon: 'book',
-      onSelect: () => download('markdown', exportLineageMarkdown(visibleGraph), 'md', 'text/markdown'),
+      onSelect: () => download('markdown', exportLineageMarkdown(fullGraph), 'md', 'text/markdown'),
     },
   ];
+
+  const hiddenKinds = kindsMode === 'auto'
+    ? ALL_LINEAGE_NODE_KINDS.filter((kind) => !effectiveKinds.includes(kind))
+    : [];
+  const hiddenKindCounts = new Map<LineageNodeKind, number>();
+  for (const node of fullGraph.nodes) {
+    if (hiddenKinds.includes(node.kind)) {
+      hiddenKindCounts.set(node.kind, (hiddenKindCounts.get(node.kind) ?? 0) + 1);
+    }
+  }
+  const visibleStepCount = fullGraph.nodes.length
+    - [...hiddenKindCounts.values()].reduce((sum, count) => sum + count, 0);
 
   const selectedGraphNode = selectedNodeId
     ? visibleGraph.nodes.find((node) => node.id === selectedNodeId) ?? null
@@ -602,8 +653,8 @@ function DataLineageExplorerView({
             <button
               key={kind}
               type="button"
-              className={`btn-quiet px-2.5 text-xs ${kinds.includes(kind) ? 'text-brand' : ''}`}
-              aria-pressed={kinds.includes(kind)}
+              className={`btn-quiet px-2.5 text-xs ${effectiveKinds.includes(kind) ? 'text-brand' : ''}`}
+              aria-pressed={effectiveKinds.includes(kind)}
               onClick={() => toggleKind(kind)}
             >
               {kindLabels[kind]}
@@ -657,6 +708,16 @@ function DataLineageExplorerView({
           {searchMatches === 0
             ? `No steps match “${search}”.`
             : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`}
+        </p>
+      ) : null}
+      {hiddenKinds.length > 0 ? (
+        <p className="mb-2 text-xs text-ink-soft" role="status">
+          Showing {visibleStepCount} of {fullGraph.nodes.length} steps. Hidden:{' '}
+          {hiddenKinds.map((kind) => `${kindLabels[kind]} (${hiddenKindCounts.get(kind) ?? 0})`).join(', ')},{' '}
+          <button type="button" className="font-medium text-brand underline underline-offset-2" onClick={showAllKinds}>
+            Show them
+          </button>
+          . Exports always contain the full graph.
         </p>
       ) : null}
       {fullGraph.nodes.length > 150 ? (

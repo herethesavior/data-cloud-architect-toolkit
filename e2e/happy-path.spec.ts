@@ -1154,7 +1154,7 @@ test('live export surfaces the metadata sharing notice', async ({ page }) => {
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('34 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('51 steps', { exact: true })).toBeVisible();
   await expect(page.getByText(notice)).toBeVisible();
 });
 
@@ -1483,12 +1483,13 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
 
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('34 steps', { exact: true })).toBeVisible();
-  await expect(page.getByText('49 visible links', { exact: true })).toBeVisible();
-  await expect(page.getByText('1 gap', { exact: true })).toBeVisible();
+  await expect(page.getByText('51 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('69 visible links', { exact: true })).toBeVisible();
+  // 5 missing references + 1 unconnected target, all deliberate demo gaps.
+  await expect(page.getByText('6 gaps', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Data lineage canvas' })).toBeVisible();
-  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(34);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(49);
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(51);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(69);
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Account Engagement Score', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Credit Limit Risk', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Normalize Contacts', { exact: true })).toBeVisible();
@@ -1619,7 +1620,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('Data Lake Object (DLO)')).toBeVisible();
   await expect(page.getByText('Discovery Health')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Filter glossary terms' }).fill('unified model');
-  await expect(page.getByText(/Showing 1 of 18 terms/)).toBeVisible();
+  await expect(page.getByText(/Showing 1 of 25 terms/)).toBeVisible();
   await expect(page).toHaveURL(/topic=glossary/);
 
   await page.reload();

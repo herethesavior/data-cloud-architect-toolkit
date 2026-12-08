@@ -27,6 +27,7 @@ const pageIcons: Record<Page, IconName> = {
   mappings: 'route',
   'data-streams': 'stream',
   'data-transforms': 'sparkles',
+  audiences: 'layers',
   erd: 'graph',
   lineage: 'route',
   'change-impact': 'shield',

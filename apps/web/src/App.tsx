@@ -46,6 +46,7 @@ import { DloExplorer, DmoExplorer } from './components/ObjectExplorer.tsx';
 import { MappingExplorer } from './pages/MappingExplorer.tsx';
 import { DataStreamExplorer } from './pages/DataStreamExplorer.tsx';
 import { DataTransformExplorer } from './pages/DataTransformExplorer.tsx';
+import { AudiencesProfiles } from './pages/AudiencesProfiles.tsx';
 import { ErdExplorer } from './pages/ErdExplorer.tsx';
 import { DataLineageExplorer } from './pages/DataLineageExplorer.tsx';
 import { DataDictionary } from './pages/DataDictionary.tsx';
@@ -690,7 +691,10 @@ export function App() {
   };
 
   const selectSearchResult = (result: CommandResult) => {
-    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform') {
+    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform'
+      || result.kind === 'insight' || result.kind === 'segment' || result.kind === 'activation'
+      || result.kind === 'activation-target' || result.kind === 'identity-resolution'
+      || result.kind === 'data-graph' || result.kind === 'data-action' || result.kind === 'data-action-target') {
       openTarget({ kind: result.kind, apiName: result.apiName });
     } else if (result.kind === 'mapping') {
       const mapping = result.raw as DataMapping;
@@ -757,6 +761,8 @@ export function App() {
             onFocusObject={openTarget}
           />
         );
+      case 'audiences':
+        return <AudiencesProfiles />;
       case 'erd':
         return (
           <ErdExplorer

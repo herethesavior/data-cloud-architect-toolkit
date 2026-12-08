@@ -61,6 +61,32 @@ describe('lineage preferences', () => {
     expect(loadLineageViewState('demo-uat').kinds).toEqual(['dlo', 'dmo']);
   });
 
+  it('defaults kindsMode to auto, persists custom, and migrates pre-kindsMode saves tolerantly', () => {
+    expect(defaultLineageViewState().kindsMode).toBe('auto');
+    expect(loadLineageViewState('demo-uat').kindsMode).toBe('auto');
+
+    const custom = defaultLineageViewState();
+    custom.kindsMode = 'custom';
+    custom.kinds = ['dlo', 'dmo', 'segment'];
+    saveLineageViewState('demo-uat', custom);
+    expect(loadLineageViewState('demo-uat')).toEqual(custom);
+
+    // A save from before this PR holding the old full default set upgrades to
+    // all kinds in auto mode instead of hiding the new families forever.
+    storage.setItem('dcat.lineage.v1.demo-uat', JSON.stringify({
+      kinds: ['connector', 'stream', 'dlo', 'transform', 'dmo', 'insight', 'external'],
+    }));
+    const upgraded = loadLineageViewState('demo-uat');
+    expect(upgraded.kinds).toEqual(defaultLineageViewState().kinds);
+    expect(upgraded.kindsMode).toBe('auto');
+
+    // A deliberate narrower subset from before kindsMode existed stays custom.
+    storage.setItem('dcat.lineage.v1.demo-uat', JSON.stringify({ kinds: ['dlo', 'segment'] }));
+    const legacyCustom = loadLineageViewState('demo-uat');
+    expect(legacyCustom.kinds).toEqual(['dlo', 'segment']);
+    expect(legacyCustom.kindsMode).toBe('custom');
+  });
+
   it('sanitizes malformed stored values instead of breaking the canvas', () => {
     storage.setItem('dcat.lineage.v1.demo-uat', JSON.stringify({
       kinds: ['dlo', 'not-a-kind', 'dlo'],

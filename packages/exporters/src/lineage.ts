@@ -1,12 +1,19 @@
 import type {
+  Activation,
+  ActivationTarget,
   CalculatedInsight,
+  DataAction,
+  DataActionTarget,
+  DataGraph,
   DataLakeObject,
   DataModelObject,
   DataStream,
   DataTransform,
+  IdentityResolution,
   InventorySnapshot,
   NormalizedCardinality,
   ResourceProvenance,
+  Segment,
 } from '@dcat/core';
 import { cardinalityLabel, normalizeCardinality } from '@dcat/core';
 import type { ErdPalette } from './erd.ts';
@@ -18,15 +25,24 @@ import type { ErdPalette } from './erd.ts';
  * derived, and missing references stay visible as gaps.
  */
 
-export type LineageNodeKind = 'connector' | 'stream' | 'dlo' | 'transform' | 'dmo' | 'insight' | 'external';
-export type LineageEdgeKind = 'ingestion' | 'mapping' | 'transform-input' | 'transform-output' | 'relationship' | 'insight-input';
+export type LineageNodeKind =
+  | 'connector' | 'stream' | 'dlo' | 'transform' | 'identity' | 'dmo' | 'graph'
+  | 'dataaction' | 'actiontarget' | 'insight' | 'segment' | 'activation' | 'target' | 'external';
+export type LineageEdgeKind =
+  | 'ingestion' | 'mapping' | 'transform-input' | 'transform-output' | 'relationship' | 'insight-input'
+  | 'segment-source' | 'activation-segment' | 'activation-target'
+  | 'identity-input' | 'identity-output' | 'graph-input'
+  | 'action-source' | 'action-graph' | 'action-target';
 export type LineageConfidence = 'source' | 'derived' | 'missing';
 export type LineageTraceMode = 'off' | 'both' | 'upstream' | 'downstream';
 export type LineageLayoutDirection = 'LR' | 'TB';
 
 export interface LineageEntity {
   kind: LineageNodeKind;
-  value: DataStream | DataLakeObject | DataTransform | DataModelObject | CalculatedInsight | { name: string };
+  value:
+    | DataStream | DataLakeObject | DataTransform | DataModelObject | CalculatedInsight
+    | Segment | Activation | ActivationTarget | IdentityResolution | DataGraph | DataAction | DataActionTarget
+    | { name: string };
 }
 
 export interface LineageNode {
@@ -94,8 +110,15 @@ export const LINEAGE_STAGES: { kind: LineageNodeKind; label: string }[] = [
   { kind: 'stream', label: 'Data Streams' },
   { kind: 'dlo', label: 'Data Lake Objects' },
   { kind: 'transform', label: 'Data Transforms' },
+  { kind: 'identity', label: 'Identity Resolution' },
   { kind: 'dmo', label: 'Data Model Objects' },
+  { kind: 'graph', label: 'Data Graphs' },
+  { kind: 'dataaction', label: 'Data Actions' },
+  { kind: 'actiontarget', label: 'Data Action Targets' },
   { kind: 'insight', label: 'Calculated Insights' },
+  { kind: 'segment', label: 'Segments' },
+  { kind: 'activation', label: 'Activations' },
+  { kind: 'target', label: 'Activation Targets' },
   { kind: 'external', label: 'Missing references' },
 ];
 
@@ -488,6 +511,385 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     }
   }
 
+  // --- Deferred families -------------------------------------------------
+  // Every edge below comes from a name stored on the row itself. Unresolved
+  // names become external nodes with expectedKind null (never inferred from
+  // similar names), and generated id/values table names get no edge at all.
+
+  const segmentsByKey = new Map<string, Segment>();
+  for (const segment of inventory.segments ?? []) segmentsByKey.set(key(segment.apiName), segment);
+  const activationTargetsById = new Map<string, ActivationTarget>();
+  const activationTargetsByName = new Map<string, ActivationTarget>();
+  for (const target of inventory.activationTargets ?? []) {
+    if (target.id) activationTargetsById.set(key(target.id), target);
+    if (target.name) activationTargetsByName.set(key(target.name), target);
+  }
+  const graphsByKey = new Map<string, DataGraph>();
+  for (const graph of inventory.dataGraphs ?? []) graphsByKey.set(key(graph.developerName), graph);
+  const insightsByKey = new Map<string, CalculatedInsight>();
+  for (const insight of inventory.calculatedInsights ?? []) insightsByKey.set(key(insight.apiName), insight);
+  const actionTargetsByKey = new Map<string, DataActionTarget>();
+  for (const target of inventory.dataActionTargets ?? []) actionTargetsByKey.set(key(target.apiName), target);
+
+  const activationIdentity = (activation: Activation): string =>
+    text(activation.developerName, text(activation.id, text(activation.name, 'activation')));
+  const identityKeyOf = (ruleset: IdentityResolution): string =>
+    text(ruleset.rulesetId, text(ruleset.id, text(ruleset.label, 'identity-resolution')));
+
+  const resolveTo = (
+    name: string | null | undefined,
+    provenance: ResourceProvenance | null,
+  ): { id: string; resolved: boolean } => {
+    const trimmed = text(name, '');
+    if (!trimmed) return { id: '', resolved: false };
+    const resolved = resolveObject(index, trimmed);
+    return resolved
+      ? { id: nodeId(resolved.kind, resolved.value.apiName), resolved: true }
+      : { id: ensureExternal(trimmed, null, provenance).id, resolved: false };
+  };
+
+  for (const segment of [...(inventory.segments ?? [])].sort(byLabel)) {
+    const id = nodeId('segment', segment.apiName);
+    nodes.push({
+      id,
+      kind: 'segment',
+      apiName: segment.apiName,
+      label: text(segment.displayName, segment.apiName),
+      subtitle: text(segment.segmentStatus, 'Segment'),
+      dataSpace: segment.dataSpace?.trim() || null,
+      status: segment.publishStatus?.trim() ?? null,
+      provenance: segment.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'segment', value: segment },
+    });
+    const sourceName = text(segment.segmentOnApiName, '');
+    if (sourceName) {
+      const source = resolveTo(sourceName, segment.provenance);
+      addEdge(baseEdge({
+        id: `segment-source:${segment.apiName}:${sourceName}`,
+        kind: 'segment-source',
+        source: source.id,
+        target: id,
+        label: 'built on',
+        detail: source.resolved
+          ? `Segment metadata names ${sourceName} as the object it is built on, and the object is present in the snapshot.`
+          : `Segment names ${sourceName} as its source object, but that object is not in the snapshot.`,
+        confidence: source.resolved ? 'source' : 'missing',
+        provenance: segment.provenance,
+      }));
+    }
+  }
+
+  for (const activation of [...(inventory.activations ?? [])].sort(
+    (left, right) => activationIdentity(left).localeCompare(activationIdentity(right)),
+  )) {
+    const identity = activationIdentity(activation);
+    const id = nodeId('activation', identity);
+    nodes.push({
+      id,
+      kind: 'activation',
+      apiName: identity,
+      label: text(activation.name, identity),
+      subtitle: text(activation.status, 'Activation'),
+      dataSpace: activation.dataSpaceName?.trim() || null,
+      status: activation.status?.trim() ?? null,
+      provenance: activation.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'activation', value: activation },
+    });
+
+    const segmentName = text(activation.segmentApiName, '');
+    if (segmentName) {
+      const segment = segmentsByKey.get(key(segmentName));
+      addEdge(baseEdge({
+        id: `activation-segment:${identity}:${segmentName}`,
+        kind: 'activation-segment',
+        source: segment ? nodeId('segment', segment.apiName) : ensureExternal(segmentName, null, activation.provenance).id,
+        target: id,
+        label: 'activates',
+        detail: segment
+          ? `Activation metadata names segment ${segmentName}, and the segment is present in the snapshot.`
+          : `Activation names segment ${segmentName}, but that segment is not in the snapshot.`,
+        confidence: segment ? 'source' : 'missing',
+        provenance: activation.provenance,
+      }));
+    }
+
+    const target = (activation.activationTargetId
+      ? activationTargetsById.get(key(activation.activationTargetId))
+      : undefined)
+      ?? (activation.activationTargetName
+        ? activationTargetsByName.get(key(activation.activationTargetName))
+        : undefined);
+    const targetName = text(activation.activationTargetName, text(activation.activationTargetId, ''));
+    if (target) {
+      addEdge(baseEdge({
+        id: `activation-target:${identity}:${targetName || target.id || target.name || 'target'}`,
+        kind: 'activation-target',
+        source: id,
+        target: nodeId('target', text(target.id, text(target.name, 'target'))),
+        label: 'sends to',
+        detail: `Activation metadata names target ${targetName || 'the activation target'}, and the target is present in the snapshot.`,
+        confidence: 'source',
+        provenance: activation.provenance,
+      }));
+    } else if (targetName) {
+      addEdge(baseEdge({
+        id: `activation-target:${identity}:${targetName}`,
+        kind: 'activation-target',
+        source: id,
+        target: ensureExternal(targetName, null, activation.provenance).id,
+        label: 'sends to',
+        detail: `Activation names target ${targetName}, but that target is not in the snapshot.`,
+        confidence: 'missing',
+        provenance: activation.provenance,
+      }));
+    }
+  }
+
+  for (const target of [...(inventory.activationTargets ?? [])].sort(
+    (left, right) => text(left.name, left.id ?? '').localeCompare(text(right.name, right.id ?? '')),
+  )) {
+    const identity = text(target.id, text(target.name, 'target'));
+    nodes.push({
+      id: nodeId('target', identity),
+      kind: 'target',
+      apiName: identity,
+      label: text(target.name, identity),
+      subtitle: text(target.platformName, 'Activation Target'),
+      dataSpace: target.dataSpaceName?.trim() || null,
+      status: target.status?.trim() ?? null,
+      provenance: target.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'target', value: target },
+    });
+  }
+
+  for (const ruleset of [...(inventory.identityResolutions ?? [])].sort(
+    (left, right) => identityKeyOf(left).localeCompare(identityKeyOf(right)),
+  )) {
+    const identity = identityKeyOf(ruleset);
+    const id = nodeId('identity', identity);
+    nodes.push({
+      id,
+      kind: 'identity',
+      apiName: identity,
+      label: text(ruleset.label, identity),
+      subtitle: text(ruleset.rulesetStatus, 'Identity Resolution'),
+      dataSpace: ruleset.dataSpaceName?.trim() || null,
+      status: ruleset.lastJobStatus?.trim() ?? ruleset.rulesetStatus?.trim() ?? null,
+      provenance: ruleset.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'identity', value: ruleset },
+    });
+
+    const inputNames = new Set<string>();
+    const addInput = (name: string | null | undefined) => {
+      const trimmed = text(name, '');
+      if (trimmed) inputNames.add(trimmed);
+    };
+    addInput(ruleset.objectApiName);
+    addInput(ruleset.secondaryDmo);
+    for (const rule of ruleset.matchRules ?? []) {
+      for (const criterion of rule.criteria ?? []) addInput(criterion.entityName);
+    }
+    for (const rule of ruleset.reconciliationRules ?? []) {
+      addInput(rule.entityName);
+      for (const sourceName of rule.sourceNames ?? []) addInput(sourceName);
+    }
+    for (const name of [...inputNames].sort((left, right) => left.localeCompare(right))) {
+      const source = resolveTo(name, ruleset.provenance);
+      addEdge(baseEdge({
+        id: `identity-input:${identity}:${name}`,
+        kind: 'identity-input',
+        source: source.id,
+        target: id,
+        label: 'input',
+        detail: source.resolved
+          ? `Identity Resolution metadata names ${name} as an input, and the object is present in the snapshot.`
+          : `Identity Resolution names input ${name}, but that object is not in the snapshot.`,
+        confidence: source.resolved ? 'source' : 'missing',
+        provenance: ruleset.provenance,
+      }));
+    }
+
+    const outputNames = new Set<string>();
+    for (const rule of ruleset.reconciliationRules ?? []) {
+      if (rule.unifiedDmoName?.trim()) outputNames.add(rule.unifiedDmoName.trim());
+      if (rule.linkDmoName?.trim()) outputNames.add(rule.linkDmoName.trim());
+    }
+    for (const name of [...outputNames].sort((left, right) => left.localeCompare(right))) {
+      const targetNode = resolveTo(name, ruleset.provenance);
+      addEdge(baseEdge({
+        id: `identity-output:${identity}:${name}`,
+        kind: 'identity-output',
+        source: id,
+        target: targetNode.id,
+        label: 'unifies into',
+        detail: targetNode.resolved
+          ? `Identity Resolution metadata names ${name} as an output, and the object is present in the snapshot.`
+          : `Identity Resolution names output ${name}, but that object is not in the snapshot.`,
+        confidence: targetNode.resolved ? 'source' : 'missing',
+        provenance: ruleset.provenance,
+      }));
+    }
+  }
+
+  for (const graph of [...(inventory.dataGraphs ?? [])].sort(
+    (left, right) => left.developerName.localeCompare(right.developerName),
+  )) {
+    const id = nodeId('graph', graph.developerName);
+    nodes.push({
+      id,
+      kind: 'graph',
+      apiName: graph.developerName,
+      label: graph.developerName,
+      subtitle: text(graph.status, 'Data Graph'),
+      dataSpace: graph.dataspaceName?.trim() || null,
+      status: graph.status?.trim() ?? null,
+      provenance: graph.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'graph', value: graph },
+    });
+    // idDmoName/valuesDmoName name generated tables: plain text, never edges.
+    const inputNames = new Set<string>();
+    for (const name of [graph.primaryObjectName, graph.memberDmoName, ...(graph.relatedObjectNames ?? [])]) {
+      const trimmed = text(name, '');
+      if (trimmed) inputNames.add(trimmed);
+    }
+    for (const name of [...inputNames].sort((left, right) => left.localeCompare(right))) {
+      const source = resolveTo(name, graph.provenance);
+      addEdge(baseEdge({
+        id: `graph-input:${graph.developerName}:${name}`,
+        kind: 'graph-input',
+        source: source.id,
+        target: id,
+        label: 'participates',
+        detail: source.resolved
+          ? `Data Graph metadata names ${name} as a participating object, and the object is present in the snapshot.`
+          : `Data Graph names participating object ${name}, but that object is not in the snapshot.`,
+        confidence: source.resolved ? 'source' : 'missing',
+        provenance: graph.provenance,
+      }));
+    }
+  }
+
+  for (const action of [...(inventory.dataActions ?? [])].sort(
+    (left, right) => left.developerName.localeCompare(right.developerName),
+  )) {
+    const id = nodeId('dataaction', action.developerName);
+    nodes.push({
+      id,
+      kind: 'dataaction',
+      apiName: action.developerName,
+      label: text(action.label, action.developerName),
+      subtitle: text(action.dataActionStatus, 'Data Action'),
+      dataSpace: action.dataSpace?.trim() || null,
+      status: action.dataActionStatus?.trim() ?? null,
+      provenance: action.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'dataaction', value: action },
+    });
+
+    for (const source of action.sources ?? []) {
+      const name = text(source.objectName, '');
+      if (!name) continue;
+      const isModelObject = /model/i.test(source.objectType ?? '');
+      let sourceId: string;
+      let resolved: boolean;
+      if (isModelObject || !source.objectType?.trim()) {
+        const found = resolveTo(name, action.provenance);
+        sourceId = found.id;
+        resolved = found.resolved;
+      } else {
+        const insight = insightsByKey.get(key(name));
+        sourceId = insight
+          ? nodeId('insight', insight.apiName)
+          : ensureExternal(name, null, action.provenance).id;
+        resolved = Boolean(insight);
+      }
+      addEdge(baseEdge({
+        id: `action-source:${action.developerName}:${name}`,
+        kind: 'action-source',
+        source: sourceId,
+        target: id,
+        label: 'triggers from',
+        detail: resolved
+          ? `Data Action metadata names ${name} as a source, and the object is present in the snapshot.`
+          : `Data Action names source ${name}, but that object is not in the snapshot.`,
+        confidence: resolved ? 'source' : 'missing',
+        provenance: action.provenance,
+      }));
+    }
+
+    for (const graphName of action.dataGraphNames ?? []) {
+      const name = text(graphName, '');
+      if (!name) continue;
+      const graph = graphsByKey.get(key(name));
+      addEdge(baseEdge({
+        id: `action-graph:${action.developerName}:${name}`,
+        kind: 'action-graph',
+        source: graph ? nodeId('graph', graph.developerName) : ensureExternal(name, null, action.provenance).id,
+        target: id,
+        label: 'enriched by',
+        detail: graph
+          ? `Data Action metadata names data graph ${name}, and the graph is present in the snapshot.`
+          : `Data Action names data graph ${name}, but that graph is not in the snapshot.`,
+        confidence: graph ? 'source' : 'missing',
+        provenance: action.provenance,
+      }));
+    }
+
+    for (const targetName of action.targetNames ?? []) {
+      const name = text(targetName, '');
+      if (!name) continue;
+      const target = actionTargetsByKey.get(key(name));
+      addEdge(baseEdge({
+        id: `action-target:${action.developerName}:${name}`,
+        kind: 'action-target',
+        source: id,
+        target: target ? nodeId('actiontarget', target.apiName) : ensureExternal(name, null, action.provenance).id,
+        label: 'sends to',
+        detail: target
+          ? `Data Action metadata names target ${name}, and the target is present in the snapshot.`
+          : `Data Action names target ${name}, but that target is not in the snapshot.`,
+        confidence: target ? 'source' : 'missing',
+        provenance: action.provenance,
+      }));
+    }
+  }
+
+  for (const target of [...(inventory.dataActionTargets ?? [])].sort(
+    (left, right) => left.apiName.localeCompare(right.apiName),
+  )) {
+    nodes.push({
+      id: nodeId('actiontarget', target.apiName),
+      kind: 'actiontarget',
+      apiName: target.apiName,
+      label: text(target.label, target.apiName),
+      subtitle: text(target.type, 'Data Action Target'),
+      dataSpace: null,
+      status: target.status?.trim() ?? null,
+      provenance: target.provenance,
+      unresolved: false,
+      expectedKind: null,
+      degree: 0,
+      entity: { kind: 'actiontarget', value: target },
+    });
+  }
+
   const degree = new Map<string, number>();
   for (const edge of edges) {
     degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
@@ -787,8 +1189,46 @@ function stageColor(kind: LineageNodeKind, palette: LineagePalette): string {
   if (kind === 'dlo') return palette.success;
   if (kind === 'transform') return palette.warning;
   if (kind === 'dmo') return palette.brand;
+  if (kind === 'segment' || kind === 'graph') return palette.success;
+  if (kind === 'activation' || kind === 'target' || kind === 'dataaction' || kind === 'actiontarget') return palette.warning;
   if (kind === 'external') return palette.danger;
   return palette.brand;
+}
+
+/** Soft cap for auto-visible lineage steps; exports always carry the full graph. */
+export const LINEAGE_NODE_SOFT_LIMIT = 200;
+
+/** Optional kinds hidden first when a graph grows past the soft limit. */
+const LINEAGE_HIDE_ORDER: readonly LineageNodeKind[] = [
+  'actiontarget', 'dataaction', 'activation', 'target', 'segment', 'insight', 'graph', 'identity',
+];
+
+/**
+ * Kinds visible by default: everything at or under the soft limit; above it,
+ * optional kinds are hidden in a fixed order until the visible step count
+ * fits. Core kinds are never hidden, and a kind holding a focused/selected
+ * node is never hidden.
+ */
+export function defaultVisibleKinds(
+  graph: LineageGraph,
+  focusedNodeIds: ReadonlySet<string> = new Set<string>(),
+): LineageNodeKind[] {
+  if (graph.nodes.length <= LINEAGE_NODE_SOFT_LIMIT) return [...ALL_LINEAGE_NODE_KINDS];
+  const counts = new Map<LineageNodeKind, number>();
+  const focusedKinds = new Set<LineageNodeKind>();
+  for (const node of graph.nodes) {
+    counts.set(node.kind, (counts.get(node.kind) ?? 0) + 1);
+    if (focusedNodeIds.has(node.id)) focusedKinds.add(node.kind);
+  }
+  const visible = new Set<LineageNodeKind>(ALL_LINEAGE_NODE_KINDS);
+  let visibleCount = graph.nodes.length;
+  for (const kind of LINEAGE_HIDE_ORDER) {
+    if (visibleCount <= LINEAGE_NODE_SOFT_LIMIT) break;
+    if (focusedKinds.has(kind)) continue;
+    visible.delete(kind);
+    visibleCount -= counts.get(kind) ?? 0;
+  }
+  return ALL_LINEAGE_NODE_KINDS.filter((kind) => visible.has(kind));
 }
 
 function confidenceColor(confidence: LineageConfidence, palette: LineagePalette): string {
