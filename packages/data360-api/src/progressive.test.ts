@@ -741,6 +741,47 @@ describe('progressive discovery', () => {
     expect(snapshot.warnings.filter((warning) => warning.code === 'PAGE_SIZE_REDUCED')).toHaveLength(1);
   });
 
+  it('ends available when a count-gap repair replay finds the missing rows', async () => {
+    // First pass serves 90 of a reported 100 in one page. The single repair
+    // replay serves the same 90 (deduped by seen keys) and then the missing
+    // 10 on its second page — the family must end `available`, not `partial`
+    // from a mismatch recorded while the replay was still in flight.
+    const rows = (from: number, count: number) => Array.from({ length: count }, (_, index) => ({
+      apiName: `Gap_DLO_${String(from + index).padStart(3, '0')}__dll`,
+      fields: [],
+    }));
+    const baseCli = fakeCli();
+    let dloCalls = 0;
+    const cli: RestClient = {
+      restGet: async (alias, path) => {
+        if (path.startsWith(`${base}/data-lake-objects`)) {
+          dloCalls += 1;
+          if (dloCalls === 1) {
+            return JSON.stringify({ records: rows(0, 90), totalSize: 100 });
+          }
+          if (dloCalls === 2) {
+            return JSON.stringify({
+              records: rows(0, 90),
+              totalSize: 100,
+              nextPageUrl: '/services/data/v65.0/ssot/data-lake-objects?limit=20&offset=90',
+            });
+          }
+          return JSON.stringify({ records: rows(90, 10), totalSize: 100 });
+        }
+        return baseCli.restGet(alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dlos).toHaveLength(100);
+    expect(new Set(snapshot.dlos.map((dlo) => dlo.apiName)).size).toBe(100);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'dlos')?.status).toBe('available');
+    expect(snapshot.warnings.some((warning) => warning.code === 'EXPECTED_COUNT_MISMATCH')).toBe(false);
+    expect(snapshot.progress?.state).toBe('complete');
+  });
+
   it('uses cursor completion when no trustworthy count is available', async () => {
     const countPath = buildExpectedCountPath('dlos', '65.0')!;
     const records = Array.from({ length: 8 }, (_, index) => ({

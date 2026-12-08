@@ -461,6 +461,9 @@ function finalizeExpectedCounts(state: ProgressiveDiscoveryState): void {
       continue;
     }
     if (canRetryExpectedCount(state, family)) continue;
+    // A replay may still be in flight (retries exhausted, pages outstanding):
+    // settling the mismatch now would stick `degraded` even if it succeeds.
+    if (!cursor.done) continue;
     if (cursor.countMismatch) continue;
     cursor.countMismatch = true;
     cursor.degraded = true;
