@@ -63,6 +63,32 @@ describe('inventory exporters', () => {
     expect(layout.edges).toHaveLength(9);
   });
 
+  it('keeps relationships whose endpoints differ only in casing from DMO names', () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.relationships = inventory.relationships.map((relationship) => ({
+      ...relationship,
+      source: relationship.source.toLowerCase(),
+      target: relationship.target.toUpperCase(),
+    }));
+
+    const layout = buildErdLayout(inventory);
+    expect(layout.edges).toHaveLength(demoInventory.relationships.length);
+
+    const mermaid = exportErdMermaid(inventory);
+    expect(mermaid).toContain(`and ${demoInventory.relationships.length} relationships.`);
+  });
+
+  it('prefers an exact join-field match over an earlier suffix match in Mermaid FK keys', () => {
+    const inventory = structuredClone(demoInventory);
+    const order = inventory.dmos.find((object) => object.apiName === 'Order_DMO__dlm')!;
+    const accountField = order.fields.find((field) => field.apiName === 'AccountId')!;
+    order.fields = [{ ...accountField, apiName: 'ExternalAccountId' }, ...order.fields];
+
+    const mermaid = exportErdMermaid(inventory);
+    expect(mermaid).toContain('String AccountId FK');
+    expect(mermaid).not.toContain('String ExternalAccountId FK');
+  });
+
   it('keeps demo edge labels clear of object boxes', () => {
     const layout = buildErdLayout(demoInventory);
     const overlaps = layout.edges.filter((edge) => {

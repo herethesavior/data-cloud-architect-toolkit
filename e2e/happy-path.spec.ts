@@ -2443,6 +2443,34 @@ test('command palette opens stream results in the Data Stream Explorer', async (
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('"apiName": "Accounts_Stream"');
 });
 
+test('command palette opens mapping results focused in the Mapping Explorer', async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole('button', { name: 'Search metadata' }).click();
+
+  const palette = page.getByRole('dialog', { name: 'Search metadata' });
+  await palette.getByRole('combobox', { name: 'Search inventory metadata' }).fill('Account_MAP__dlm');
+  await page.keyboard.press('Enter');
+
+  await expect(page.locator('h1')).toHaveText('Mapping Explorer');
+  await expect(page.getByText('Opened from link')).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Field mappings' })).toBeVisible();
+});
+
+test('command palette summarises a data space and links to Data Spaces', async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole('button', { name: 'Search metadata' }).click();
+
+  const palette = page.getByRole('dialog', { name: 'Search metadata' });
+  await palette.getByRole('combobox', { name: 'Search inventory metadata' }).fill('sales_space');
+  await expect(palette.getByRole('option').filter({ hasText: 'Sales Space' })).toHaveCount(1);
+  await page.keyboard.press('Enter');
+
+  const dialog = page.getByRole('dialog', { name: 'Sales Space' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('link', { name: 'Open in Data Spaces' }).click();
+  await expect(page.locator('h1')).toHaveText('Data Spaces');
+});
+
 test('command palette opens transform results in the Data Transform Explorer', async ({ page }) => {
   await openDemo(page);
   await page.getByRole('button', { name: 'Search metadata' }).click();

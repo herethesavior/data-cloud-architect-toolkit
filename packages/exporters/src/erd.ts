@@ -80,7 +80,9 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
     fieldCount: object.fields.length,
   }));
 
-  const byApiName = new Map(nodes.map((node) => [node.id, node]));
+  // Relationship endpoint names come from a different payload than the DMO
+  // list, so joins must tolerate casing differences like every other family.
+  const byApiName = new Map(nodes.map((node) => [node.apiName.trim().toLowerCase(), node]));
   const edges: ErdEdgeLayout[] = [];
   const placedLabels: { x: number; y: number; width: number; height: number }[] = [];
 
@@ -104,8 +106,8 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
   };
 
   for (const relationship of inventory.relationships) {
-    const source = byApiName.get(relationship.source);
-    const target = byApiName.get(relationship.target);
+    const source = byApiName.get(relationship.source.trim().toLowerCase());
+    const target = byApiName.get(relationship.target.trim().toLowerCase());
     if (!source || !target) continue;
 
     const label = [relationship.label ?? relationship.certainty, relationship.status].filter(Boolean).join(' · ');
@@ -149,8 +151,8 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
 
     edges.push({
       id: relationship.id,
-      source: relationship.source,
-      target: relationship.target,
+      source: source.id,
+      target: target.id,
       label,
       cardinality: relationship.cardinality ?? '',
       certainty: relationship.certainty,
@@ -301,23 +303,36 @@ export function exportErdMermaid(
     ids.set(object.apiName, id);
   }
 
+  // Endpoint names can differ in casing from DMO apiNames; canonicalise once
+  // so filtering, FK detection, and relation lines all join on the same name.
+  const canonicalByKey = new Map(objects.map((object) => [object.apiName.trim().toLowerCase(), object.apiName]));
+  const canonicalName = (name: string) => canonicalByKey.get(name.trim().toLowerCase());
   const relationships = inventory.relationships
-    .filter((edge) => ids.has(edge.source) && ids.has(edge.target) && matchesErdFilter(edge.certainty, filter))
+    .flatMap((edge) => {
+      const source = canonicalName(edge.source);
+      const target = canonicalName(edge.target);
+      return source && target ? [{ ...edge, source, target }] : [];
+    })
+    .filter((edge) => matchesErdFilter(edge.certainty, filter))
     .sort((left, right) => left.source.localeCompare(right.source)
       || left.target.localeCompare(right.target)
       || String(left.label ?? '').localeCompare(String(right.label ?? ''))
       || left.id.localeCompare(right.id));
 
+  const objectByApiName = new Map(objects.map((object) => [object.apiName, object]));
   const foreignKeys = new Map<string, Set<string>>();
   for (const relationship of relationships) {
-    const source = inventory.dmos.find((object) => object.apiName === relationship.source);
+    const source = objectByApiName.get(relationship.source);
     const joinField = relationship.label?.trim();
     if (!source || !joinField) continue;
     const target = joinField.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const field = source.fields.find((candidate) => {
-      const name = candidate.apiName.toLowerCase().replace(/[^a-z0-9]/g, '');
-      return name === target || name.endsWith(target);
-    });
+    // An exact field-name match wins over an earlier suffix-only match.
+    const normalizedFields = source.fields.map((candidate) => ({
+      candidate,
+      name: candidate.apiName.toLowerCase().replace(/[^a-z0-9]/g, ''),
+    }));
+    const field = normalizedFields.find((entry) => entry.name === target)?.candidate
+      ?? normalizedFields.find((entry) => entry.name.endsWith(target))?.candidate;
     if (!field) continue;
     const keys = foreignKeys.get(source.apiName) ?? new Set<string>();
     keys.add(field.apiName);

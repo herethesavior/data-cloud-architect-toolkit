@@ -1,15 +1,18 @@
 import { commandResultDetails } from '../lib/commandSearch.ts';
 import type { CommandResult } from '../lib/commandSearch.ts';
+import { pageHref } from '../navigation.ts';
+import type { Page } from '../navigation.ts';
 import { Icon } from './Icon.tsx';
 import { Badge, CopyButton, DetailDrawer } from './ui/index.ts';
 
 interface MetadataResultDialogProps {
   result: CommandResult;
   onClose: () => void;
+  onNavigate?: (page: Page) => void;
 }
 
-/** Detail view for result types that do not have a dedicated explorer page yet. */
-export function MetadataResultDialog({ result, onClose }: MetadataResultDialogProps) {
+/** Summary view for result types without a focused explorer destination (data spaces). */
+export function MetadataResultDialog({ result, onClose, onNavigate }: MetadataResultDialogProps) {
   const details = commandResultDetails(result);
   const raw = JSON.stringify(result.raw, null, 2);
 
@@ -52,8 +55,24 @@ export function MetadataResultDialog({ result, onClose }: MetadataResultDialogPr
           <pre className="overflow-x-auto rounded-lg border border-line bg-surface-alt p-3 text-xs text-ink-soft">{raw}</pre>
         </div>
 
+        {result.kind === 'data-space' && onNavigate ? (
+          <p>
+            <a
+              href={pageHref('data-spaces')}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onClose();
+                onNavigate('data-spaces');
+              }}
+              className="text-xs font-semibold text-brand underline underline-offset-2"
+            >
+              Open in Data Spaces
+            </a>
+          </p>
+        ) : null}
         <p className="text-xs text-ink-soft">
-          This record has no dedicated explorer in this build. Metadata is read from the current inventory snapshot only.
+          Summary and raw metadata are read from the current inventory snapshot.
         </p>
       </div>
     </DetailDrawer>
