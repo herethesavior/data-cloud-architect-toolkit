@@ -12,6 +12,7 @@ import {
   dmoRelationshipsJson,
   dmosJson,
   dmosOffsetPage2Json,
+  identityResolutionsJson,
   mappingNotFoundOutput,
   mappingsJson,
   segmentsJson,
@@ -30,6 +31,7 @@ import {
   buildFamilyPath,
   buildActivationPath,
   buildActivationTargetPath,
+  buildIdentityResolutionPath,
   buildMappingPath,
   buildSegmentPath,
 } from './endpoints.ts';
@@ -141,6 +143,8 @@ function fakeCli(
     [buildActivationPath('65.0', null)]: activationsJson,
     [buildActivationPath('65.0', 'sales_space')]: activationsJson,
     [buildActivationTargetPath('65.0')]: activationTargetsJson,
+    [buildIdentityResolutionPath('65.0', null)]: identityResolutionsJson,
+    [buildIdentityResolutionPath('65.0', 'sales_space')]: identityResolutionsJson,
     ...countPaths,
     ...Object.fromEntries(dmoNames.map((name) => [
       buildMappingPath(name, '65.0', dmoSpaces[name]), mappingsJson,
@@ -874,6 +878,25 @@ describe('progressive discovery', () => {
     expect(snapshot.activationTargets).toHaveLength(1);
     expect(snapshot.capabilities.find((capability) => capability.family === 'activations'))
       .toMatchObject({ status: 'available', itemCount: 2 });
+  });
+
+  it('reads identity resolutions unscoped plus per extra space, deduped by id', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.filter((path) => path === buildIdentityResolutionPath('65.0', null))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildIdentityResolutionPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(snapshot.identityResolutions).toHaveLength(1);
+    expect(snapshot.identityResolutions[0]).toMatchObject({
+      rulesetId: 'rs-001',
+      reconciliationRules: [{ unifiedDmoName: 'UnifiedAccountContact_DMO__dlm' }],
+    });
+    expect(JSON.stringify(snapshot.identityResolutions)).not.toContain('SENTINEL');
+    expect(JSON.stringify(snapshot.identityResolutions)).not.toContain('987654');
   });
 
   it('issues zero optional requests when optional families are turned off', async () => {

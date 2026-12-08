@@ -4,6 +4,7 @@ import { relayOperationSchema, RESOURCE_FAMILIES } from '@dcat/core';
 import {
   buildActivationPath,
   buildActivationTargetPath,
+  buildIdentityResolutionPath,
   buildConnectorCatalogPath,
   buildConnectorConnectionsPath,
   buildDataTransformPath,
@@ -30,6 +31,7 @@ import {
   DLO_PAGE_SIZE,
   DMO_PAGE_LADDER,
   DMO_PAGE_SIZE,
+  offsetPageSizeFor,
   pageSizeForPath,
   DATA360_ENDPOINT_REGISTRY,
   RELATIONSHIP_PAGE_LADDER,
@@ -122,6 +124,17 @@ describe('allowlisted transform paths', () => {
     expect(() => buildActivationPath('65.0', 'bad space')).toThrow(CliError);
     expect(() => buildActivationTargetPath('65.0', -1)).toThrow(CliError);
     expect(() => buildActivationTargetPath('65.0', 0, 201)).toThrow(CliError);
+  });
+
+  it('builds identity resolution paths with no paging parameters', () => {
+    expect(buildFamilyPath('identity-resolutions', '65.0')).toBe(
+      'services/data/v65.0/ssot/identity-resolutions',
+    );
+    expect(buildIdentityResolutionPath('65.0', 'sales_space')).toBe(
+      'services/data/v65.0/ssot/identity-resolutions?dataspace=sales_space',
+    );
+    expect(() => buildIdentityResolutionPath('65.0', 'bad space')).toThrow(CliError);
+    expect(offsetPageSizeFor('identity-resolutions')).toBeNull();
   });
 
   it('builds the three documented GET paths from the registry', () => {
@@ -274,6 +287,7 @@ describe('never-call allowlist', () => {
     segments: '/ssot/segments',
     activations: '/ssot/activations',
     'activation-targets': '/ssot/activation-targets',
+    'identity-resolutions': '/ssot/identity-resolutions',
   };
 
   it('registers exactly the definition-list endpoints, one per family', () => {

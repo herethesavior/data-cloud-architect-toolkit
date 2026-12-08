@@ -12,6 +12,7 @@ export const RESOURCE_FAMILIES = [
   'segments',
   'activations',
   'activation-targets',
+  'identity-resolutions',
 ] as const;
 
 export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
@@ -373,6 +374,50 @@ export const activationTargetSchema = z.object({
 
 export type ActivationTarget = z.infer<typeof activationTargetSchema>;
 
+export const identityMatchCriterionSchema = z.object({
+  entityName: z.string().nullish(),
+  fieldName: z.string().nullish(),
+  matchMethodType: z.string().nullish(),
+});
+
+export const identityMatchRuleSchema = z.object({
+  label: z.string().nullish(),
+  criteria: z.array(identityMatchCriterionSchema).default([]),
+});
+
+/**
+ * Identity Resolution ruleset definitions only. Profile counts, rates, and
+ * filters are deliberately absent: unified-profile outcomes are people data.
+ */
+export const identityReconciliationRuleSchema = z.object({
+  entityName: z.string().nullish(),
+  ruleType: z.string().nullish(),
+  linkDmoName: z.string().nullish(),
+  unifiedDmoName: z.string().nullish(),
+  fieldNames: z.array(z.string()).default([]),
+  sourceNames: z.array(z.string()).default([]),
+});
+
+export const identityResolutionSchema = z.object({
+  id: z.string().nullish(),
+  rulesetId: z.string().nullish(),
+  label: z.string().nullish(),
+  dataSpaceName: z.string().nullish(),
+  objectApiName: z.string().nullish(),
+  secondaryDmo: z.string().nullish(),
+  configurationType: z.string().nullish(),
+  rulesetStatus: z.string().nullish(),
+  lastJobStatus: z.string().nullish(),
+  lastJobCompleted: z.string().nullish(),
+  doesRunAutomatically: z.boolean().nullish(),
+  isCaseSensitive: z.boolean().nullish(),
+  matchRules: z.array(identityMatchRuleSchema).default([]),
+  reconciliationRules: z.array(identityReconciliationRuleSchema).default([]),
+  provenance: resourceProvenanceSchema,
+});
+
+export type IdentityResolution = z.infer<typeof identityResolutionSchema>;
+
 export const transformRunSchema = z.object({
   id: z.string(),
   status: z.string().nullish(),
@@ -526,6 +571,7 @@ export const inventorySnapshotSchema = z.object({
   segments: z.array(segmentSchema).default([]),
   activations: z.array(activationSchema).default([]),
   activationTargets: z.array(activationTargetSchema).default([]),
+  identityResolutions: z.array(identityResolutionSchema).default([]),
   relationships: z.array(relationshipEdgeSchema),
   warnings: z.array(retrievalWarningSchema),
   progress: discoveryProgressSchema.optional(),

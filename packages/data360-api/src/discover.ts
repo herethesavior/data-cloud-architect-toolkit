@@ -1,10 +1,12 @@
 import type {
   Activation,
   ActivationTarget,
+
   ApiCapability,
   ApiVersionSelection,
   CalculatedInsight,
   DataMapping,
+  IdentityResolution,
   InventorySnapshot,
   OrgSummary,
   RelationshipEdge,
@@ -29,6 +31,7 @@ import {
   buildActivationTargetPath,
   buildData360Path,
   buildDmoRelationshipsPath,
+  buildIdentityResolutionPath,
   buildSegmentPath,
   buildFamilyPath,
   buildMappingPath,
@@ -61,6 +64,7 @@ import {
   normalizeActivationTargets,
   normalizeActivations,
   normalizeCalculatedInsights,
+  normalizeIdentityResolutions,
   normalizeSegments,
   normalizeDmoRelationships,
   normalizeDataSpaces,
@@ -1101,6 +1105,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
       segments: [],
       activations: [],
       activationTargets: [],
+      identityResolutions: [],
       relationships: [],
       warnings,
     });
@@ -1153,6 +1158,14 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
         normalizer: normalizeActivations,
         offsetPageSize: ACTIVATION_PAGE_SIZE,
       }, maxPages);
+  const identityResolutions = options.includeOptionalFamilies === false
+    ? turnedOffFamily<IdentityResolution>('identity-resolutions', version)
+    : await retrieveOptionalChains(cli, alias, version, base, {
+        family: 'identity-resolutions',
+        chainPaths: [buildIdentityResolutionPath(version, null), ...extraSpaces.map((space) => buildIdentityResolutionPath(version, space))],
+        normalizer: normalizeIdentityResolutions,
+        outputLimitMessage: 'Identity resolution metadata is larger than one response can carry; some rulesets were not read.',
+      }, maxPages);
   const activationTargets = options.includeOptionalFamilies === false
     ? turnedOffFamily<ActivationTarget>('activation-targets', version)
     : await retrieveOptionalChains(cli, alias, version, base, {
@@ -1201,6 +1214,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     segments.capability,
     activations.capability,
     activationTargets.capability,
+    identityResolutions.capability,
   );
   warnings.push(
     ...enrichedStreams.warnings,
@@ -1215,6 +1229,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     ...segments.warnings,
     ...activations.warnings,
     ...activationTargets.warnings,
+    ...identityResolutions.warnings,
     ...(cli.drainWarnings?.() ?? []),
   );
 
@@ -1245,6 +1260,7 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     segments: segments.result.items,
     activations: activations.result.items,
     activationTargets: activationTargets.result.items,
+    identityResolutions: identityResolutions.result.items,
     relationships,
     warnings,
   });

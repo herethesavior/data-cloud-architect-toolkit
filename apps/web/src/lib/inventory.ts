@@ -45,6 +45,7 @@ export const FAMILY_ARRAY_FIELDS = {
   segments: 'segments',
   activations: 'activations',
   'activation-targets': 'activationTargets',
+  'identity-resolutions': 'identityResolutions',
 } as const satisfies Record<string, keyof InventorySnapshot>;
 
 /**

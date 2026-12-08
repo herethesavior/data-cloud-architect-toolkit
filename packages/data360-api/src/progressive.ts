@@ -42,6 +42,7 @@ import {
   buildDmoRelationshipsPath,
   buildExpectedCountPath,
   buildFamilyPath,
+  buildIdentityResolutionPath,
   buildMappingPath,
   buildSegmentPath,
   buildVersionsPath,
@@ -74,6 +75,7 @@ import {
   normalizeDataSpaces,
   normalizeDataStreams,
   normalizeCalculatedInsights,
+  normalizeIdentityResolutions,
   normalizeSegments,
   normalizeDataTransforms,
   normalizeDlos,
@@ -443,6 +445,12 @@ const OPTIONAL_FAMILY_CONFIG: Partial<Record<OptionalFamily, OptionalFamilyConfi
     normalizer: normalizeActivationTargets as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
     initialPath: (apiVersion) => buildActivationTargetPath(apiVersion),
     taskSpaces: () => [null],
+  },
+  'identity-resolutions': {
+    normalizer: normalizeIdentityResolutions as (raw: unknown[], context: NormalizeContext) => NormalizedCollection<unknown>,
+    initialPath: (apiVersion, dataspace) => buildIdentityResolutionPath(apiVersion, dataspace),
+    taskSpaces: (spaces) => [null, ...extraDataSpaceNames(spaces)],
+    outputLimitMessage: 'Identity resolution metadata is larger than one response can carry; some rulesets were not read.',
   },
 };
 
@@ -923,6 +931,7 @@ function pageLadderFor(family: AnyFamily): readonly number[] | null {
     case 'segments': return SEGMENT_PAGE_LADDER;
     case 'activations': return ACTIVATION_PAGE_LADDER;
     case 'activation-targets': return ACTIVATION_TARGET_PAGE_LADDER;
+    case 'identity-resolutions': return null;
     case 'mappings': return null;
   }
   return null;
@@ -1760,6 +1769,7 @@ export function progressiveSnapshot(state: ProgressiveDiscoveryState): Inventory
     segments: state.optionalFamilies.segments.items as InventorySnapshot['segments'],
     activations: state.optionalFamilies.activations.items as InventorySnapshot['activations'],
     activationTargets: state.optionalFamilies['activation-targets'].items as InventorySnapshot['activationTargets'],
+    identityResolutions: state.optionalFamilies['identity-resolutions'].items as InventorySnapshot['identityResolutions'],
     relationships: state.relationships,
     warnings: state.warnings,
     progress: discoveryProgress(state),

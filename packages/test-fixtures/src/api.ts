@@ -260,6 +260,52 @@ export const activationTargetsJson = JSON.stringify({
   offset: 0,
 });
 
+// Live-shaped Identity Resolution response (everything in one reply).
+// Profile counts and filters are included on purpose: they must be dropped.
+export const identityResolutionsJson = JSON.stringify({
+  identityResolutions: [
+    {
+      id: 'ir-001',
+      rulesetId: 'rs-001',
+      label: 'Account Contact Matching',
+      dataSpaceName: 'default',
+      objectApiName: 'Account_DLO__dll',
+      secondaryDmo: 'Contact_DMO__dlm',
+      configurationType: 'Deterministic',
+      rulesetStatus: 'Active',
+      lastJobStatus: 'Succeeded',
+      lastJobCompleted: '2026-11-17T03:00:00.000Z',
+      doesRunAutomatically: true,
+      isCaseSensitive: false,
+      totalUnifiedProfiles: 987654,
+      matchedSourceProfiles: 876543,
+      knownUnifiedProfiles: 765432,
+      anonymousUnifiedProfiles: 654321,
+      consolidationRate: 42,
+      sourceProfiles: 'SENTINEL_PROFILES',
+      filters: 'SENTINEL_FILTERS',
+      matchRules: [
+        {
+          label: 'Exact email',
+          criteria: [
+            { entityName: 'Contact_DLO__dll', fieldName: 'Email', matchMethodType: 'Exact' },
+          ],
+        },
+      ],
+      reconciliationRules: [
+        {
+          entityName: 'Account_DLO__dll',
+          ruleType: 'Merge',
+          linkDmoName: 'AccountContact_Link_DMO__dlm',
+          unifiedDmoName: 'UnifiedAccountContact_DMO__dlm',
+          fields: ['Id', 'Name'],
+          sources: [{ name: 'Account_DLO__dll' }, { name: 'Contact_DLO__dll' }],
+        },
+      ],
+    },
+  ],
+});
+
 export const transformDetailJson = JSON.stringify({
   result: {
     id: '0TfTEST000000001AAA',

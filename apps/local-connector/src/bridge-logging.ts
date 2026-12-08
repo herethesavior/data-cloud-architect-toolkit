@@ -165,6 +165,7 @@ const FAMILY_LABELS: Record<ResourceFamily, string> = {
   segments: 'segments',
   activations: 'activations',
   'activation-targets': 'activation targets',
+  'identity-resolutions': 'identity resolution',
 };
 
 export function familyScope(families: readonly ResourceFamily[] | undefined): string {

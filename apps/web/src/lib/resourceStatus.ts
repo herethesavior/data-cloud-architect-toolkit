@@ -29,7 +29,7 @@ const STAGE_FAMILIES: { id: string; label: string; families: ResourceFamily[] }[
   {
     id: 'pipelines',
     label: 'Loading streams, mappings, transforms, and insights',
-    families: ['data-streams', 'mappings', 'data-transforms', 'calculated-insights', 'segments', 'activations', 'activation-targets'],
+    families: ['data-streams', 'mappings', 'data-transforms', 'calculated-insights', 'segments', 'activations', 'activation-targets', 'identity-resolutions'],
   },
   { id: 'relationships', label: 'Building relationships and summaries', families: [] },
 ];

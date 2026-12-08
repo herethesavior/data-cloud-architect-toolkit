@@ -14,6 +14,7 @@ export const DATA360_ENDPOINT_REGISTRY: Record<ResourceFamily, string> = {
   segments: '/ssot/segments',
   activations: '/ssot/activations',
   'activation-targets': '/ssot/activation-targets',
+  'identity-resolutions': '/ssot/identity-resolutions',
 };
 
 /**
@@ -287,6 +288,24 @@ export function extraDataSpaceNames(spaces: readonly { apiName: string; isDefaul
   if (spaces.length === 0) return [];
   const defaultName = spaces.find((space) => space.isDefault)?.apiName ?? spaces[0]!.apiName;
   return spaces.map((space) => space.apiName).filter((name) => name !== defaultName);
+}
+
+/**
+ * Identity Resolution returns every ruleset in one response (paging
+ * parameters are ignored). Read unscoped plus once per extra data space —
+ * the endpoint documents no `dataspace`, so scoping is unverified — and
+ * dedupe by id across chains.
+ */
+export function buildIdentityResolutionPath(
+  apiVersion: string,
+  dataspace?: string | null,
+): string {
+  const trimmedSpace = dataspace?.trim();
+  if (trimmedSpace && !isValidDataspace(trimmedSpace)) {
+    throw new CliError('INVALID_ARGUMENT', 'The data space contains unsupported characters.');
+  }
+  const base = buildData360Path('identity-resolutions', apiVersion);
+  return trimmedSpace ? `${base}?dataspace=${encodeURIComponent(trimmedSpace)}` : base;
 }
 
 /** Salesforce rejects unfiltered mapping lookups, so an empty name is never sent. */

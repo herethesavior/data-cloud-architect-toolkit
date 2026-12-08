@@ -3,7 +3,7 @@ import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
 import { streamSearchValues } from './streamDetail.ts';
 
-export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target';
+export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target' | 'identity-resolution';
 
 export interface CommandResult {
   id: string;
@@ -130,6 +130,19 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
         raw: target,
       };
     }),
+    ...(inventory.identityResolutions ?? []).map<CommandResult>((ruleset) => {
+      const apiName = ruleset.rulesetId ?? ruleset.id ?? ruleset.label ?? 'identity-resolution';
+      return {
+        id: `identity-resolution:${apiName}`,
+        kind: 'identity-resolution' as const,
+        typeLabel: 'Identity Resolution',
+        label: ruleset.label ?? apiName,
+        apiName,
+        dataSpace: ruleset.dataSpaceName ?? null,
+        icon: 'graph' as const,
+        raw: ruleset,
+      };
+    }),
   ];
 }
 
@@ -230,6 +243,22 @@ export function commandResultDetails(result: CommandResult): CommandResultDetail
       const value = text(raw[key]);
       if (value) details.push({ label, value });
     }
+  } else if (result.kind === 'identity-resolution') {
+    for (const [label, key] of [
+      ['Status', 'rulesetStatus'],
+      ['Primary object', 'objectApiName'],
+      ['Secondary DMO', 'secondaryDmo'],
+      ['Data Space', 'dataSpaceName'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+    const rules = Array.isArray(raw.reconciliationRules) ? raw.reconciliationRules : [];
+    const unified = rules
+      .map((rule) => text(asRecord(rule).unifiedDmoName))
+      .filter(Boolean)
+      .join(', ');
+    if (unified) details.push({ label: 'Unified DMO', value: unified });
   } else if (result.kind === 'transform') {
     for (const [label, key] of [
       ['Transform type', 'type'],

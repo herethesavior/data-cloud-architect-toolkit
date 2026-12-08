@@ -3,6 +3,7 @@ import { demoInventory } from '@dcat/test-fixtures';
 import {
   normalizeActivationTargets,
   normalizeActivations,
+  normalizeIdentityResolutions,
   normalizeCalculatedInsights,
   normalizeSegments,
   type NormalizeContext,
@@ -145,5 +146,55 @@ describe('normalizer allowlist projection', () => {
     expect(normalized.items[0]).toMatchObject({ name: 'Sentinel Target', platformName: 'Demo Platform' });
     expect('config' in normalized.items[0]!).toBe(false);
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
+  });
+
+  it('identity-resolutions: never stores profile counts, rates, or filters', () => {
+    const raw = {
+      identityResolutions: [{
+        id: 'ir-sentinel',
+        rulesetId: 'rs-sentinel',
+        label: 'Sentinel Matching',
+        dataSpaceName: 'default',
+        objectApiName: 'Account_DLO__dll',
+        secondaryDmo: 'Contact_DMO__dlm',
+        totalUnifiedProfiles: 987654,
+        matchedSourceProfiles: 876543,
+        knownUnifiedProfiles: 765432,
+        anonymousUnifiedProfiles: 654321,
+        consolidationRate: 99,
+        sourceProfiles: 'SENTINEL_PROFILES',
+        filters: 'SENTINEL_FILTERS',
+        matchRules: [{
+          label: 'Exact email',
+          criteria: [{ entityName: 'Contact_DLO__dll', fieldName: 'Email', matchMethodType: 'Exact', score: 'SENTINEL_SCORE' }],
+        }],
+        reconciliationRules: [{
+          entityName: 'Account_DLO__dll',
+          ruleType: 'Merge',
+          unifiedDmoName: 'Unified_DMO__dlm',
+          fields: [{ name: 'Id' }, 'Name'],
+          sources: [{ name: 'Account_DLO__dll' }],
+        }],
+      }],
+    };
+
+    const normalized = normalizeIdentityResolutions(raw, context);
+
+    expect(normalized.items).toHaveLength(1);
+    expect(normalized.items[0]).toMatchObject({
+      rulesetId: 'rs-sentinel',
+      objectApiName: 'Account_DLO__dll',
+      matchRules: [{ label: 'Exact email', criteria: [{ entityName: 'Contact_DLO__dll', fieldName: 'Email', matchMethodType: 'Exact' }] }],
+      reconciliationRules: [{
+        unifiedDmoName: 'Unified_DMO__dlm',
+        fieldNames: ['Id', 'Name'],
+        sourceNames: ['Account_DLO__dll'],
+      }],
+    });
+    const serialized = JSON.stringify(normalized);
+    expect(serialized).not.toContain('SENTINEL');
+    expect(serialized).not.toContain('987654');
+    expect(serialized).not.toContain('876543');
+    expect(JSON.stringify(demoInventory)).not.toContain('SENTINEL');
   });
 });

@@ -59,6 +59,7 @@ const FAMILY_FIELDS = {
   segments: 'segments',
   activations: 'activations',
   'activation-targets': 'activationTargets',
+  'identity-resolutions': 'identityResolutions',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 /**

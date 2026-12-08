@@ -6,6 +6,7 @@ import type {
   DataField,
   DataLakeObject,
   DataMapping,
+  IdentityResolution,
   DataModelObject,
   DataSpace,
   DataStream,
@@ -785,6 +786,103 @@ export function normalizeActivationTargets(
       platformType: firstString(entry, ['platformType', 'type']),
       status: firstString(entry, ['status']),
       dataSpaceName: firstString(entry, ['dataSpaceName', 'dataSpace']),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+function namesFromRows(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const names: string[] = [];
+  for (const entry of value) {
+    const name = isRecord(entry)
+      ? firstString(entry, ['name', 'fieldName', 'apiName', 'developerName'])
+      : asString(entry);
+    if (name) names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Identity Resolution rulesets only: source objects, match criteria names,
+ * and reconciliation targets. Profile counts, consolidation rates, and
+ * filters are never copied into an inventory row.
+ */
+export function normalizeIdentityResolutions(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<IdentityResolution> {
+  const entries = extractCollection(raw, 'Identity Resolutions');
+  const items: IdentityResolution[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = firstString(entry, ['id', 'Id']);
+    const rulesetId = firstString(entry, ['rulesetId']);
+    const label = firstString(entry, ['label', 'name']);
+    if (!id && !rulesetId && !label) {
+      skipped += 1;
+      continue;
+    }
+
+    const matchRules: IdentityResolution['matchRules'] = [];
+    if (Array.isArray(entry.matchRules)) {
+      for (const rule of entry.matchRules) {
+        if (!isRecord(rule)) continue;
+        const criteria: IdentityResolution['matchRules'][number]['criteria'] = [];
+        if (Array.isArray(rule.criteria)) {
+          for (const criterion of rule.criteria) {
+            if (!isRecord(criterion)) continue;
+            const entityName = firstString(criterion, ['entityName']);
+            const fieldName = firstString(criterion, ['fieldName']);
+            if (!entityName && !fieldName) continue;
+            criteria.push({
+              entityName,
+              fieldName,
+              matchMethodType: firstString(criterion, ['matchMethodType', 'matchMethod']),
+            });
+          }
+        }
+        matchRules.push({ label: firstString(rule, ['label', 'name']), criteria });
+      }
+    }
+
+    const reconciliationRules: IdentityResolution['reconciliationRules'] = [];
+    if (Array.isArray(entry.reconciliationRules)) {
+      for (const rule of entry.reconciliationRules) {
+        if (!isRecord(rule)) continue;
+        reconciliationRules.push({
+          entityName: firstString(rule, ['entityName']),
+          ruleType: firstString(rule, ['ruleType', 'type']),
+          linkDmoName: firstString(rule, ['linkDmoName']),
+          unifiedDmoName: firstString(rule, ['unifiedDmoName']),
+          fieldNames: namesFromRows(rule.fields ?? rule.fieldNames),
+          sourceNames: namesFromRows(rule.sources ?? rule.sourceNames),
+        });
+      }
+    }
+
+    items.push({
+      id,
+      rulesetId,
+      label,
+      dataSpaceName: firstString(entry, ['dataSpaceName', 'dataSpace']),
+      objectApiName: firstString(entry, ['objectApiName']),
+      secondaryDmo: firstString(entry, ['secondaryDmo', 'secondaryDmoApiName']),
+      configurationType: firstString(entry, ['configurationType']),
+      rulesetStatus: firstString(entry, ['rulesetStatus', 'status']),
+      lastJobStatus: firstString(entry, ['lastJobStatus']),
+      lastJobCompleted: firstString(entry, ['lastJobCompleted', 'lastJobCompletedDateTime']),
+      doesRunAutomatically: firstBoolean(entry, ['doesRunAutomatically', 'runAutomatically']),
+      isCaseSensitive: firstBoolean(entry, ['isCaseSensitive', 'caseSensitive']),
+      matchRules,
+      reconciliationRules,
       provenance: makeProvenance(context),
     });
   }

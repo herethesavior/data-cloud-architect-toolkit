@@ -35,6 +35,7 @@ const FAMILY_FIELDS = {
   segments: 'segments',
   activations: 'activations',
   'activation-targets': 'activationTargets',
+  'identity-resolutions': 'identityResolutions',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 const COMMAND_KINDS = {
@@ -48,6 +49,7 @@ const COMMAND_KINDS = {
   segments: 'segment',
   activations: 'activation',
   'activation-targets': 'activation-target',
+  'identity-resolutions': 'identity-resolution',
 } as const satisfies Record<ResourceFamily, CommandResultKind>;
 
 const GLOSSARY_TERMS = {
@@ -61,6 +63,7 @@ const GLOSSARY_TERMS = {
   segments: 'Segment',
   activations: 'Activation',
   'activation-targets': 'Activation Target',
+  'identity-resolutions': 'Identity Resolution',
 } as const satisfies Record<ResourceFamily, string>;
 
 afterEach(() => {

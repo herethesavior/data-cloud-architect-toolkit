@@ -15,6 +15,7 @@ import {
   dmosJson,
   dmosOffsetPage2Json,
   forbiddenRestOutput,
+  identityResolutionsJson,
   malformedApiJson,
   mappingNotFoundOutput,
   mappingsJson,
@@ -33,6 +34,7 @@ import {
   buildDataTransformPath,
   buildDmoRelationshipsPath,
   buildFamilyPath,
+  buildIdentityResolutionPath,
   buildActivationPath,
   buildActivationTargetPath,
   buildMappingPath,
@@ -83,6 +85,8 @@ function fakeCliAtVersion(
     [buildActivationPath(version, null)]: activationsJson,
     [buildActivationPath(version, 'sales_space')]: activationsJson,
     [buildActivationTargetPath(version)]: activationTargetsJson,
+    [buildIdentityResolutionPath(version, null)]: identityResolutionsJson,
+    [buildIdentityResolutionPath(version, 'sales_space')]: identityResolutionsJson,
     [buildConnectorCatalogPath(version)]: connectorCatalogJson,
     [buildConnectorConnectionsPath(version, 'SalesforceDotCom')]: connectorConnectionsJson,
     [buildFamilyPath('data-transforms', version)]: dataTransformsJson,
@@ -162,7 +166,13 @@ describe('live Data 360 discovery', () => {
     expect(inventory.segments[0]).toMatchObject({ apiName: 'Engaged_Accounts_Segment', segmentOnApiName: 'Account_DMO__dlm' });
     expect(inventory.activations).toHaveLength(2);
     expect(inventory.activationTargets).toHaveLength(1);
-    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(11).fill('available'));
+    expect(inventory.identityResolutions).toHaveLength(1);
+    expect(inventory.identityResolutions[0]).toMatchObject({
+      rulesetId: 'rs-001',
+      objectApiName: 'Account_DLO__dll',
+      reconciliationRules: [{ unifiedDmoName: 'UnifiedAccountContact_DMO__dlm' }],
+    });
+    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(12).fill('available'));
     expect(inventory.warnings).toHaveLength(0);
     expect(pathCalls(cli, `${base}/data-model-object-mappings`)).toBe(0);
     for (const path of mappingPaths) expect(pathCalls(cli, path)).toBe(1);
@@ -469,7 +479,7 @@ describe('live Data 360 discovery', () => {
       sourceConnectorLabel: null,
       sourceConnectionLabel: null,
     });
-    expect(inventory.capabilities).toHaveLength(11);
+    expect(inventory.capabilities).toHaveLength(12);
     expect(inventory.warnings.filter((warning) => warning.family === 'stream-enrichment')).toHaveLength(2);
   });
 
@@ -505,13 +515,14 @@ describe('live Data 360 discovery', () => {
       [buildSegmentPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [buildActivationPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [buildActivationTargetPath('65.0')]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildIdentityResolutionPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
 
     expect(inventory.capabilities.slice(1).every((capability) => capability.status === 'unsupported')).toBe(true);
     expect(inventory.capabilities[1]?.message).toMatch(/Data 360 is not enabled for this user or org/);
-    // 6 core families + insights + segment/activation unscoped chains + targets.
-    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(10);
+    // 6 core families + insights + segment/activation/identity unscoped chains + targets.
+    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(11);
     expect(inventory.warnings.every((warning) => warning.severity !== 'error')).toBe(true);
     expect(pathCalls(cli, `${base}/data-spaces?limit=100`)).toBe(1);
   });

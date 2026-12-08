@@ -432,6 +432,7 @@ export const demoInventory: InventorySnapshot = {
     { family: 'segments', status: 'available', endpoint: '/ssot/segments', apiVersion: DEMO_API_VERSION, message: '3 segment definitions across 2 data spaces', durationMs: 31, itemCount: 3 },
     { family: 'activations', status: 'available', endpoint: '/ssot/activations', apiVersion: DEMO_API_VERSION, message: '3 activations with named segments and targets', durationMs: 29, itemCount: 3 },
     { family: 'activation-targets', status: 'available', endpoint: '/ssot/activation-targets', apiVersion: DEMO_API_VERSION, message: '2 activation destinations', durationMs: 18, itemCount: 2 },
+    { family: 'identity-resolutions', status: 'available', endpoint: '/ssot/identity-resolutions', apiVersion: DEMO_API_VERSION, message: '1 identity ruleset with named sources and one missing unified DMO', durationMs: 22, itemCount: 1 },
   ],
   dataSpaces: [
     { id: 'space-default', apiName: 'default', label: 'Default Space', description: 'Demo default data space', isDefault: true, provenance: provenance('/ssot/data-spaces') },
@@ -999,6 +1000,41 @@ export const demoInventory: InventorySnapshot = {
       status: 'Active',
       dataSpaceName: 'sales_space',
       provenance: provenance('/ssot/activation-targets'),
+    },
+  ],
+  identityResolutions: [
+    {
+      id: 'ir-001',
+      rulesetId: 'rs-001',
+      label: 'Account Contact Matching',
+      dataSpaceName: 'default',
+      objectApiName: 'Account_DLO__dll',
+      secondaryDmo: 'Contact_DMO__dlm',
+      configurationType: 'Deterministic',
+      rulesetStatus: 'Active',
+      lastJobStatus: 'Succeeded',
+      lastJobCompleted: '2026-11-17T03:00:00.000Z',
+      doesRunAutomatically: true,
+      isCaseSensitive: false,
+      matchRules: [
+        {
+          label: 'Exact email',
+          criteria: [
+            { entityName: 'Contact_DLO__dll', fieldName: 'Email', matchMethodType: 'Exact' },
+          ],
+        },
+      ],
+      reconciliationRules: [
+        {
+          entityName: 'Account_DLO__dll',
+          ruleType: 'Merge',
+          linkDmoName: null,
+          unifiedDmoName: 'UnifiedAccountContact_DMO__dlm',
+          fieldNames: ['Id', 'Name'],
+          sourceNames: ['Account_DLO__dll', 'Contact_DLO__dll'],
+        },
+      ],
+      provenance: provenance('/ssot/identity-resolutions'),
     },
   ],
   relationships: [
