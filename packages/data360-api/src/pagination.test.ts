@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buildNextPath, extractContinuation, extractTotal, offsetContinuation } from './pagination.ts';
+import {
+  buildNextPath,
+  effectiveMaxPages,
+  extractContinuation,
+  extractTotal,
+  offsetContinuation,
+  pageSizeParamForPath,
+  setPageSizeParam,
+  stepDownLimit,
+  stepUpLimit,
+} from './pagination.ts';
 
 describe('opaque continuation handling', () => {
   it('recognizes documented and nested token shapes without guessing a parameter', () => {
@@ -91,6 +101,38 @@ describe('opaque continuation handling', () => {
     expect(continuation.uncertain).toBe(true);
     expect(buildNextPath('services/data/v65.0/ssot/data-lake-objects', continuation))
       .toBe('services/data/v65.0/ssot/data-lake-objects');
+  });
+
+  it('steps the page size down and up a ladder, preserving offset and tokens', () => {
+    const ladder = [20, 10, 5, 2, 1];
+    expect(stepDownLimit('services/data/v65.0/ssot/data-streams?limit=10&offset=30', [10, 5, 2, 1]))
+      .toBe('services/data/v65.0/ssot/data-streams?limit=5&offset=30');
+    expect(stepDownLimit('services/data/v65.0/ssot/data-lake-objects?limit=20&pageToken=abc', ladder))
+      .toBe('services/data/v65.0/ssot/data-lake-objects?limit=10&pageToken=abc');
+    expect(stepDownLimit('services/data/v65.0/ssot/data-lake-objects?limit=1', ladder)).toBeNull();
+    expect(stepUpLimit('services/data/v65.0/ssot/data-transforms?filterGroup=Medium&limit=1&offset=3', [5, 2, 1]))
+      .toBe('services/data/v65.0/ssot/data-transforms?filterGroup=Medium&limit=2&offset=3');
+    expect(stepUpLimit('services/data/v65.0/ssot/data-transforms?filterGroup=Medium&limit=5&offset=3', [5, 2, 1]))
+      .toBeNull();
+  });
+
+  it('rewrites batchSize pages (Calculated Insights shape) the same way', () => {
+    const path = 'services/data/v65.0/ssot/calculated-insights?batchSize=50&offset=0&pageToken=xyz';
+    expect(pageSizeParamForPath(path)).toEqual({ param: 'batchSize', value: 50 });
+    expect(stepDownLimit(path, [50, 25, 10, 1]))
+      .toBe('services/data/v65.0/ssot/calculated-insights?batchSize=25&offset=0&pageToken=xyz');
+    expect(setPageSizeParam(path, 10))
+      .toBe('services/data/v65.0/ssot/calculated-insights?batchSize=10&offset=0&pageToken=xyz');
+    expect(stepDownLimit('services/data/v65.0/ssot/data-spaces', [100, 25, 5])).toBeNull();
+  });
+
+  it('scales the page cap with a known total but keeps the floor otherwise', () => {
+    expect(effectiveMaxPages(1000, null, 25)).toBe(1000);
+    expect(effectiveMaxPages(1000, 10000, 25)).toBe(1000);
+    expect(effectiveMaxPages(5, 10000, 25)).toBe(410);
+    expect(effectiveMaxPages(5, null, 25)).toBe(5);
+    expect(effectiveMaxPages(5, 10000, null)).toBe(5);
+    expect(effectiveMaxPages(1, 2, 20)).toBe(11);
   });
 
   it('replaces an existing cursor parameter instead of appending a duplicate', () => {

@@ -10,7 +10,18 @@ import {
   buildFamilyPath,
   buildMappingPath,
   buildTransformDetailPath,
+  DATA_SPACE_PAGE_LADDER,
+  DATA_SPACE_PAGE_SIZE,
+  DATA_STREAM_PAGE_LADDER,
+  DATA_STREAM_PAGE_SIZE,
+  DATA_TRANSFORM_PAGE_LADDER,
+  DLO_PAGE_LADDER,
+  DLO_PAGE_SIZE,
+  DMO_PAGE_LADDER,
+  DMO_PAGE_SIZE,
   pageSizeForPath,
+  RELATIONSHIP_PAGE_LADDER,
+  RELATIONSHIP_REQUEST_PAGE_SIZE,
   buildTransformRunHistoryPath,
   buildTransformSchedulePath,
   buildTransformSubresourcePath,
@@ -18,6 +29,25 @@ import {
 } from './endpoints.ts';
 
 const base = 'services/data/v65.0/ssot/data-transforms';
+
+describe('measured page sizes and shrink ladders (Phase A)', () => {
+  it('uses the measured sweet-spot sizes', () => {
+    expect(DATA_SPACE_PAGE_SIZE).toBe(100);
+    expect(DLO_PAGE_SIZE).toBe(20);
+    expect(DMO_PAGE_SIZE).toBe(25);
+    expect(DATA_STREAM_PAGE_SIZE).toBe(10);
+    expect(RELATIONSHIP_REQUEST_PAGE_SIZE).toBe(200);
+  });
+
+  it('defines the shrink ladders from the plan table', () => {
+    expect(DATA_SPACE_PAGE_LADDER).toEqual([100, 25, 5]);
+    expect(DLO_PAGE_LADDER).toEqual([20, 10, 5, 2, 1]);
+    expect(DMO_PAGE_LADDER).toEqual([25, 10, 5, 1]);
+    expect(DATA_STREAM_PAGE_LADDER).toEqual([10, 5, 2, 1]);
+    expect(DATA_TRANSFORM_PAGE_LADDER).toEqual([5, 2, 1]);
+    expect(RELATIONSHIP_PAGE_LADDER).toEqual([200, 100, 50, 25, 10]);
+  });
+});
 
 describe('allowlisted transform paths', () => {
   it('builds the three documented GET paths from the registry', () => {
@@ -72,10 +102,10 @@ describe('allowlisted transform paths', () => {
 
   it('builds bounded offset pages for DMOs and Data Transforms and plain paths for other families', () => {
     expect(buildFamilyPath('dmos', '65.0')).toBe(
-      'services/data/v65.0/ssot/data-model-objects?limit=10&offset=0',
+      'services/data/v65.0/ssot/data-model-objects?limit=25&offset=0',
     );
     expect(buildDmoPath('65.0', 100)).toBe(
-      'services/data/v65.0/ssot/data-model-objects?limit=10&offset=100',
+      'services/data/v65.0/ssot/data-model-objects?limit=25&offset=100',
     );
     expect(buildFamilyPath('data-transforms', '65.0')).toBe(
       'services/data/v65.0/ssot/data-transforms?filterGroup=Medium&limit=5&offset=0',
@@ -90,9 +120,21 @@ describe('allowlisted transform paths', () => {
       'services/data/v65.0/ssot/data-transforms?filterGroup=Small&limit=1&offset=40',
     );
     expect(pageSizeForPath('data-transforms', buildDataTransformPath('65.0', 40, true))).toBe(1);
-    expect(pageSizeForPath('dmos', buildDmoPath('65.0', 20))).toBe(10);
+    expect(pageSizeForPath('dmos', buildDmoPath('65.0', 20))).toBe(25);
     expect(buildFamilyPath('dlos', '65.0')).toBe(
-      'services/data/v65.0/ssot/data-lake-objects',
+      'services/data/v65.0/ssot/data-lake-objects?limit=20',
+    );
+    expect(buildFamilyPath('data-spaces', '65.0')).toBe(
+      'services/data/v65.0/ssot/data-spaces?limit=100',
+    );
+    expect(buildFamilyPath('data-streams', '65.0')).toBe(
+      'services/data/v65.0/ssot/data-streams?limit=10',
+    );
+    expect(buildExpectedCountPath('data-spaces', '65.0')).toBe(
+      'services/data/v65.0/ssot/data-spaces?limit=1',
+    );
+    expect(buildExpectedCountPath('data-streams', '65.0')).toBe(
+      'services/data/v65.0/ssot/data-streams?limit=1',
     );
     expect(buildExpectedCountPath('dlos', '65.0')).toBe(
       'services/data/v65.0/ssot/data-lake-objects?limit=1',
@@ -123,10 +165,10 @@ describe('allowlisted transform paths', () => {
 
   it('builds only the allowlisted per-DMO relationship subresource', () => {
     expect(buildDmoRelationshipsPath('Account_DMO__dlm', '68.0', 'default')).toBe(
-      'services/data/v68.0/ssot/data-model-objects/Account_DMO__dlm/relationships?dataspace=default&limit=25',
+      'services/data/v68.0/ssot/data-model-objects/Account_DMO__dlm/relationships?dataspace=default&limit=200',
     );
     expect(buildDmoRelationshipsPath('Account_DMO__dlm', '68.0')).toBe(
-      'services/data/v68.0/ssot/data-model-objects/Account_DMO__dlm/relationships?limit=25',
+      'services/data/v68.0/ssot/data-model-objects/Account_DMO__dlm/relationships?limit=200',
     );
   });
 

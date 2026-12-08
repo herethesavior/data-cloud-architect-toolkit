@@ -29,17 +29,25 @@ import {
 } from './discover.ts';
 import {
   buildData360Path,
-  buildDataTransformPath,
   buildDmoRelationshipsPath,
   buildExpectedCountPath,
   buildFamilyPath,
   buildMappingPath,
   buildVersionsPath,
   DATA360_ENDPOINT_REGISTRY,
+  DATA_SPACE_PAGE_LADDER,
+  DATA_STREAM_PAGE_LADDER,
+  DATA_TRANSFORM_COMPACT_FILTER_GROUP,
+  DATA_TRANSFORM_FILTER_GROUP,
+  DATA_TRANSFORM_PAGE_LADDER,
+  DATA_TRANSFORM_PAGE_SIZE,
+  DLO_PAGE_LADDER,
+  DMO_PAGE_LADDER,
   isValidDataspace,
   isValidDmoDeveloperName,
   offsetPageSizeFor,
   pageSizeForPath,
+  RELATIONSHIP_PAGE_LADDER,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
 } from './endpoints.ts';
 import {
@@ -56,7 +64,19 @@ import {
   parseJsonResponse,
 } from './normalize.ts';
 import type { NormalizeContext, NormalizedCollection, NormalizedDmos } from './normalize.ts';
-import { buildNextPath, extractContinuation, offsetContinuation } from './pagination.ts';
+import {
+  buildNextPath,
+  effectiveMaxPages,
+  emptyPageMessage,
+  extractContinuation,
+  offsetContinuation,
+  PAGE_SIZE_REDUCED_MESSAGE,
+  pageSizeParamForPath,
+  replaceQueryParam,
+  setPageSizeParam,
+  stepDownLimit,
+  stepUpLimit,
+} from './pagination.ts';
 import { describeApiVersionResult, resolveApiVersion, type ResolvedApiVersion } from './versions.ts';
 
 const NON_MAPPING_FAMILIES = [
@@ -83,7 +103,15 @@ export const DEFAULT_MAX_MAPPING_QUERIES = 2_000;
 /** Kept for sessions resumed from an older, budgeted checkpoint. */
 const MAX_MAPPING_QUERY_BUDGET = 50_000;
 /** Bounded count-repair passes prevent an inconsistent endpoint from looping forever. */
-const MAX_EXPECTED_COUNT_RETRIES = 2;
+const MAX_EXPECTED_COUNT_RETRIES = 1;
+
+/** Families whose continuation comes from the server (never an empty-page loop). */
+const EMPTY_PAGE_STOP_FAMILIES = new Set<ResourceFamily>(['data-spaces', 'dlos', 'data-streams', 'data-transforms']);
+
+/** A reported-vs-loaded gap at or below this is Salesforce-side noise, not a replay trigger. */
+export function countGapTolerance(expected: number): number {
+  return Math.max(2, Math.ceil(expected * 0.01));
+}
 /**
  * Retained for state compatibility with sessions created by older bridges.
  * It no longer truncates discovery: a slow org finishes in more small batches
@@ -122,8 +150,19 @@ interface CursorState {
   retried: number;
   skipped: number;
   seenKeys: Set<string>;
-  /** Data Transform pages already reduced after a CLI output-limit failure. */
-  compact?: boolean;
+  /** An empty page that still advertised more results ended this family (no replay). */
+  emptyPageStop?: boolean;
+  /** The small reported-vs-loaded gap warning was already emitted for this cursor. */
+  smallGapNoted?: boolean;
+  /** Page size kept for the rest of the session after a shrink (server URLs may reset it). */
+  pageLimit?: number;
+  /** Consecutive clean Data Transform pages at a reduced Medium size. */
+  transformCleanPages?: number;
+  /** Medium page size to resume after a one-row Small fallback. */
+  transformMediumLimit?: number;
+  /** Data Transform rows read via the Small fallback because Medium alone overflowed. */
+  transformCompactRows?: number;
+  transformCompactWarned?: boolean;
 }
 
 interface FamilyState extends CursorState {
@@ -283,7 +322,9 @@ function makeCursor(basePath: string): CursorState {
     retried: 0,
     skipped: 0,
     seenKeys: new Set<string>(),
-    compact: false,
+    transformCleanPages: 0,
+    transformMediumLimit: DATA_TRANSFORM_PAGE_SIZE,
+    transformCompactRows: 0,
   };
 }
 
@@ -370,8 +411,12 @@ function expectedCountGap(state: ProgressiveDiscoveryState, family: NonMappingFa
 
 function canRetryExpectedCount(state: ProgressiveDiscoveryState, family: NonMappingFamily): boolean {
   const cursor = state.families[family];
-  return !cursor.countMismatch && cursor.countRetries < MAX_EXPECTED_COUNT_RETRIES
-    && expectedCountGap(state, family) > 0;
+  // A small (≤1%, minimum 2) gap is on the Salesforce side: replaying the whole
+  // family chases rows the server will not return. An empty-page stop is final.
+  return !cursor.countMismatch && !cursor.emptyPageStop
+    && cursor.countRetries < MAX_EXPECTED_COUNT_RETRIES
+    && cursor.expectedTotal !== null
+    && expectedCountGap(state, family) > countGapTolerance(cursor.expectedTotal);
 }
 
 /**
@@ -398,9 +443,21 @@ function restartForExpectedCount(
 function finalizeExpectedCounts(state: ProgressiveDiscoveryState): void {
   for (const family of NON_MAPPING_FAMILIES) {
     const cursor = state.families[family];
-    if (cursor.failed || cursor.expectedTotal === null) continue;
+    if (cursor.failed || cursor.expectedTotal === null || cursor.emptyPageStop) continue;
     if (cursor.items.length >= cursor.expectedTotal) {
       cursor.countMismatch = false;
+      continue;
+    }
+    const gap = cursor.expectedTotal - cursor.items.length;
+    if (gap <= countGapTolerance(cursor.expectedTotal)) {
+      // Stay `available`: the difference is reported honestly, once per family.
+      // Only note it once the family has settled; mid-load it may still close.
+      if (cursor.done && !cursor.smallGapNoted) {
+        cursor.smallGapNoted = true;
+        pushWarning(state, family, 'EXPECTED_COUNT_SMALL_GAP',
+          `Salesforce reported ${cursor.expectedTotal} but returned ${cursor.items.length} ${family} records across all pages; this small difference is on the Salesforce side.`,
+          'info');
+      }
       continue;
     }
     if (canRetryExpectedCount(state, family)) continue;
@@ -602,13 +659,26 @@ function applyContinuation(
       'The response reported more results but did not include a usable continuation cursor.');
     return;
   }
-  if (cursor.pageIndex >= state.options.maxPages) {
+  const pageSize = pageSizeParamForPath(cursor.path)?.value ?? offsetPageSizeFor(family);
+  const cap = effectiveMaxPages(
+    state.options.maxPages,
+    continuation.total ?? cursor.total ?? cursor.expectedTotal,
+    pageSize,
+  );
+  if (cursor.pageIndex >= cap) {
     stopWithWarning(state, family, cursor, 'PAGINATION_LIMIT',
-      `Pagination stopped after ${state.options.maxPages} page(s); results may be incomplete.`);
+      `Pagination stopped after ${cap} page(s); results may be incomplete.`);
     return;
   }
 
-  const nextPath = buildNextPath(cursor.path, continuation);
+  let nextPath = buildNextPath(cursor.path, continuation);
+  if (family === 'data-transforms') {
+    nextPath = adjustDataTransformNextPath(cursor, nextPath);
+  } else if (continuation.nextPath && cursor.pageLimit !== undefined) {
+    // A server-supplied next URL may carry the original page size; keep the
+    // reduced size the session shrank to.
+    nextPath = setPageSizeParam(nextPath, cursor.pageLimit) ?? nextPath;
+  }
   if (continuation.nextPath && nextPath === cursor.path) {
     stopWithWarning(state, family, cursor, 'CONTINUATION_CROSS_FAMILY',
       'The response pointed to a different REST endpoint; that continuation was ignored.');
@@ -644,32 +714,95 @@ function continuationForFamily(
     : offsetContinuation(decoded, path, pageSize, itemCount);
 }
 
+function pageLadderFor(family: ResourceFamily): readonly number[] | null {
+  switch (family) {
+    case 'data-spaces': return DATA_SPACE_PAGE_LADDER;
+    case 'dlos': return DLO_PAGE_LADDER;
+    case 'dmos': return DMO_PAGE_LADDER;
+    case 'data-streams': return DATA_STREAM_PAGE_LADDER;
+    case 'data-transforms': return DATA_TRANSFORM_PAGE_LADDER;
+    case 'mappings': return null;
+  }
+}
+
+function isTimeoutMessage(message: string): boolean {
+  return /timed?\s*out|timeout/i.test(message);
+}
+
+/** OUTPUT_LIMIT shrinks any ladder family; timeouts shrink only where cost is per-row. */
+function shrinkApplies(family: ResourceFamily, message: string): boolean {
+  if (pageLadderFor(family) === null) return false;
+  if (isOutputLimitMessage(message)) return true;
+  return isTimeoutMessage(message) && (family === 'data-streams' || family === 'dmos');
+}
+
+function replaceCursorPath(cursor: CursorState, path: string): void {
+  const previous = cursor.path;
+  cursor.path = path;
+  const index = cursor.paths.lastIndexOf(previous);
+  if (index >= 0) cursor.paths[index] = path;
+}
+
+/** Retry the same offset one rung down; the reduced size is kept for the session. */
+function tryShrinkPage(
+  state: ProgressiveDiscoveryState,
+  family: ResourceFamily,
+  cursor: CursorState,
+): boolean {
+  const ladder = pageLadderFor(family);
+  if (!ladder) return false;
+  const shrunken = stepDownLimit(cursor.path, ladder);
+  if (!shrunken) return false;
+  replaceCursorPath(cursor, shrunken);
+  cursor.pageLimit = pageSizeParamForPath(shrunken)?.value ?? cursor.pageLimit;
+  if (family === 'data-transforms') {
+    cursor.transformMediumLimit = cursor.pageLimit ?? DATA_TRANSFORM_PAGE_SIZE;
+    cursor.transformCleanPages = 0;
+  }
+  pushWarning(state, family, 'PAGE_SIZE_REDUCED', PAGE_SIZE_REDUCED_MESSAGE, 'info');
+  return true;
+}
+
 /**
- * Restart Data Transforms from offset zero with the smallest response Salesforce
- * offers. Rows already loaded stay in `seenKeys`, so replaying earlier offsets
- * cannot duplicate them. The compact path is kept for the rest of this session,
- * including count-gap repairs and resumes.
+ * A single Medium row that alone exceeds the output cap is read once as Small
+ * for that offset only; Medium resumes at the next offset. Earlier rows stay.
  */
-function useCompactDataTransformPages(
+function tryDataTransformSmallFallback(
   state: ProgressiveDiscoveryState,
   cursor: CursorState,
-): void {
-  if (!state.apiVersion) return;
-  const path = buildDataTransformPath(state.apiVersion, 0, true);
-  cursor.basePath = path;
-  cursor.path = path;
-  cursor.paths = [path];
-  cursor.cursor = null;
-  cursor.param = null;
-  cursor.pageIndex = 0;
-  cursor.done = false;
-  cursor.failed = false;
-  cursor.error = null;
-  cursor.errorStatus = 'error';
-  cursor.degraded = false;
-  cursor.compact = true;
-  pushWarning(state, 'data-transforms', 'OUTPUT_LIMIT_SMALLER_PAGES',
-    'Data Transform metadata was too large for one response. Reloading it in smaller pages.', 'info');
+): boolean {
+  if (!cursor.path.includes(`filterGroup=${DATA_TRANSFORM_FILTER_GROUP}`)) return false;
+  if (pageSizeParamForPath(cursor.path)?.value !== 1) return false;
+  replaceCursorPath(cursor, replaceQueryParam(cursor.path, 'filterGroup', DATA_TRANSFORM_COMPACT_FILTER_GROUP));
+  cursor.transformMediumLimit = 1;
+  cursor.transformCleanPages = 0;
+  pushWarning(state, 'data-transforms', 'PAGE_SIZE_REDUCED', PAGE_SIZE_REDUCED_MESSAGE, 'info');
+  return true;
+}
+
+/**
+ * After a successful Data Transform page: a Small fallback page resumes Medium
+ * at the next offset, and three clean pages at a reduced Medium size grow one
+ * rung back toward the default.
+ */
+function adjustDataTransformNextPath(cursor: CursorState, nextPath: string): string {
+  if (cursor.path.includes(`filterGroup=${DATA_TRANSFORM_COMPACT_FILTER_GROUP}`)) {
+    cursor.transformCleanPages = 0;
+    let medium = replaceQueryParam(nextPath, 'filterGroup', DATA_TRANSFORM_FILTER_GROUP);
+    medium = setPageSizeParam(medium, cursor.transformMediumLimit ?? 1) ?? medium;
+    return medium;
+  }
+  const limit = pageSizeParamForPath(cursor.path)?.value;
+  if (limit !== undefined && limit < DATA_TRANSFORM_PAGE_SIZE) {
+    cursor.transformCleanPages = (cursor.transformCleanPages ?? 0) + 1;
+    if (cursor.transformCleanPages >= 3) {
+      cursor.transformCleanPages = 0;
+      return stepUpLimit(nextPath, DATA_TRANSFORM_PAGE_LADDER) ?? nextPath;
+    }
+  } else {
+    cursor.transformCleanPages = 0;
+  }
+  return nextPath;
 }
 
 async function requestPage<T>(
@@ -707,7 +840,29 @@ async function requestPage<T>(
       pushWarning(state, family, 'RETRY_SUCCEEDED',
         `Retrieved a page after ${attempt.attempts} attempts following a transient failure.`, 'info');
     }
+    if (family === 'data-transforms'
+      && cursor.path.includes(`filterGroup=${DATA_TRANSFORM_COMPACT_FILTER_GROUP}`)) {
+      cursor.transformCompactRows = (cursor.transformCompactRows ?? 0) + normalized.items.length;
+    }
     const continuation = continuationForFamily(family, decoded, cursor.path, entries.length);
+    // An empty page that still advertises more results would otherwise be
+    // followed link by link to nowhere. Stop the family instead (R5).
+    if (entries.length === 0 && continuation.hasMore && EMPTY_PAGE_STOP_FAMILIES.has(family)) {
+      cursor.pageIndex += 1;
+      if (continuation.total !== null) {
+        cursor.total = Math.max(cursor.total ?? 0, continuation.total);
+        if (family !== 'mappings') {
+          setExpectedTotal(state, family as NonMappingFamily, cursor, continuation.total,
+            'response', loadedForFamily(state, family), true);
+        }
+      }
+      cursor.done = true;
+      cursor.degraded = true;
+      cursor.emptyPageStop = true;
+      const reported = continuation.total ?? cursor.expectedTotal ?? cursor.total;
+      pushWarning(state, family, 'EMPTY_PAGE_WITH_MORE', emptyPageMessage(family, reported), 'warning');
+      return true;
+    }
     applyContinuation(state, family, cursor, continuation, loadedForFamily(state, family));
     return cursor.pageIndex > before || cursor.done !== false;
   } catch (error) {
@@ -715,11 +870,15 @@ async function requestPage<T>(
       cursor.done = true;
       return true;
     }
-    // The CLI size cap is a page-size problem, not a permanent gap. Retry the
-    // whole family once one Small record at a time before reporting a failure.
-    if (family === 'data-transforms' && !cursor.compact
-      && isOutputLimitMessage(safeErrorMessage(error))) {
-      useCompactDataTransformPages(state, cursor);
+    const message = safeErrorMessage(error);
+    // The CLI size cap is a page-size problem, not a permanent gap: step the
+    // ladder down and retry the same offset before reporting a failure.
+    if (family === 'data-transforms' && isOutputLimitMessage(message)
+      && !cursor.path.includes(`filterGroup=${DATA_TRANSFORM_COMPACT_FILTER_GROUP}`)) {
+      const limit = pageSizeParamForPath(cursor.path)?.value;
+      if (limit !== undefined && limit > 1 && tryShrinkPage(state, family, cursor)) return true;
+      if (limit === 1 && tryDataTransformSmallFallback(state, cursor)) return true;
+    } else if (shrinkApplies(family, message) && tryShrinkPage(state, family, cursor)) {
       return true;
     }
     markFailure(state, family, cursor, error);
@@ -867,15 +1026,26 @@ async function fetchRelationshipTaskPage(
         `Relationship lookup for DMO ${task.dmoName} succeeded after a transient retry.`, 'info');
     }
     // Relationship subresources use the same bounded offset contract as DMOs.
-    // A full 25-row page with a larger total must not be mistaken for the end.
-    const continuation = offsetContinuation(decoded, task.path, RELATIONSHIP_REQUEST_PAGE_SIZE, entries.length);
+    // A full page with a larger total must not be mistaken for the end; the
+    // page size is whatever the current (possibly shrunken) path asks for.
+    const pageSize = pageSizeParamForPath(task.path)?.value ?? RELATIONSHIP_REQUEST_PAGE_SIZE;
+    const continuation = offsetContinuation(decoded, task.path, pageSize, entries.length);
     applyContinuation(state, 'dmos', task, continuation);
     state.relationshipQueries.pageIndex += task.pageIndex - before;
     state.relationshipQueries.total = Math.max(state.relationshipQueries.total ?? 0, task.total ?? 0) || state.relationshipQueries.total;
     return task.pageIndex > before || task.done !== false;
   } catch (error) {
-    task.failed = true;
     const message = safeErrorMessage(error);
+    if (isOutputLimitMessage(message) || isTimeoutMessage(message)) {
+      const shrunken = stepDownLimit(task.path, RELATIONSHIP_PAGE_LADDER);
+      if (shrunken) {
+        replaceCursorPath(task, shrunken);
+        task.pageLimit = pageSizeParamForPath(shrunken)?.value ?? task.pageLimit;
+        pushWarning(state, 'dmos', 'PAGE_SIZE_REDUCED', PAGE_SIZE_REDUCED_MESSAGE, 'info');
+        return true;
+      }
+    }
+    task.failed = true;
     const classified = classifyRestFailure(extractHttpStatus(message), message);
     task.error = `Relationship lookup for DMO ${task.dmoName} failed. ${classified.message}`;
     task.errorStatus = classified.status;
@@ -1028,6 +1198,15 @@ function recompute(state: ProgressiveDiscoveryState): void {
       pushWarning(state, family, 'RETRY_SUCCEEDED',
         `${retried} page(s) succeeded after a bounded transient retry.`, 'info');
     }
+  }
+
+  const transformCursor = state.families['data-transforms'];
+  if (transformCursor.done && (transformCursor.transformCompactRows ?? 0) > 0
+    && !transformCursor.transformCompactWarned) {
+    transformCursor.transformCompactWarned = true;
+    pushWarning(state, 'data-transforms', 'TRANSFORM_ROW_COMPACT',
+      `${transformCursor.transformCompactRows} Data Transform row(s) were read with the smaller (Small) response because the full (Medium) response was too large; their definitions may be incomplete.`,
+      'info');
   }
 
   const skippedRelationships = state.relationshipQueries.tasks.reduce((count, task) => count + task.skipped, 0);

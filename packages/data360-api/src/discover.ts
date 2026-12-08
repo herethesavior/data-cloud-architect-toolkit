@@ -19,9 +19,18 @@ import {
   buildMappingPath,
   buildVersionsPath,
   DATA360_ENDPOINT_REGISTRY,
+  DATA_SPACE_PAGE_LADDER,
+  DATA_STREAM_PAGE_LADDER,
+  DATA_TRANSFORM_COMPACT_FILTER_GROUP,
+  DATA_TRANSFORM_FILTER_GROUP,
+  DATA_TRANSFORM_PAGE_LADDER,
+  DATA_TRANSFORM_PAGE_SIZE,
+  DLO_PAGE_LADDER,
+  DMO_PAGE_LADDER,
   isValidDataspace,
   isValidDmoDeveloperName,
   offsetPageSizeFor,
+  RELATIONSHIP_PAGE_LADDER,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
 } from './endpoints.ts';
 import {
@@ -38,7 +47,19 @@ import {
   mappingCandidateDmos,
 } from './normalize.ts';
 import type { NormalizeContext, NormalizedCollection, NormalizedDmos } from './normalize.ts';
-import { buildNextPath, extractContinuation, offsetContinuation } from './pagination.ts';
+import {
+  buildNextPath,
+  effectiveMaxPages,
+  emptyPageMessage,
+  extractContinuation,
+  offsetContinuation,
+  PAGE_SIZE_REDUCED_MESSAGE,
+  pageSizeParamForPath,
+  replaceQueryParam,
+  setPageSizeParam,
+  stepDownLimit,
+  stepUpLimit,
+} from './pagination.ts';
 import { describeApiVersionResult, resolveApiVersion, type ResolvedApiVersion } from './versions.ts';
 
 // A high safety ceiling rather than a result limit. Progressive discovery uses
@@ -84,6 +105,40 @@ export interface FetchedCollection {
   warnings: string[];
 }
 
+function ladderForLabel(label: string, path: string): readonly number[] | null {
+  switch (label) {
+    case 'data-spaces': return DATA_SPACE_PAGE_LADDER;
+    case 'dlos': return DLO_PAGE_LADDER;
+    case 'dmos': return DMO_PAGE_LADDER;
+    case 'data-streams': return DATA_STREAM_PAGE_LADDER;
+    case 'data-transforms': return DATA_TRANSFORM_PAGE_LADDER;
+    case 'relationships': return RELATIONSHIP_PAGE_LADDER;
+    default: break;
+  }
+  if (path.includes('/data-streams')) return DATA_STREAM_PAGE_LADDER;
+  if (path.includes('/data-transforms')) return DATA_TRANSFORM_PAGE_LADDER;
+  if (path.includes('/data-lake-objects')) return DLO_PAGE_LADDER;
+  if (path.includes('/data-spaces')) return DATA_SPACE_PAGE_LADDER;
+  if (path.includes('/relationships')) return RELATIONSHIP_PAGE_LADDER;
+  if (path.includes('/data-model-objects')) return DMO_PAGE_LADDER;
+  return null;
+}
+
+/** Map a fetchCollection warning string back to its structured warning code. */
+export function fetchWarningCode(
+  message: string,
+  paginationCode = 'PAGINATION_LIMIT',
+  missingCode = 'CONTINUATION_MISSING',
+): string {
+  if (message.startsWith('Pagination stopped')) return paginationCode;
+  if (message.startsWith('Salesforce reports') || message.startsWith('Salesforce returned an empty page')) {
+    return 'EMPTY_PAGE_WITH_MORE';
+  }
+  if (message.startsWith('Page size was reduced')) return 'PAGE_SIZE_REDUCED';
+  if (/^\d+ Data Transform row\(s\) were read with the smaller/.test(message)) return 'TRANSFORM_ROW_COMPACT';
+  return missingCode;
+}
+
 export async function fetchCollection(
   cli: RestClient,
   alias: string,
@@ -99,38 +154,142 @@ export async function fetchCollection(
   const seen = new Set<string>();
   let requestPath = path;
   let pages = 0;
+  let knownTotal: number | null = null;
+  let reducedLimit: number | undefined;
+  let reducedWarned = false;
+  let compactRows = 0;
+  let transformCleanPages = 0;
+  let transformMediumLimit = pageSizeParamForPath(path)?.value ?? DATA_TRANSFORM_PAGE_SIZE;
+  const noteReduced = () => {
+    if (!reducedWarned) {
+      reducedWarned = true;
+      warnings.push(PAGE_SIZE_REDUCED_MESSAGE);
+    }
+  };
 
-  while (pages < maxPages) {
-    const raw = await cli.restGet(alias, requestPath);
+  for (;;) {
+    const currentPageSize = pageSizeParamForPath(requestPath)?.value ?? offsetPageSize ?? null;
+    if (pages >= effectiveMaxPages(maxPages, knownTotal, currentPageSize)) break;
+
+    let raw: string;
+    try {
+      raw = await cli.restGet(alias, requestPath);
+    } catch (error) {
+      const message = safeErrorMessage(error);
+      const outputLimit = isOutputLimitMessage(message);
+      const timedOut = /timed?\s*out|timeout/i.test(message);
+      const timeoutFamily = label === 'data-streams' || label === 'dmos' || label === 'relationships';
+      const ladder = ladderForLabel(label, requestPath);
+      if (ladder && (outputLimit || (timedOut && timeoutFamily))) {
+        const isSmallTransform = label === 'data-transforms'
+          && requestPath.includes(`filterGroup=${DATA_TRANSFORM_COMPACT_FILTER_GROUP}`);
+        if (label === 'data-transforms' && outputLimit && !isSmallTransform) {
+          const limit = pageSizeParamForPath(requestPath)?.value;
+          if (limit !== undefined && limit > 1) {
+            const shrunken = stepDownLimit(requestPath, ladder);
+            if (shrunken) {
+              requestPath = shrunken;
+              reducedLimit = pageSizeParamForPath(shrunken)?.value ?? reducedLimit;
+              transformMediumLimit = reducedLimit ?? transformMediumLimit;
+              transformCleanPages = 0;
+              noteReduced();
+              continue;
+            }
+          } else if (limit === 1) {
+            // One Medium row alone overflows: read just that row as Small.
+            requestPath = replaceQueryParam(requestPath, 'filterGroup', DATA_TRANSFORM_COMPACT_FILTER_GROUP);
+            transformMediumLimit = 1;
+            transformCleanPages = 0;
+            noteReduced();
+            continue;
+          }
+        } else {
+          const shrunken = stepDownLimit(requestPath, ladder);
+          if (shrunken) {
+            requestPath = shrunken;
+            reducedLimit = pageSizeParamForPath(shrunken)?.value ?? reducedLimit;
+            if (label === 'data-transforms') {
+              transformMediumLimit = reducedLimit ?? transformMediumLimit;
+              transformCleanPages = 0;
+            }
+            noteReduced();
+            continue;
+          }
+        }
+      }
+      throw error;
+    }
+
     // Salesforce answers a DMO with no relationships as 204 No Content.
     const decoded = allowEmptyBody && !raw.trim() ? [] : parseJsonResponse(raw, label);
     const pageEntries = extractCollection(decoded, label, extraEnvelopeKeys);
+    let added = 0;
     for (const entry of pageEntries) {
       const key = JSON.stringify(entry);
       if (seen.has(key)) continue;
       seen.add(key);
       entries.push(entry);
+      added += 1;
+    }
+    if (label === 'data-transforms'
+      && requestPath.includes(`filterGroup=${DATA_TRANSFORM_COMPACT_FILTER_GROUP}`)) {
+      compactRows += added;
     }
     pages += 1;
 
+    // The caller's offsetPageSize decides the contract: token/URL families
+    // carry a `limit` too, but their continuation comes from the server.
     const continuation = offsetPageSize === undefined
       ? extractContinuation(decoded)
-      : offsetContinuation(decoded, requestPath, offsetPageSize, pageEntries.length);
+      : offsetContinuation(decoded, requestPath, currentPageSize ?? offsetPageSize, pageEntries.length);
+    knownTotal = continuation.total ?? knownTotal;
+
+    // An empty page that still advertises more results ends this collection.
+    if (pageEntries.length === 0 && continuation.hasMore && offsetPageSize === undefined) {
+      warnings.push(emptyPageMessage(label, continuation.total ?? knownTotal));
+      break;
+    }
     if (!continuation.hasMore) break;
     if (continuation.uncertain || (!continuation.cursor && !continuation.nextPath)) {
       warnings.push('The response reported more results but did not include a usable continuation cursor.');
       break;
     }
-    if (pages >= maxPages) {
-      warnings.push(`Pagination stopped after ${maxPages} page(s); results may be incomplete.`);
+    const cap = effectiveMaxPages(maxPages, knownTotal, currentPageSize);
+    if (pages >= cap) {
+      warnings.push(`Pagination stopped after ${cap} page(s); results may be incomplete.`);
       break;
     }
-    const nextPath = buildNextPath(requestPath, continuation);
+    let nextPath = buildNextPath(requestPath, continuation);
     if (continuation.nextPath && nextPath === requestPath) {
       warnings.push('The response pointed to a different REST endpoint; that continuation was ignored.');
       break;
     }
+    if (label === 'data-transforms') {
+      if (requestPath.includes(`filterGroup=${DATA_TRANSFORM_COMPACT_FILTER_GROUP}`)) {
+        transformCleanPages = 0;
+        let medium = replaceQueryParam(nextPath, 'filterGroup', DATA_TRANSFORM_FILTER_GROUP);
+        medium = setPageSizeParam(medium, transformMediumLimit) ?? medium;
+        nextPath = medium;
+      } else {
+        const limit = pageSizeParamForPath(requestPath)?.value;
+        if (limit !== undefined && limit < DATA_TRANSFORM_PAGE_SIZE) {
+          transformCleanPages += 1;
+          if (transformCleanPages >= 3) {
+            transformCleanPages = 0;
+            nextPath = stepUpLimit(nextPath, DATA_TRANSFORM_PAGE_LADDER) ?? nextPath;
+          }
+        } else {
+          transformCleanPages = 0;
+        }
+      }
+    } else if (continuation.nextPath && reducedLimit !== undefined) {
+      nextPath = setPageSizeParam(nextPath, reducedLimit) ?? nextPath;
+    }
     requestPath = nextPath;
+  }
+
+  if (compactRows > 0) {
+    warnings.push(`${compactRows} Data Transform row(s) were read with the smaller (Small) response because the full (Medium) response was too large; their definitions may be incomplete.`);
   }
 
   return { entries, warnings };
@@ -205,7 +364,7 @@ async function retrieveFamily<T, N extends NormalizedCollection<T>>(
     const normalized = normalizer(fetched.entries, context);
     const dataWarnings: RetrievalWarning[] = fetched.warnings.map((message) => ({
       family,
-      code: message.startsWith('Pagination stopped') ? 'PAGINATION_LIMIT' : 'CONTINUATION_MISSING',
+      code: fetchWarningCode(message),
       message,
       severity: 'warning',
     }));
@@ -364,7 +523,7 @@ async function retrieveMappingsByDmo(
       if (attempt.retried) retriedQueries += 1;
       warnings.push(...attempt.value.warnings.map((message) => ({
         family: 'mappings' as const,
-        code: message.startsWith('Pagination stopped') ? 'PAGINATION_LIMIT' : 'CONTINUATION_MISSING',
+        code: fetchWarningCode(message),
         message,
         severity: 'warning' as const,
       })));
@@ -501,7 +660,7 @@ async function retrieveRelationshipsByDmo(
       if (attempt.retried) retried += 1;
       warnings.push(...attempt.value.warnings.map((message) => ({
         family: 'dmos' as const,
-        code: message.startsWith('Pagination stopped') ? 'RELATIONSHIP_PAGINATION_LIMIT' : 'RELATIONSHIP_CONTINUATION_MISSING',
+        code: fetchWarningCode(message, 'RELATIONSHIP_PAGINATION_LIMIT', 'RELATIONSHIP_CONTINUATION_MISSING'),
         message: `Relationship lookup for DMO ${candidate.apiName}: ${message}`,
         severity: 'warning' as const,
       })));

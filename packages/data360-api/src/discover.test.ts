@@ -21,7 +21,7 @@ import {
   versionsJson,
 } from '@dcat/test-fixtures';
 import { classifyRestFailure } from './capabilities.ts';
-import { discoverInventory, extractHttpStatus } from './discover.ts';
+import { discoverInventory, extractHttpStatus, fetchCollection } from './discover.ts';
 import type { RestClient } from './discover.ts';
 import {
   buildConnectorCatalogPath,
@@ -30,11 +30,16 @@ import {
   buildDmoRelationshipsPath,
   buildFamilyPath,
   buildMappingPath,
+  DATA_SPACE_PAGE_SIZE,
+  DATA_STREAM_PAGE_SIZE,
+  DLO_PAGE_SIZE,
+  DMO_PAGE_SIZE,
+  RELATIONSHIP_REQUEST_PAGE_SIZE,
 } from './endpoints.ts';
 
 const org = demoOrgs[0]!;
 const base = 'services/data/v65.0/ssot';
-const dmoPath = `${base}/data-model-objects?limit=10&offset=0`;
+const dmoPath = `${base}/data-model-objects?limit=25&offset=0`;
 const dmoApiNames = ['Account_DMO__dlm', 'Contact_DMO__dlm', 'Order_DMO__dlm'];
 const dmoSpaces: Record<string, string> = {
   Account_DMO__dlm: 'default',
@@ -52,18 +57,18 @@ function fakeCliAtVersion(
   overrides: Record<string, string | Error | Array<string | Error>> = {},
 ): RestClient {
   const versionBase = `services/data/v${version}/ssot`;
-  const versionDmoPath = `${versionBase}/data-model-objects?limit=10&offset=0`;
+  const versionDmoPath = `${versionBase}/data-model-objects?limit=25&offset=0`;
   const paths: Record<string, string | Error | Array<string | Error>> = {
     'services/data/': versionsJson,
-    [`${versionBase}/data-spaces`]: dataSpacesJson,
-    [`${versionBase}/data-lake-objects`]: dlosJson,
+    [`${versionBase}/data-spaces?limit=100`]: dataSpacesJson,
+    [`${versionBase}/data-lake-objects?limit=20`]: dlosJson,
     [versionDmoPath]: dmosJson,
-    [`${versionBase}/data-model-objects?limit=10&offset=100`]: dmosOffsetPage2Json,
+    [`${versionBase}/data-model-objects?limit=25&offset=100`]: dmosOffsetPage2Json,
     [`${versionBase}/data-model-object-mappings`]: mappingsJson,
     ...Object.fromEntries(dmoApiNames.map((name) => [
       buildMappingPath(name, version, dmoSpaces[name]), mappingsJson,
     ])),
-    [`${versionBase}/data-streams`]: dataStreamsJson,
+    [`${versionBase}/data-streams?limit=10`]: dataStreamsJson,
     [buildConnectorCatalogPath(version)]: connectorCatalogJson,
     [buildConnectorConnectionsPath(version, 'SalesforceDotCom')]: connectorConnectionsJson,
     [buildFamilyPath('data-transforms', version)]: dataTransformsJson,
@@ -237,7 +242,7 @@ describe('live Data 360 discovery', () => {
         fields: [],
       })),
     });
-    const nextPath = `${base}/data-model-objects?limit=10&offset=100`;
+    const nextPath = `${base}/data-model-objects?limit=25&offset=100`;
     const cli = fakeCli({
       [dmoPath]: fullPage,
       [nextPath]: dmosOffsetPage2Json,
@@ -284,11 +289,16 @@ describe('live Data 360 discovery', () => {
   });
 
   it('classifies a CLI output limit as a size gap instead of raw CLI text', async () => {
+    // Every rung of the ladder (Medium 5 → 2 → 1, then Small 1) overflows.
+    const overflow = () => new CliError(
+      'OUTPUT_LIMIT',
+      'Salesforce CLI output exceeded the safe size limit.',
+    );
     const cli = fakeCli({
-      [buildFamilyPath('data-transforms', '65.0')]: new CliError(
-        'OUTPUT_LIMIT',
-        'Salesforce CLI output exceeded the safe size limit.',
-      ),
+      [`${base}/data-transforms?filterGroup=Medium&limit=5&offset=0`]: overflow(),
+      [`${base}/data-transforms?filterGroup=Medium&limit=2&offset=0`]: overflow(),
+      [`${base}/data-transforms?filterGroup=Medium&limit=1&offset=0`]: overflow(),
+      [`${base}/data-transforms?filterGroup=Small&limit=1&offset=0`]: overflow(),
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
 
@@ -309,7 +319,7 @@ describe('live Data 360 discovery', () => {
   it('does not follow a continuation into an unrelated REST endpoint', async () => {
     const crossFamilyPath = 'services/data/v65.0/query/01gABC?locator=abc%2B123';
     const cli = fakeCli({
-      [`${base}/data-lake-objects`]: JSON.stringify({
+      [`${base}/data-lake-objects?limit=20`]: JSON.stringify({
         records: [{ apiName: 'Only_DLO__dll', fields: [] }],
         nextPageUrl: `/${crossFamilyPath}`,
       }),
@@ -435,14 +445,14 @@ describe('live Data 360 discovery', () => {
   it('treats FUNCTIONALITY_NOT_ENABLED as a capability gap rather than a failed family', async () => {
     const cli = fakeCli({
       'services/data/': versionsJson,
-      [`${base}/data-spaces`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
-      [`${base}/data-lake-objects`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [`${base}/data-spaces?limit=100`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [`${base}/data-lake-objects?limit=20`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [dmoPath]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       ...Object.fromEntries(mappingPaths.map((path) => [
         path,
         new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       ])),
-      [`${base}/data-streams`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [`${base}/data-streams?limit=10`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [buildFamilyPath('data-transforms', '65.0')]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
@@ -451,11 +461,11 @@ describe('live Data 360 discovery', () => {
     expect(inventory.capabilities[1]?.message).toMatch(/Data 360 is not enabled for this user or org/);
     expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(6);
     expect(inventory.warnings.every((warning) => warning.severity !== 'error')).toBe(true);
-    expect(pathCalls(cli, `${base}/data-spaces`)).toBe(1);
+    expect(pathCalls(cli, `${base}/data-spaces?limit=100`)).toBe(1);
   });
 
   it('reports malformed responses as errors instead of inventing empty results', async () => {
-    const cli = fakeCli({ [`${base}/data-spaces`]: malformedApiJson });
+    const cli = fakeCli({ [`${base}/data-spaces?limit=100`]: malformedApiJson });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
     const capability = inventory.capabilities.find((entry) => entry.family === 'data-spaces');
 
@@ -466,20 +476,20 @@ describe('live Data 360 discovery', () => {
 
   it('follows continuation tokens across pages', async () => {
     const cli = fakeCli({
-      [`${base}/data-lake-objects`]: paginatedDlosPage1Json,
-      [`${base}/data-lake-objects?nextToken=page-2-token`]: paginatedDlosPage2Json,
+      [`${base}/data-lake-objects?limit=20`]: paginatedDlosPage1Json,
+      [`${base}/data-lake-objects?limit=20&nextToken=page-2-token`]: paginatedDlosPage2Json,
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
 
     expect(inventory.dlos.map((object) => object.apiName)).toEqual(['Page1_DLO__dll', 'Page2_DLO__dll']);
     expect(inventory.capabilities.find((entry) => entry.family === 'dlos')?.status).toBe('available');
-    expect(cli.restGet).toHaveBeenCalledWith(org.alias, `${base}/data-lake-objects?nextToken=page-2-token`);
+    expect(cli.restGet).toHaveBeenCalledWith(org.alias, `${base}/data-lake-objects?limit=20&nextToken=page-2-token`);
   });
 
   it('marks partial results when the pagination limit is reached', async () => {
     const cli = fakeCli({
-      [`${base}/data-lake-objects`]: paginatedDlosPage1Json,
-      [`${base}/data-lake-objects?nextToken=page-2-token`]: paginatedDlosPage2Json,
+      [`${base}/data-lake-objects?limit=20`]: paginatedDlosPage1Json,
+      [`${base}/data-lake-objects?limit=20&nextToken=page-2-token`]: paginatedDlosPage2Json,
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, maxPages: 1, apiVersionSelection: { mode: 'latest' } });
 
@@ -488,6 +498,25 @@ describe('live Data 360 discovery', () => {
     expect(inventory.warnings).toEqual(expect.arrayContaining([
       expect.objectContaining({ family: 'dlos', code: 'PAGINATION_LIMIT' }),
     ]));
+  });
+
+  it('stops a token family after one empty page that still advertises more', async () => {
+    const streamsPath = `${base}/data-streams?limit=10`;
+    const cli = fakeCli({
+      [streamsPath]: JSON.stringify({
+        dataStreams: [],
+        totalSize: 181,
+        nextPageUrl: '/services/data/v65.0/ssot/data-streams?limit=10&offset=10',
+      }),
+    });
+    const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
+
+    expect(inventory.dataStreams).toHaveLength(0);
+    expect(inventory.capabilities.find((entry) => entry.family === 'data-streams')).toMatchObject({ status: 'partial' });
+    expect(inventory.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'data-streams', code: 'EMPTY_PAGE_WITH_MORE' }),
+    ]));
+    expect(pathCalls(cli, streamsPath)).toBe(1);
   });
 
   it('loads pinned metadata when only the version-list check fails', async () => {
@@ -538,7 +567,7 @@ describe('live Data 360 discovery', () => {
   });
 
   it('retries a transient family failure once and records that it succeeded', async () => {
-    const path = `${base}/data-spaces`;
+    const path = `${base}/data-spaces?limit=100`;
     const cli = fakeCli({
       [path]: [new CliError('COMMAND_FAILED', 'ERROR: 500 Server Error'), dataSpacesJson],
     });
@@ -554,8 +583,8 @@ describe('live Data 360 discovery', () => {
 
   it('does not retry forbidden or unsupported families', async () => {
     for (const [path, error] of [
-      [`${base}/data-spaces`, new CliError('COMMAND_FAILED', forbiddenRestOutput)],
-      [`${base}/data-streams`, new CliError('COMMAND_FAILED', unsupportedRestOutput)],
+      [`${base}/data-spaces?limit=100`, new CliError('COMMAND_FAILED', forbiddenRestOutput)],
+      [`${base}/data-streams?limit=10`, new CliError('COMMAND_FAILED', unsupportedRestOutput)],
     ] as const) {
       const cli = fakeCli({ [path]: error });
       const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
@@ -565,7 +594,7 @@ describe('live Data 360 discovery', () => {
   });
 
   it('stops after two attempts and warns when a transient failure persists', async () => {
-    const path = `${base}/data-spaces`;
+    const path = `${base}/data-spaces?limit=100`;
     const cli = fakeCli({ [path]: new CliError('COMMAND_FAILED', 'ERROR: 503 Service Unavailable') });
 
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
@@ -577,11 +606,88 @@ describe('live Data 360 discovery', () => {
   });
 
   it('does not retry malformed responses that cannot be transient', async () => {
-    const path = `${base}/data-spaces`;
+    const path = `${base}/data-spaces?limit=100`;
     const cli = fakeCli({ [path]: malformedApiJson });
 
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
     expect(pathCalls(cli, path)).toBe(1);
     expect(inventory.capabilities.find((entry) => entry.family === 'data-spaces')?.status).toBe('error');
+  });
+});
+
+describe('measured page sizes: request-count table (Phase A6.1)', () => {
+  const FAMILIES = [
+    { family: 'data-spaces', pageSize: DATA_SPACE_PAGE_SIZE },
+    { family: 'dlos', pageSize: DLO_PAGE_SIZE },
+    { family: 'data-streams', pageSize: DATA_STREAM_PAGE_SIZE },
+  ] as const;
+
+  function syntheticCli(total: number, withTotal: boolean): { calls: string[]; restGet: RestClient['restGet'] } {
+    const calls: string[] = [];
+    return {
+      calls,
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const limit = Number(url.searchParams.get('limit') ?? 1);
+        const records = Array.from(
+          { length: Math.max(0, Math.min(limit, total - offset)) },
+          (_, index) => ({ apiName: `Row_${offset + index}` }),
+        );
+        const hasMore = offset + records.length < total;
+        return JSON.stringify({
+          records,
+          ...(withTotal ? { totalSize: total } : {}),
+          ...(hasMore
+            ? { nextPageUrl: `/services/data/v65.0${url.pathname.replace(/^\/services\/data\/v[\d.]+/, '')}?limit=${limit}&offset=${offset + records.length}` }
+            : {}),
+        });
+      },
+    };
+  }
+
+  it.each([0, 10, 50, 100, 500, 1000, 10000])('token families: %i rows uses ceil(N/pageSize) requests', async (total) => {
+    for (const { family, pageSize } of FAMILIES) {
+      const cli = syntheticCli(total, true);
+      const fetched = await fetchCollection(cli, org.alias, buildFamilyPath(family, '65.0'), family, 5);
+      const apiNames = fetched.entries.map((entry) => (entry as { apiName: string }).apiName);
+      expect(apiNames, family).toHaveLength(total);
+      expect(new Set(apiNames).size, family).toBe(total);
+      expect(cli.calls, family).toHaveLength(Math.max(1, Math.ceil(total / pageSize)));
+      expect(fetched.warnings, family).toEqual([]);
+    }
+  });
+
+  it.each([0, 10, 50, 100, 500, 1000, 10000])('DMOs: %i rows uses floor(N/25)+1 requests (no total, short page ends)', async (total) => {
+    const cli = syntheticCli(total, false);
+    // DMOs expose no total, so the scaled cap cannot apply; the default
+    // 1,000-page floor already covers 401 pages at limit=25.
+    const fetched = await fetchCollection(cli, org.alias, buildFamilyPath('dmos', '65.0'), 'dmos', 1000, DMO_PAGE_SIZE);
+    const apiNames = fetched.entries.map((entry) => (entry as { apiName: string }).apiName);
+    expect(apiNames).toHaveLength(total);
+    expect(new Set(apiNames).size).toBe(total);
+    expect(cli.calls).toHaveLength(Math.floor(total / DMO_PAGE_SIZE) + 1);
+    expect(fetched.warnings).toEqual([]);
+  });
+
+  it.each([0, 10, 50, 100, 500, 1000, 10000])('relationships: %i rows uses ceil(N/200) requests', async (total) => {
+    const cli = syntheticCli(total, true);
+    const path = buildDmoRelationshipsPath('Account_DMO__dlm', '65.0', 'default');
+    const fetched = await fetchCollection(cli, org.alias, path, 'relationships', 5, RELATIONSHIP_REQUEST_PAGE_SIZE, true);
+    expect(fetched.entries).toHaveLength(total);
+    expect(cli.calls).toHaveLength(Math.max(1, Math.ceil(total / RELATIONSHIP_REQUEST_PAGE_SIZE)));
+    expect(fetched.warnings).toEqual([]);
+  });
+
+  it('completes a 10,000-row family past the old 1,000-page cap when the page size shrank', async () => {
+    // With limit=1 pages a 10,000-row token family needs 10,000 pages; the
+    // scaled cap (ceil(10000/1)+10) must not cut it off at the floor of 5.
+    const cli = syntheticCli(500, true);
+    const fetched = await fetchCollection(
+      cli, org.alias, `${base}/data-lake-objects?limit=1`, 'dlos', 5,
+    );
+    expect(fetched.entries).toHaveLength(500);
+    expect(cli.calls.length).toBeGreaterThan(100);
   });
 });

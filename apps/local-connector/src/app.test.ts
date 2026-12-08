@@ -51,11 +51,11 @@ function liveCliRunner(transformBodies: { detail?: string; runHistory?: string }
   for (const version of ['65.0', '67.0']) {
     const base = `/services/data/v${version}/ssot`;
     Object.assign(restBodies, {
-      [`${base}/data-spaces`]: dataSpacesJson,
-      [`${base}/data-lake-objects`]: dlosJson,
-      [`${base}/data-model-objects?limit=10&offset=0`]: dmosJson,
+      [`${base}/data-spaces?limit=100`]: dataSpacesJson,
+      [`${base}/data-lake-objects?limit=20`]: dlosJson,
+      [`${base}/data-model-objects?limit=25&offset=0`]: dmosJson,
       [`${base}/data-model-object-mappings`]: mappingsJson,
-      [`${base}/data-streams`]: dataStreamsJson,
+      [`${base}/data-streams?limit=10`]: dataStreamsJson,
       [`${base}/connectors`]: connectorCatalogJson,
       [`${base}/connections?connectorType=SalesforceDotCom`]: connectorConnectionsJson,
       [`/${buildFamilyPath('data-transforms', version)}`]: dataTransformsJson,
