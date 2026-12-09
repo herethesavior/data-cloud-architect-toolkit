@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { MouseEvent } from 'react';
 import type { ResourceFamily, RetrievalStatus } from '@dcat/core';
 import { downloadTextFile, exportCsvTable, exportInventoryJson, exportInventoryMarkdown } from '@dcat/exporters';
 import { pagePath } from '../navigation.ts';
@@ -123,38 +124,33 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           family: ResourceFamily,
           loaded: number,
         ): string => snapshotCountLabel(inventory, family, loaded);
-        const metrics: { label: string; value: string; page: Page; icon: IconName; tab?: string }[] = [
-          { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), page: 'data-spaces', icon: 'layers' },
-          { label: 'DLOs', value: familyCount('dlos', inventory.dlos.length), page: 'dlos', icon: 'database' },
-          { label: 'DMOs', value: familyCount('dmos', inventory.dmos.length), page: 'dmos', icon: 'cube' },
-          { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), page: 'mappings', icon: 'route' },
-          { label: 'Streams', value: familyCount('data-streams', inventory.dataStreams.length), page: 'data-streams', icon: 'stream' },
-          { label: 'Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), page: 'data-transforms', icon: 'sparkles' },
-          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), page: 'audiences', icon: 'layers', tab: 'segments' },
-          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), page: 'audiences', icon: 'stream', tab: 'activations' },
-          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), page: 'audiences', icon: 'plug', tab: 'targets' },
-          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), page: 'audiences', icon: 'graph', tab: 'identity' },
-          { label: 'Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), page: 'audiences', icon: 'graph', tab: 'graphs' },
-          { label: 'Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), page: 'audiences', icon: 'sparkles', tab: 'actions' },
-          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), page: 'audiences', icon: 'plug', tab: 'action-targets' },
-          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), page: 'audiences', icon: 'sparkles', tab: 'insights' },
+        const flowSteps: { label: string; value: string; icon: IconName; page: Page; tab?: string }[] = [
+          { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), icon: 'layers', page: 'data-spaces' },
+          { label: 'Data Streams', value: familyCount('data-streams', inventory.dataStreams.length), icon: 'stream', page: 'data-streams' },
+          { label: 'Data Lake Objects', value: familyCount('dlos', inventory.dlos.length), icon: 'database', page: 'dlos' },
+          { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), icon: 'route', page: 'mappings' },
+          { label: 'Data Model Objects', value: familyCount('dmos', inventory.dmos.length), icon: 'cube', page: 'dmos' },
+          { label: 'Data Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), icon: 'sparkles', page: 'data-transforms' },
+          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), icon: 'graph', page: 'audiences', tab: 'identity' },
+          { label: 'Data Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), icon: 'graph', page: 'audiences', tab: 'graphs' },
+          { label: 'Data Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), icon: 'sparkles', page: 'audiences', tab: 'actions' },
+          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), icon: 'plug', page: 'audiences', tab: 'action-targets' },
+          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), icon: 'sparkles', page: 'audiences', tab: 'insights' },
+          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), icon: 'layers', page: 'audiences', tab: 'segments' },
+          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), icon: 'stream', page: 'audiences', tab: 'activations' },
+          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), icon: 'plug', page: 'audiences', tab: 'targets' },
         ];
-        const flowSteps: { label: string; value: string; icon: IconName }[] = [
-          { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), icon: 'layers' },
-          { label: 'Data Streams', value: familyCount('data-streams', inventory.dataStreams.length), icon: 'stream' },
-          { label: 'Data Lake Objects', value: familyCount('dlos', inventory.dlos.length), icon: 'database' },
-          { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), icon: 'route' },
-          { label: 'Data Model Objects', value: familyCount('dmos', inventory.dmos.length), icon: 'cube' },
-          { label: 'Data Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), icon: 'sparkles' },
-          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), icon: 'graph' },
-          { label: 'Data Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), icon: 'graph' },
-          { label: 'Data Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), icon: 'sparkles' },
-          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), icon: 'plug' },
-          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), icon: 'sparkles' },
-          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), icon: 'layers' },
-          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), icon: 'stream' },
-          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), icon: 'plug' },
-        ];
+        const openStepTab = (event: MouseEvent<HTMLAnchorElement>, page: Page, tab: string) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+          event.preventDefault();
+          onNavigate(page);
+          const url = new URL(window.location.href);
+          url.searchParams.set('tab', tab);
+          // Replace (not push) so Back returns to the Dashboard in one step
+          // instead of landing on the default tab first.
+          window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        };
         const quickLinks: { label: string; description: string; page: Page; icon: IconName }[] = [
           { label: 'Data Spaces', description: 'Boundaries and ownership', page: 'data-spaces', icon: 'layers' },
           { label: 'DLO Explorer', description: 'Raw ingested objects', page: 'dlos', icon: 'database' },
@@ -247,68 +243,50 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 <div className="mt-6 border-t border-line pt-5">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                     <p className="label-xs">Inventory path</p>
-                    <p className="text-xs text-ink-soft">Boundary to model to output</p>
+                    <p className="text-xs text-ink-soft">Boundary to model to output · select a step to explore</p>
                   </div>
                   <ol aria-label="Inventory path from data spaces to activation targets" className="mt-3 grid grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:items-center lg:gap-x-2 lg:gap-y-2">
-                    {flowSteps.map((step, index) => (
-                      <li key={step.label} className="flex min-w-0 items-center gap-2">
-                        <span className="flow-chip w-full lg:w-auto">
+                    {flowSteps.map((step, index) => {
+                      const chip = (
+                        <>
                           <span className="flow-node-icon hidden lg:grid">
                             <Icon name={step.icon} size={15} />
                           </span>
                           <span className="min-w-0 truncate text-xs font-medium text-ink lg:text-[13px]" title={step.label}>{step.label}</span>
                           <span className="ml-auto shrink-0 text-xs font-semibold tabular-nums text-ink lg:text-[13px]">{step.value}</span>
-                        </span>
-                        {index < flowSteps.length - 1 ? (
-                          <Icon name="arrowRight" size={14} className="hidden shrink-0 text-ink-faint lg:block" />
-                        ) : null}
-                      </li>
-                    ))}
+                        </>
+                      );
+                      const chipClass = 'flow-chip w-full lg:w-auto';
+                      const chipLabel = `${step.label}: ${step.value}`;
+                      return (
+                        <li key={step.label} className="flex min-w-0 items-center gap-2">
+                          {step.tab ? (
+                            <a
+                              href={`${pagePath(step.page)}?tab=${step.tab}`}
+                              onClick={(event) => openStepTab(event, step.page, step.tab!)}
+                              className={chipClass}
+                              aria-label={chipLabel}
+                            >
+                              {chip}
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(step.page)}
+                              className={chipClass}
+                              aria-label={chipLabel}
+                            >
+                              {chip}
+                            </button>
+                          )}
+                          {index < flowSteps.length - 1 ? (
+                            <Icon name="arrowRight" size={14} className="hidden shrink-0 text-ink-faint lg:block" />
+                          ) : null}
+                        </li>
+                      );
+                    })}
                   </ol>
                 </div>
-              </div>
-            </section>
-
-            <section aria-labelledby="inventory-metrics">
-              <SectionHeading
-                id="inventory-metrics"
-                title="Inventory at a glance"
-                description="Select a metric to open the matching explorer."
-              />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7">
-                {metrics.map((metric) => metric.tab ? (
-                  <a
-                    key={metric.label}
-                    href={`${pagePath(metric.page)}?tab=${metric.tab}`}
-                    onClick={(event) => {
-                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                      event.preventDefault();
-                      onNavigate(metric.page);
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('tab', metric.tab!);
-                      // Replace (not push) so Back returns to the Dashboard in
-                      // one step instead of landing on the default tab first.
-                      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
-                      window.dispatchEvent(new PopStateEvent('popstate'));
-                    }}
-                    className="metric-card"
-                  >
-                    <Icon name={metric.icon} size={18} className="text-brand" />
-                    <span className="mt-3 text-2xl font-semibold tabular-nums text-ink">{metric.value}</span>
-                    <span className="text-xs text-ink-soft">{metric.label}</span>
-                  </a>
-                ) : (
-                  <button
-                    key={metric.label}
-                    type="button"
-                    onClick={() => onNavigate(metric.page)}
-                    className="metric-card"
-                  >
-                    <Icon name={metric.icon} size={18} className="text-brand" />
-                    <span className="mt-3 text-2xl font-semibold tabular-nums text-ink">{metric.value}</span>
-                    <span className="text-xs text-ink-soft">{metric.label}</span>
-                  </button>
-                ))}
               </div>
             </section>
 
