@@ -127,55 +127,53 @@ describe('Settings bridge diagnostics', () => {
     // Hosted demo: stale live status must not render as Unavailable/alert.
     vi.stubEnv('VITE_HOSTED', 'true');
     renderSettings({ mode: 'demo' });
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
     expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Bridge status is temporarily unavailable/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Bridge status')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connection status is temporarily unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Connection status')).not.toBeInTheDocument();
     const refresh = screen.getByRole('button', { name: 'Refresh status' });
     expect(refresh).toBeDisabled();
     expect(api.checkBridgeStatus).not.toHaveBeenCalled();
 
     cleanup();
 
-    // Local demo: connector diagnostics are hidden too, wording stays Refresh status.
+    // Local demo: connection diagnostics are hidden too, wording stays Refresh status.
     vi.unstubAllEnvs();
+    vi.mocked(api.checkBridgeStatus).mockClear();
     renderSettings({ mode: 'demo' });
-    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
-    expect(screen.queryByText('Connector status')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
+    expect(screen.queryByText('Connection status')).not.toBeInTheDocument();
     expect(screen.queryByText('Re-check CLI')).not.toBeInTheDocument();
     const localRefresh = screen.getByRole('button', { name: 'Refresh status' });
     expect(localRefresh).toBeDisabled();
+    expect(api.checkBridgeStatus).not.toHaveBeenCalled();
     expect(api.health).not.toHaveBeenCalled();
-    expect(api.bridgeStatus).not.toHaveBeenCalled();
   });
 
   it('shows local connector diagnostics in local mode', async () => {
-    vi.mocked(api.bridgeStatus).mockResolvedValue({ ...bridge, agentVersion: null });
+    // The local adapter reports the connector version as the agent version.
+    vi.mocked(api.checkBridgeStatus).mockResolvedValue({ ...bridge, agentVersion: health.version });
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Refresh status/ })).toBeInTheDocument();
-    expect(diagnosticValue('Connector status')).toHaveTextContent('Connected');
-    expect(diagnosticValue('Connector version')).toHaveTextContent('0.1.0');
-    expect(diagnosticValue('Bridge status')).toBeNull();
-    expect(diagnosticValue('Bridge version')).toBeNull();
+    expect(diagnosticValue('Connection status')).toHaveTextContent('Connected');
+    expect(diagnosticValue('DCAT connector version')).toHaveTextContent('0.1.0');
     expect(screen.queryByText(/OAuth/i)).not.toBeInTheDocument();
   });
 
-  it('reports unavailable instead of unpaired when local connector status fails to load', async () => {
-    vi.mocked(api.bridgeStatus).mockRejectedValue(new Error('session failed'));
+  it('shows a full-page error when connection diagnostics never load', async () => {
+    vi.mocked(api.checkBridgeStatus).mockRejectedValue(new Error('session failed'));
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
-    expect(diagnosticValue('Connector status')).toHaveTextContent('Unavailable');
-    expect(diagnosticValue('Connector status')).not.toHaveTextContent('Not paired');
-    expect(screen.getByText('Connector status is unavailable. Refresh to try again.')).toBeInTheDocument();
+    expect(await screen.findByText("We couldn't check the connection status.")).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Connection and API compatibility' })).not.toBeInTheDocument();
   });
 
   it('shows both Salesforce CLI and API versions with the recommended label', async () => {
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
     expect(diagnosticValue('Salesforce CLI version')).toHaveTextContent('v2.0.0');
     expect(diagnosticValue('Salesforce API version')).toHaveTextContent('v67.0');
     expect(diagnosticValue('API version setting')).toHaveTextContent('DCAT-recommended');
@@ -184,7 +182,7 @@ describe('Settings bridge diagnostics', () => {
   it('keeps one flat panel free of duplicated and low-value diagnostics', async () => {
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Local bridge' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Compatibility' })).not.toBeInTheDocument();
     for (const label of [
@@ -204,7 +202,7 @@ describe('Settings bridge diagnostics', () => {
   it('keeps demo mode on the fixed fixture version', async () => {
     renderSettings({ mode: 'demo' });
 
-    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
     expect(diagnosticValue('Salesforce API version')).toHaveTextContent('v65.0');
     expect(diagnosticValue('API version setting')).toHaveTextContent('Demo fixture');
     await userEvent.click(screen.getByText('Change API version'));
@@ -263,7 +261,7 @@ describe('Settings bridge diagnostics', () => {
     const refreshCli = vi.spyOn(api, 'refreshCli').mockResolvedValue(bridge.cli);
     renderSettings();
 
-    await screen.findByRole('heading', { name: 'Bridge and API compatibility' });
+    await screen.findByRole('heading', { name: 'Connection and API compatibility' });
     await userEvent.click(await screen.findByRole('button', { name: 'Refresh status' }));
 
     expect(api.checkBridgeStatus).toHaveBeenCalled();
@@ -286,7 +284,7 @@ describe('Settings bridge diagnostics', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
 
     expect(await screen.findByText('Offline')).toBeInTheDocument();
-    expect(screen.getByText('The bridge has not checked in for about a minute. Check its network connection, then restart it if it is still running.')).toBeInTheDocument();
+    expect(screen.getByText('The connection has not checked in for about a minute. Check Org Connections, then restart the local helper if it is still running.')).toBeInTheDocument();
   });
 
   it('wakes a hosted bridge twice before reporting it offline', async () => {
@@ -327,12 +325,12 @@ describe('Settings bridge diagnostics', () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Refresh status/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Re-check CLI/ })).not.toBeInTheDocument();
     expect(screen.getByText('Connected')).toBeInTheDocument();
-    expect(diagnosticValue('Bridge version')).toHaveTextContent('0.1.6');
-    expect(diagnosticValue('Bridge version')).not.toHaveTextContent('0.1.0');
+    expect(diagnosticValue('DCAT connector version')).toHaveTextContent('0.1.6');
+    expect(diagnosticValue('DCAT connector version')).not.toHaveTextContent('0.1.0');
     expect(screen.queryByRole('heading', { name: 'Salesforce OAuth' })).not.toBeInTheDocument();
   });
 
@@ -361,7 +359,7 @@ describe('Settings bridge diagnostics', () => {
 
     expect(await screen.findByText('Working')).toBeInTheDocument();
     expect(screen.queryByText('Offline')).not.toBeInTheDocument();
-    expect(screen.getByText(/running a long operation/)).toBeInTheDocument();
+    expect(screen.getByText(/long operation is running/)).toBeInTheDocument();
   });
 
   it('shows a working bridge without an offline warning', async () => {
@@ -375,11 +373,11 @@ describe('Settings bridge diagnostics', () => {
     renderSettings();
 
     expect(await screen.findByText('Working')).toBeInTheDocument();
-    expect(screen.getByText(/running a long operation/)).toBeInTheDocument();
+    expect(screen.getByText(/long operation is running/)).toBeInTheDocument();
     expect(screen.queryByText(/has not checked in/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByText('Change API version'));
-    expect(screen.getByText('Wait for the bridge to finish its current operation before changing the API version.')).toBeInTheDocument();
+    expect(screen.getByText('Wait for the current operation to finish before changing the API version.')).toBeInTheDocument();
     expect(screen.queryByText(/bridge to reconnect/)).not.toBeInTheDocument();
   });
 
@@ -390,7 +388,7 @@ describe('Settings bridge diagnostics', () => {
 
     expect(await screen.findByText('Offline')).toBeInTheDocument();
     await userEvent.click(screen.getByText('Change API version'));
-    expect(screen.getByText('Bring the bridge back online before changing the API version.')).toBeInTheDocument();
+    expect(screen.getByText('Bring the connection back online before changing the API version.')).toBeInTheDocument();
   });
 
   it('shows a degraded status when the relay state is temporarily unavailable', async () => {
@@ -399,11 +397,11 @@ describe('Settings bridge diagnostics', () => {
     renderSettings();
 
     expect(await screen.findByText('Unavailable')).toBeInTheDocument();
-    expect(screen.getByText('Bridge status is temporarily unavailable. Refresh to try again.')).toBeInTheDocument();
-    expect(diagnosticValue('Bridge status')).toHaveTextContent('Unavailable');
+    expect(screen.getByText('Connection status is temporarily unavailable. Refresh to try again.')).toBeInTheDocument();
+    expect(diagnosticValue('Connection status')).toHaveTextContent('Unavailable');
 
     await userEvent.click(screen.getByText('Change API version'));
-    expect(screen.getByText('Bridge status is temporarily unavailable. Refresh status before changing the API version.')).toBeInTheDocument();
+    expect(screen.getByText('Connection status is temporarily unavailable. Refresh status before changing the API version.')).toBeInTheDocument();
   });
 
   it('does not show the relay version before a hosted bridge has paired', async () => {
@@ -416,15 +414,15 @@ describe('Settings bridge diagnostics', () => {
     });
     renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Bridge and API compatibility' })).toBeInTheDocument();
-    expect(diagnosticValue('Bridge version')).toHaveTextContent('—');
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
+    expect(diagnosticValue('DCAT connector version')).toHaveTextContent('—');
   });
 
   it('clears a stale CLI status error when switching to demo mode', async () => {
     vi.spyOn(api, 'refreshCli').mockRejectedValue(new Error('CLI probe failed.'));
     const { rerenderWithMode } = renderSettings({ mode: 'live' });
 
-    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
     expect(await screen.findByText("We couldn't read diagnostics.")).toBeInTheDocument();
 
@@ -434,25 +432,25 @@ describe('Settings bridge diagnostics', () => {
   });
 
   it('keeps the page usable when a background diagnostics poll fails', async () => {
-    vi.mocked(api.health).mockResolvedValueOnce(health).mockRejectedValue(new Error('Poll failed.'));
+    vi.mocked(api.checkBridgeStatus).mockResolvedValueOnce(bridge).mockRejectedValue(new Error('Poll failed.'));
     const { queryClient } = renderSettings();
 
-    expect(await screen.findByRole('heading', { name: 'Local connector and API compatibility' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connection and API compatibility' })).toBeInTheDocument();
     await act(async () => {
-      await queryClient.refetchQueries({ queryKey: ['health'] });
+      await queryClient.refetchQueries({ queryKey: ['bridge-status'] });
     });
 
-    expect(await screen.findByText(/Diagnostics refresh failed: We couldn't read diagnostics\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Diagnostics refresh failed: We couldn't check the connection status\./)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Appearance' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Stored data' })).toBeInTheDocument();
   });
 
   it('shows a full-page error when diagnostics never loaded', async () => {
-    vi.mocked(api.health).mockRejectedValue(new Error('Connector offline.'));
+    vi.mocked(api.checkBridgeStatus).mockRejectedValue(new Error('Connector offline.'));
     renderSettings();
 
-    expect(await screen.findByText("We couldn't read diagnostics.")).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Local connector and API compatibility' })).not.toBeInTheDocument();
+    expect(await screen.findByText("We couldn't check the connection status.")).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Connection and API compatibility' })).not.toBeInTheDocument();
   });
 });
 
@@ -460,6 +458,7 @@ describe('Settings stored data controls', () => {
   beforeEach(() => {
     vi.spyOn(api, 'health').mockResolvedValue(health);
     vi.spyOn(api, 'bridgeStatus').mockResolvedValue(bridge);
+    vi.spyOn(api, 'checkBridgeStatus').mockResolvedValue(bridge);
   });
 
   afterEach(() => {
@@ -508,7 +507,7 @@ describe('Settings stored data controls', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'Erase all local data?' })).toBeInTheDocument();
     expect(within(dialog).getByText('Cached org lists and inventory snapshots')).toBeInTheDocument();
-    expect(within(dialog).getByText(/The bridge installation/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Salesforce CLI authentication/)).toBeInTheDocument();
     expect(onEraseLocalData).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -552,6 +551,7 @@ describe('Settings appearance controls', () => {
   beforeEach(() => {
     vi.spyOn(api, 'health').mockResolvedValue(health);
     vi.spyOn(api, 'bridgeStatus').mockResolvedValue(bridge);
+    vi.spyOn(api, 'checkBridgeStatus').mockResolvedValue(bridge);
   });
 
   afterEach(() => {

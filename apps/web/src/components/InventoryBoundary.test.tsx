@@ -455,7 +455,7 @@ describe('InventoryBoundary progressive state', () => {
 
     const view = render(boundary(false));
 
-    expect(screen.getByRole('alert')).toHaveTextContent("Loading stopped: The bridge didn't respond in time.");
+    expect(screen.getByRole('alert')).toHaveTextContent("Loading stopped: The connection didn't respond in time.");
     expect(screen.queryByRole('img', { name: 'Inventory loading' })).not.toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Inventory still loading' })).not.toBeInTheDocument();
     expect(screen.getByText('Loaded rows')).toBeInTheDocument();
@@ -504,7 +504,7 @@ describe('InventoryBoundary progressive state', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent("Couldn't load the inventory");
-    expect(alert).toHaveTextContent("The bridge didn't respond in time.");
+    expect(alert).toHaveTextContent("The connection didn't respond in time.");
     await userEvent.click(within(alert).getByRole('button', { name: 'Resume loading' }));
     expect(resumeDiscovery).toHaveBeenCalledTimes(1);
     expect(refetch).not.toHaveBeenCalled();

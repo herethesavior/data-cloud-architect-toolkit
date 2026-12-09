@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One-command launcher for the packaged local app. Runs before the bundled
 // connector module so the static UI and bundled web assets are wired up first.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -27,6 +27,13 @@ the browser login). Demo mode needs no org at all.`);
 
 if (!process.argv.includes('--serve-static')) process.argv.push('--serve-static');
 process.env.DCAT_WEB_DIST ??= join(here, '..', 'web');
+
+// The connector reports this in Settings; keep it in step with the package
+// instead of a constant baked into the bundle at build time.
+try {
+  const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8'));
+  if (typeof pkg.version === 'string') process.env.DCAT_VERSION ??= pkg.version;
+} catch { /* built-in fallback applies */ }
 
 const entry = join(here, '..', 'dist', 'dcat.mjs');
 if (!existsSync(entry)) {

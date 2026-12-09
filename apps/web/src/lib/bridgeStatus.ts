@@ -1,6 +1,7 @@
 import { BRIDGE_PROBE_MAX_TIMEOUT_MS } from '@dcat/core';
 import type { BridgeStatus } from '@dcat/core';
 import { api } from './api.ts';
+import { isHosted } from './hosted.ts';
 import { formatUpdatedAt, safeDateText } from './inventory.ts';
 
 /**
@@ -22,7 +23,19 @@ export function bridgeLastSeenText(status: BridgeStatus | undefined, now = Date.
 
 export function bridgeLastSeenTitle(status: BridgeStatus | undefined): string | undefined {
   if (!status?.paired || !status.lastSeenAt || status.relay === 'connected') return undefined;
-  return `Bridge last checked in ${safeDateText(status.lastSeenAt)}`;
+  return `Connection last checked in ${safeDateText(status.lastSeenAt)}`;
+}
+
+/**
+ * The one explicit "Refresh status" behaviour for both builds: hosted wakes
+ * the bridge with the two-probe liveness check, local re-runs the installed
+ * CLI probe and reads the fresh snapshot. Callers write the result to the
+ * shared cache identically either way.
+ */
+export async function refreshBridgeDiagnostics(signal?: AbortSignal): Promise<BridgeStatus> {
+  if (isHosted()) return checkBridgeStatusWithWake({ signal });
+  const cli = await api.refreshCli();
+  return { ...(await api.bridgeStatus()), cli };
 }
 
 /** A paired bridge that is not known to be alive needs an explicit wake-up. */

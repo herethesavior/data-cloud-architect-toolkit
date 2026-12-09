@@ -6,14 +6,12 @@ import { api, ApiError } from '../lib/api.ts';
 import {
   bridgeLastSeenText,
   bridgeLastSeenTitle,
-  bridgeStatusPollIntervalMs,
-  checkBridgeStatusWithWake,
   preserveBridgeRepairFlag,
+  refreshBridgeDiagnostics,
 } from '../lib/bridgeStatus.ts';
-import { isHosted } from '../lib/hosted.ts';
 import { orgsQueryOptions } from '../lib/queryPersistence.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
-import { invalidateBridgeState, invalidateDiagnosticsState, orgsQueryKey } from '../lib/workspace.ts';
+import { invalidateBridgeState, orgsQueryKey } from '../lib/workspace.ts';
 import type { WorkspaceMode } from '../lib/workspace.ts';
 import { EmptyState, ErrorState, LoadingState } from '../components/DataStates.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -81,16 +79,15 @@ function Step({ number, title, description, badge, action, children }: StepProps
   );
 }
 
-function setupLabel(status: BridgeStatus | undefined, hosted: boolean, installed: boolean | null): string {
+function setupLabel(status: BridgeStatus | undefined, installed: boolean | null): string {
   if (status === undefined) return 'Checking...';
-  if (hosted && !status.paired) return 'Bridge not paired';
+  if (!status.paired) return 'Not paired';
   if (installed === false || status.cli.installed === false) return 'SF CLI missing';
-  if (!hosted) return 'SF CLI ready';
   if (status.relay === 'unavailable') return 'Status unavailable';
-  if (status.relay === 'stale') return 'Bridge offline';
-  if (status.relay === 'working') return 'Bridge working';
-  if (status.relay === 'waiting') return 'Waiting for bridge';
-  return 'Bridge connected';
+  if (status.relay === 'stale') return 'Connection offline';
+  if (status.relay === 'working') return 'Connection working';
+  if (status.relay === 'waiting') return 'Waiting for connection';
+  return 'Connected';
 }
 
 interface SetupNotice {
@@ -103,8 +100,8 @@ interface SetupNotice {
 }
 
 /** One state-appropriate card: never stack competing update and recovery steps. */
-function setupNotice(status: BridgeStatus, hosted: boolean): SetupNotice | null {
-  if (!hosted || !status.paired) return null;
+function setupNotice(status: BridgeStatus): SetupNotice | null {
+  if (!status.paired) return null;
   if (status.relay === 'unavailable') {
     return {
       tone: 'warning',
@@ -167,7 +164,6 @@ export function OrgConnections({
   onRestoreOrg,
 }: OrgConnectionsProps) {
   const queryClient = useQueryClient();
-  const hosted = isHosted();
   const demo = mode === 'demo';
   const [newAlias, setNewAlias] = useState('my-data360-org');
   const [instanceUrl, setInstanceUrl] = useState('');
@@ -190,45 +186,39 @@ export function OrgConnections({
     queryKey: ['bridge-status'],
     queryFn: async ({ signal }) => preserveBridgeRepairFlag(
       queryClient.getQueryData<BridgeStatus>(['bridge-status']),
-      hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
+      await api.checkBridgeStatus({ signal }),
     ),
     // Demo mode never reads bridge status; a live-mode cache entry must not
     // leak into the demo view or fire needless checks.
     enabled: !demo,
-    // In hosted live mode the App root is the single poller. A second observer
-    // here would add overlapping liveness checks and could overwrite an explicit
-    // Refresh status with a result that started before the click.
-    refetchInterval: hosted ? false : (query) => bridgeStatusPollIntervalMs(query.state.data),
+    // The App root is the single poller in both builds. A second observer
+    // here would add overlapping liveness checks and could overwrite an
+    // explicit Refresh status with a result that started before the click.
+    refetchInterval: false,
   });
-  // The App root also observes the mode-scoped org list. In hosted live mode,
-  // only start this observer once a bridge is paired so a second org.list cannot
-  // be enqueued after a connect request and delay the first inventory load.
-  // Demo mode uses fixtures, so it never needs this guard.
+  // The App root also observes the mode-scoped org list. In live mode, only
+  // start this observer once the connection reports paired so a second
+  // org.list cannot be enqueued after a connect request and delay the first
+  // inventory load. Demo mode uses fixtures, so it never needs this guard.
   const bridgeStatus = bridgeStatusQuery.data;
   const orgsQuery = useQuery({
     queryKey: orgsQueryKey(mode),
     queryFn: ({ signal }) => api.orgs({ signal }),
-    enabled: !hosted || demo || bridgeStatus?.mode === 'demo' || bridgeStatus?.paired === true,
-    ...orgsQueryOptions(hosted),
+    enabled: demo || bridgeStatus?.mode === 'demo' || bridgeStatus?.paired === true,
+    ...orgsQueryOptions(),
   });
 
   const invalidateSetup = () => invalidateBridgeState(queryClient);
 
   const refreshStatus = useMutation({
-    mutationFn: async () => {
-      // Hosted status wakes the bridge long-poll; local status re-runs the CLI probe.
-      if (hosted) return checkBridgeStatusWithWake();
-      await api.refreshCli();
-      return api.bridgeStatus();
-    },
+    mutationFn: () => refreshBridgeDiagnostics(),
     onSuccess: async (next) => {
       // A passive status read already in flight can resolve after this mutation
       // and overwrite the checked result. Cancel it before writing the snapshot.
       await queryClient.cancelQueries({ queryKey: ['bridge-status'] });
       queryClient.setQueryData<BridgeStatus>(['bridge-status'], next);
       setSetupError('');
-      if (hosted) void queryClient.invalidateQueries({ queryKey: ['health'] });
-      else invalidateDiagnosticsState(queryClient);
+      void queryClient.invalidateQueries({ queryKey: ['health'] });
     },
     onError: (error: Error) => {
       const described = describeError(error, 'setup');
@@ -332,17 +322,16 @@ export function OrgConnections({
 
   const status = bridgeStatusQuery.data;
   const cliInstalled = status?.cli.installed ?? null;
-  const bridgeReady = hosted
-    ? Boolean(status?.paired && (status.relay === 'connected' || status.relay === 'working') && status.cli.installed)
-    : Boolean(status?.cli.installed);
-  const setupState = setupLabel(status, hosted, cliInstalled);
-  const bridgeOffline = hosted && Boolean(status?.paired)
+  const bridgeReady = Boolean(
+    status?.paired && (status.relay === 'connected' || status.relay === 'working') && status.cli.installed,
+  );
+  const setupState = setupLabel(status, cliInstalled);
+  const bridgeOffline = Boolean(status?.paired)
     && (status?.relay === 'stale' || status?.relay === 'unavailable' || status?.relay === 'waiting');
-  const notice = status && !demo ? setupNotice(status, hosted) : null;
+  const notice = status && !demo ? setupNotice(status) : null;
   // The session mode is authoritative; a cached bridge payload can briefly
   // describe the previous mode after a switch.
-  const liveMode = hosted && mode === 'live';
-  // Hosted refresh reads the relay snapshot; local refresh re-runs the installed CLI.
+  const liveMode = mode === 'live';
   const statusRefreshLabel = 'Refresh status';
   // The shared cache can briefly contain fixtures from a prior mode switch.
   const candidateOrgs = (orgsQuery.data ?? []).filter(
@@ -356,7 +345,10 @@ export function OrgConnections({
   // `isFetching` covers both the first load and the refetch after a mode switch,
   // when the shared cache was seeded with an empty list and `isPending` is false.
   const orgListChecking = orgsQuery.isFetching;
-  const orgListReady = !orgListChecking && !orgsQuery.isError;
+  // In live mode the org list stays gated until the connection status first
+  // settles; reporting ready earlier would flash Step 3's locked state.
+  const orgListReady = !orgListChecking && !orgsQuery.isError
+    && (demo || status !== undefined || bridgeStatusQuery.isError);
 
   useEffect(() => {
     if (confirmingAlias && !activeOrgs.some((org) => org.alias === confirmingAlias)) {
@@ -377,7 +369,6 @@ export function OrgConnections({
   };
   const instanceError = validateInstanceUrl(instanceUrl);
   const aliasError = aliasPattern.test(newAlias) ? null : 'Use letters, numbers, dots, dashes, underscores, or @.';
-  const installCommand = status?.pairing?.installCommand ?? 'npx -y @dcat-toolkit/bridge@latest setup --relay <site-url> --code <code>';
   const loginCommand = `sf org login web --alias ${newAlias} --set-default${
     instanceUrl.trim() && !instanceError ? ` --instance-url ${instanceUrl.trim()}` : ''
   }${loginBrowser ? ` --browser ${loginBrowser}` : ''}`;
@@ -488,12 +479,10 @@ export function OrgConnections({
         title="Connect an org"
         description={demo
           ? 'Demo mode uses labelled sample data. Salesforce CLI, the bridge, and org connection are not needed.'
-          : hosted
-            ? 'Set up the local SF CLI bridge once, connect your Salesforce org, then read its inventory here.'
-            : 'Use the Salesforce CLI already installed on this computer, connect your Salesforce org, then read its inventory here.'}
+          : 'Set up Salesforce CLI on this computer, connect your Salesforce org, then read its inventory here.'}
         meta={
-          <Badge tone={demo ? 'neutral' : hosted ? 'brand' : 'neutral'} dot>
-            {demo ? 'Demo mode' : hosted ? 'Live via local bridge' : 'Local Salesforce CLI'}
+          <Badge tone={demo ? 'neutral' : 'brand'} dot>
+            {demo ? 'Demo mode' : 'Live mode'}
           </Badge>
         }
       />
@@ -504,20 +493,18 @@ export function OrgConnections({
           title="Set up SF CLI"
           description={demo
             ? 'Not needed in demo mode. Sample metadata is already available.'
-            : hosted
-              ? 'Install DCAT Bridge on this computer. It opens an outbound connection to this site and runs the Salesforce CLI locally.'
-              : 'DCAT uses the Salesforce CLI already installed on this computer.'}
+            : 'DCAT uses the Salesforce CLI on this computer. Your credentials never leave it.'}
           badge={demo
             ? <Badge tone="neutral" dot>Not needed in demo</Badge>
             : <>
                 <Badge tone={bridgeReady ? 'success' : setupState === 'Checking...' ? 'neutral' : 'warning'} dot>
                   {setupState}
                 </Badge>
-                {!demo && ((hosted && status?.agentVersion) || status?.cli.version) ? (
+                {!demo && (status?.agentVersion || status?.cli.version) ? (
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
-                    {hosted && status?.agentVersion ? (
-                      <span title={bridgeOffline ? 'Last reported bridge version' : 'Installed DCAT bridge version'}>
-                        Bridge <span className="mono text-ink">v{status.agentVersion}</span>
+                    {status?.agentVersion ? (
+                      <span title={bridgeOffline ? 'Last reported connector version' : 'Installed DCAT connector version'}>
+                        Connector <span className="mono text-ink">v{status.agentVersion}</span>
                         {bridgeOffline ? <span className="ml-1 text-ink-soft">(last reported)</span> : null}
                       </span>
                     ) : null}
@@ -552,7 +539,7 @@ export function OrgConnections({
               Switch to live mode to set up a real org.
             </p>
           ) : null}
-          {!demo && bridgeStatusQuery.isPending ? <LoadingState label={hosted ? 'Checking the local bridge...' : 'Checking the local connector...'} /> : null}
+          {!demo && bridgeStatusQuery.isPending ? <LoadingState label="Checking the connection..." /> : null}
           {!demo && bridgeStatusQuery.isError ? (
             <ErrorState
               message={describeError(bridgeStatusQuery.error, 'bridge').message}
@@ -562,7 +549,7 @@ export function OrgConnections({
             />
           ) : null}
 
-          {!demo && status && hosted && !status.paired && status.pairing ? (
+          {!demo && status && !status.paired && status.pairing ? (
             <div className="space-y-3">
               <div className="rounded-lg border border-line bg-surface-alt p-4">
                 <p className="label-xs">One-time pairing code</p>
@@ -622,12 +609,10 @@ export function OrgConnections({
             </Button>
           ) : null}
 
-          {!demo && status && !status.cli.installed && (!hosted || status.paired) ? (
+          {!demo && status && !status.cli.installed && status.paired ? (
             <div className="rounded-lg border border-line bg-surface-alt p-4 text-sm text-ink-soft">
               <p className="font-medium text-ink">One-time setup: install Salesforce CLI</p>
-              <p className="mt-1">{hosted
-                ? <>Run this command on the computer running the bridge, then click <span className="font-medium text-ink">Refresh status</span> above:</>
-                : <>Run this command in any terminal, then click <span className="font-medium text-ink">Refresh status</span> above:</>}</p>
+              <p className="mt-1">Run this command, then click <span className="font-medium text-ink">Refresh status</span> above:</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <code className="mono min-w-0 flex-1 overflow-x-auto rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
                   {cliInstallCommand}
@@ -814,7 +799,7 @@ export function OrgConnections({
             <EmptyState
               icon="plug"
               title="Finish setup to view live inventory"
-              description="Connect the local bridge in step 1, then authenticate an org in step 2. Demo mode works without setup."
+              description="Set up Salesforce CLI in step 1, then authenticate an org in step 2. Demo mode works without setup."
             />
           ) : null}
           {orgListReady && inventoryLocked && bridgeReady ? (

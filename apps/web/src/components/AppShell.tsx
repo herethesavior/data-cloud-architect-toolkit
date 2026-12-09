@@ -6,7 +6,6 @@ import type { Page } from '../navigation.ts';
 import { buildCommandResults } from '../lib/commandSearch.ts';
 import type { CommandResult } from '../lib/commandSearch.ts';
 import { trapDialogFocus } from '../lib/focusTrap.ts';
-import { isHosted } from '../lib/hosted.ts';
 import { getSidebarCollapsed, setSidebarCollapsed } from '../lib/preferences.ts';
 import { workspaceBadge } from '../lib/workspace.ts';
 import type { WorkspaceContext, WorkspaceMode } from '../lib/workspace.ts';
@@ -193,7 +192,6 @@ export function AppShell({
   onSelectSearchResult,
   children,
 }: AppShellProps) {
-  const hosted = isHosted();
   const [menuOpen, setMenuOpen] = useState(false);
   // The mobile nav is display:none at desktop widths. Leaving it mounted
   // across a resize would trap keyboard focus in an invisible dialog, so
@@ -319,22 +317,20 @@ export function AppShell({
           <div className="rounded-lg bg-surface-alt p-3">
             <div
               className="sidebar-footer-heading flex items-center gap-2 text-ink-soft"
-              title={hosted ? 'Hosted edition - read-only metadata' : 'Local-first - read-only metadata'}
+              title="Local-first - read-only metadata"
             >
               <Icon name="shield" size={16} />
-              <p className="label-xs sidebar-label">{hosted ? 'Hosted edition' : 'Local-first'}</p>
+              <p className="label-xs sidebar-label">Local-first</p>
               {sidebarCollapsed ? (
-                <span className="sr-only">{hosted ? 'Hosted edition' : 'Local-first'}</span>
+                <span className="sr-only">Local-first</span>
               ) : null}
             </div>
             <p className="sidebar-label mt-1.5 text-xs text-ink-soft">
-              {hosted
-                ? 'Read-only metadata. Typed operations go to your local SF CLI bridge.'
-                : 'Read-only metadata. Credentials stay in your Salesforce CLI.'}
+              Read-only metadata. Credentials stay in Salesforce CLI on your computer.
             </p>
           </div>
           <p className="sidebar-label mt-3 text-[11px] text-ink-faint">
-            {hosted ? 'v0.1 · Hosted workbench' : 'v0.1 · Local-first workbench'}
+            Local-first workbench
           </p>
         </div>
       </aside>

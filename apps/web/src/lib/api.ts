@@ -473,7 +473,10 @@ async function legacyInventory(
 /**
  * Only a missing progressive endpoint may fall back; transport and relay
  * failures must surface. Match on codes so a copy change cannot silently
- * disable the legacy path.
+ * disable the legacy path. Each transport signals a missing endpoint with
+ * its own code: a local route 404s (NOT_FOUND), while a hosted bridge
+ * rejects the unknown operation as INVALID_ARGUMENT — a hosted NOT_FOUND
+ * means something else (e.g. a relay mismatch) and must surface.
  */
 function isUnsupportedProgressiveError(error: unknown, hostedLive: boolean): boolean {
   if (!(error instanceof ApiError)) return false;
@@ -522,7 +525,9 @@ async function bridgeStatus(): Promise<BridgeStatus> {
     working: false,
     canRepairPairing: false,
     pairing: null,
-    agentVersion: null,
+    // The local connector is the agent in this mode; report its real version
+    // so diagnostics render the same version row as a paired hosted bridge.
+    agentVersion: health.version,
     latestVersion: null,
     updateAvailable: false,
     selfUpdateSupported: false,
@@ -542,13 +547,16 @@ export const api = {
         compatibility: status.compatibility ?? createApiVersionStatus(),
       };
     }
-    return request<ConnectorHealth>('/api/health');
+    return request<ConnectorHealth>('/api/health', { timeoutMs: SESSION_TIMEOUT_MS });
   },
   orgs: async (options: { signal?: AbortSignal } = {}): Promise<OrgSummary[]> => {
     if (isHosted() && !await hostedUsesFixtures()) {
       return normalizeOrgs(await relayCall<OrgSummary[]>({ operation: 'org.list' }, options.signal));
     }
-    return normalizeOrgs(await request<OrgSummary[]>('/api/orgs', { signal: options.signal }));
+    return normalizeOrgs(await request<OrgSummary[]>('/api/orgs', {
+      signal: options.signal,
+      timeoutMs: RELAY_OPERATION_TIMEOUT_MS['org.list'],
+    }));
   },
   org: async (alias: string): Promise<OrgSummary> => {
     if (isHosted() && !await hostedUsesFixtures()) {
@@ -557,7 +565,9 @@ export const api = {
       if (!found) throw new ApiError('ORG_NOT_FOUND', 'Org alias is not authenticated.');
       return found;
     }
-    return normalizeOrg(await request<OrgSummary>(`/api/orgs/${encodeURIComponent(alias)}`));
+    return normalizeOrg(await request<OrgSummary>(`/api/orgs/${encodeURIComponent(alias)}`, {
+      timeoutMs: RELAY_OPERATION_TIMEOUT_MS['org.list'],
+    }));
   },
   inventory: async (alias: string, options: InventoryRequestOptions = {}): Promise<InventorySnapshot> => {
     const hostedLive = isHosted() && !await hostedUsesFixtures();
@@ -627,14 +637,17 @@ export const api = {
     if (isHosted() && !await hostedUsesFixtures()) {
       return normalizeOrgs(await relayCall<OrgSummary[]>({ operation: 'org.list' }, options.signal));
     }
-    return normalizeOrgs(await postJson<OrgSummary[]>('/api/orgs/refresh', {}, { signal: options.signal }));
+    return normalizeOrgs(await postJson<OrgSummary[]>('/api/orgs/refresh', {}, {
+      signal: options.signal,
+      timeoutMs: RELAY_OPERATION_TIMEOUT_MS['org.list'],
+    }));
   },
   refreshCli: async (): Promise<CliStatus> => {
     if (isHosted()) {
       const status = await bridgeStatus();
       return status.cli;
     }
-    return postJson<CliStatus>('/api/cli/refresh', {});
+    return postJson<CliStatus>('/api/cli/refresh', {}, { timeoutMs: RELAY_OPERATION_TIMEOUT_MS['cli.status'] });
   },
   /**
    * Liveness check used by the UI. The hosted relay wakes the bridge's held
@@ -656,7 +669,7 @@ export const api = {
   },
   compatibility: async (): Promise<ApiVersionStatus> => {
     if (isHosted()) return (await bridgeStatus()).compatibility ?? createApiVersionStatus();
-    return request<ApiVersionStatus>('/api/compatibility');
+    return request<ApiVersionStatus>('/api/compatibility', { timeoutMs: SESSION_TIMEOUT_MS });
   },
   setCompatibility: async (selection: ApiVersionSelection): Promise<ApiVersionStatus> => {
     if (isHosted()) {
@@ -665,7 +678,9 @@ export const api = {
       }
       return relayCall<ApiVersionStatus>({ operation: 'compatibility.set', selection });
     }
-    return postJson<ApiVersionStatus>('/api/compatibility', selection);
+    return postJson<ApiVersionStatus>('/api/compatibility', selection, {
+      timeoutMs: RELAY_OPERATION_TIMEOUT_MS['compatibility.set'],
+    });
   },
   setMode: async (
     mode: 'live' | 'demo',
@@ -674,6 +689,7 @@ export const api = {
     const result = await postJson<{ mode: 'live' | 'demo' }>(
       '/api/mode',
       options.erase ? { mode, erase: true } : { mode },
+      { timeoutMs: RELAY_OPERATION_TIMEOUT_MS['mode.set'] },
     );
     clearCachedSession();
     return result;
@@ -700,7 +716,7 @@ export const api = {
       alias,
       ...(instanceUrl ? { instanceUrl } : {}),
       ...(browser ? { browser } : {}),
-    }, { signal: options.signal });
+    }, { signal: options.signal, timeoutMs: RELAY_OPERATION_TIMEOUT_MS['org.connect'] });
     return normalizeOrg({ ...connected, instanceUrl: connected.instanceUrl ?? instanceUrl ?? null });
   },
   bridgeStatus,

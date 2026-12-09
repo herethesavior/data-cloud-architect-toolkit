@@ -48,11 +48,17 @@ jobs:
       - name: Hosted E2E
         run: npm run test:e2e:hosted
 
+      - name: Local static E2E (packaged app)
+        run: npm run test:e2e:local-static
+
       - name: Build Pages bundle
         run: npm run build:pages
 
       - name: Build bridge package
         run: npm run build:bridge
+
+      - name: Build local app package
+        run: npm run build:local
 
       - name: Worker dry run
         run: npm run worker:dry-run

@@ -176,7 +176,8 @@ Large orgs can exceed the relay's 5 MiB response cap. The fix is split between t
 | `npm test` | Vitest unit and integration tests. |
 | `npm run test:e2e:local` | Playwright suite against the mocked local connector. |
 | `npm run test:e2e:hosted` | Playwright suite for pairing, connect, and hosted inventory. |
-| `npm run build` | Local UI build plus Pages worker output. |
+| `npm run build` | Local UI build into `apps/web/dist-local`. |
+| `npm start` | Rebuild the local UI if stale, then serve it from the connector. |
 | `npm run build:pages` | Hosted UI assets, `_worker.js`, and asset ignore file. |
 | `npm run build:bridge` | Bundle the publishable bridge CLI. |
 | `npm run worker:dry-run` | Verify the Wrangler bundle and bindings. |

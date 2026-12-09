@@ -9,7 +9,11 @@ import { isWorkspaceContextId } from './workspace.ts';
 /** Persisted snapshots expire after a week; the UI's stale threshold is much shorter. */
 export const PERSISTED_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 // v3: snapshots gained the segments family; old caches are schema-stale.
-export const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v3';
+// Bump this in the same change that alters the InventorySnapshot shape or
+// its defaults; main.tsx derives the restore buster from the same constant
+// so the storage key and buster can never drift apart.
+export const PERSISTED_CACHE_VERSION = 'v3';
+export const PERSISTED_CACHE_KEY = `dcat.inventory-cache.${PERSISTED_CACHE_VERSION}`;
 
 /** Options for the two data sets that are allowed to survive a reload. */
 export const persistedQueryOptions = {
@@ -21,14 +25,14 @@ export const persistedQueryOptions = {
 } as const;
 
 /**
- * Before a hosted bridge pairs, `org.list` is expected to fail. Auto-retry would
- * enqueue another relay operation on a timer, and a late retry can land between
- * `org.connect` and the first inventory load and block the dashboard.
+ * Both builds share one org-list policy. Before a hosted bridge pairs,
+ * `org.list` is expected to fail; auto-retry would enqueue another relay
+ * operation on a timer, and a late retry can land between `org.connect` and
+ * the first inventory load. Local reads use the same no-retry rule so the
+ * error surface (with its explicit Retry action) appears identically.
  */
-export function orgsQueryOptions(hosted: boolean) {
-  return hosted
-    ? { ...persistedQueryOptions, retry: false, retryOnMount: false }
-    : persistedQueryOptions;
+export function orgsQueryOptions() {
+  return { ...persistedQueryOptions, retry: false, retryOnMount: false };
 }
 
 type StringStorage = {

@@ -6,6 +6,7 @@ import { App } from './App.tsx';
 import {
   dcatPersister,
   PERSISTED_CACHE_MAX_AGE,
+  PERSISTED_CACHE_VERSION,
   shouldPersistQuery,
 } from './lib/queryPersistence.ts';
 import '@xyflow/react/dist/style.css';
@@ -34,7 +35,10 @@ createRoot(root).render(
       persistOptions={{
         persister: dcatPersister,
         maxAge: PERSISTED_CACHE_MAX_AGE,
-        buster: `${import.meta.env.MODE}-v3`,
+        // The suffix records which behaviour the bundle was built with, so
+        // scripts/ensure-local-web.mjs can prove a bundle is local-mode
+        // (production + not hosted) rather than guessing from MODE alone.
+        buster: `${import.meta.env.MODE}-${PERSISTED_CACHE_VERSION}-${__DCAT_BUILD_KIND__}`,
         dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
       }}
     >

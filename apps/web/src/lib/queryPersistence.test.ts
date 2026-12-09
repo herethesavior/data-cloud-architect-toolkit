@@ -58,11 +58,7 @@ describe('inventory cache persistence', () => {
 });
 
 describe('org list query options', () => {
-  it('disables auto-retry for the hosted org list so a late retry cannot block inventory', () => {
-    expect(orgsQueryOptions(true)).toMatchObject({ retry: false, retryOnMount: false });
-  });
-
-  it('keeps retry available for the local org list', () => {
-    expect(orgsQueryOptions(false)).not.toHaveProperty('retry');
+  it('disables auto-retry in both builds so a late retry cannot block inventory', () => {
+    expect(orgsQueryOptions()).toMatchObject({ retry: false, retryOnMount: false });
   });
 });

@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { assessLocalBuild, localBuildInputs } from './ensure-local-web.mjs';
 
 export function parseVersion(text) {
   const match = /v?(\d+)\.(\d+)\.(\d+)/.exec(text ?? '');
@@ -100,7 +101,9 @@ async function main() {
   const sfPath = salesforceCliPath();
   const free = await portIsFree(port);
   const hasNodeModules = existsSync(join(root, 'node_modules'));
-  const hasBuild = existsSync(join(root, 'apps', 'web', 'dist', 'index.html'));
+  // Same freshness rule as `npm start`: an existing but stale or hosted-mode
+  // build does not count as ready.
+  const hasBuild = assessLocalBuild(join(root, 'apps', 'web', 'dist-local'), localBuildInputs(root)).fresh;
 
   const lines = [
     ['Node.js', node],
@@ -112,8 +115,8 @@ async function main() {
       ? { level: 'ok', message: `Port ${port} is free for the local app.` }
       : { level: 'warn', message: `Port ${port} is already in use. Stop the other app, or choose another port (see the Getting Started guide).` }],
     ['Local build', hasBuild
-      ? { level: 'ok', message: 'The built app is ready in apps/web/dist.' }
-      : { level: 'warn', message: 'No built app yet. That is normal on a first run; the build step below creates it.' }],
+      ? { level: 'ok', message: 'The built app is ready in apps/web/dist-local.' }
+      : { level: 'warn', message: 'No usable built app yet (missing, stale, or wrong mode). That is normal on a first run; the build step below creates it.' }],
   ];
 
   console.log('DCAT setup check (local mode)\n');

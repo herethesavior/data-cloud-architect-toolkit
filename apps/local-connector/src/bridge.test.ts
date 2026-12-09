@@ -324,6 +324,13 @@ describe('executeRelayOperation', () => {
 
   it('refuses a caller-supplied session id that belongs to another org', async () => {
     const state = createState();
+    // Both aliases must authenticate so the refusal comes from the session
+    // ownership check, not the org lookup that runs before it.
+    const orgSummary = (alias: string) => ({
+      alias, username: null, orgId: null, environment: 'sandbox' as const,
+      connectedStatus: 'Connected', isDefault: alias === 'demo-uat', isDevHub: false, source: 'salesforce-cli' as const,
+    });
+    state.orgsCache = { at: Date.now(), orgs: [orgSummary('demo-uat'), orgSummary('demo-alt')] };
     await expect(operation(state, {
       operation: 'inventory.start',
       alias: 'demo-uat',

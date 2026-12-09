@@ -7,7 +7,7 @@ import type {
   RelayTask,
 } from '@dcat/core';
 import { relayOperationSchema } from '@dcat/core';
-import { fetchTransformBundle, validateTransformId } from '@dcat/data360-api';
+import { createUnsupportedTransformBundle, fetchTransformBundle, validateTransformId } from '@dcat/data360-api';
 import { CliError, safeErrorMessage, validateAlias } from '@dcat/salesforce-cli';
 import {
   createBridgeLogger,
@@ -24,7 +24,7 @@ import { getDiscoverySession, startDiscoverySession, suspendDiscoverySessions } 
 import { resolveTransformContext } from './transform-context.ts';
 import { refreshCliStatus, setApiVersionSelection } from './state.ts';
 import type { AppState } from './state.ts';
-import { invalidateOrgState, resolveInventory, resolveOrgs } from './routes/orgs.ts';
+import { invalidateOrgState, resolveConnectedOrg, resolveInventory, resolveOrgs } from './routes/orgs.ts';
 
 export { createInventoryProgressReporter, INVENTORY_HEARTBEAT_MS };
 
@@ -194,7 +194,9 @@ async function findOrg(state: AppState, alias: string): Promise<OrgSummary> {
   const safeAlias = validateAlias(alias);
   const orgs = await resolveOrgs(state);
   const org = orgs.find((entry) => entry.alias === safeAlias);
-  if (!org) throw new CliError('INVALID_ARGUMENT', 'Select an authenticated org first.');
+  // Match the local routes' code so both transports surface the same
+  // org-not-found copy instead of a generic invalid-argument error.
+  if (!org) throw new CliError('ORG_NOT_FOUND', 'Org alias is not authenticated.');
   return org;
 }
 
@@ -224,22 +226,7 @@ async function executeRelayOperationWithHandoff(
       const alias = validateAlias(task.alias);
       await state.cli.loginOrg(alias, task.instanceUrl, task.browser);
       invalidateOrgState(state);
-      // `loginOrg` can finish as soon as the CLI writes the authorization, so
-      // use the fast local listing to answer instead of a slow network probe.
-      const local = await state.cli.listOrgsLocal().catch(() => []);
-      const connected = local.find((entry) => entry.alias === alias);
-      if (connected) return done({ ...connected, connectedStatus: 'Connected' } satisfies OrgSummary);
-      const orgs = await resolveOrgs(state, true);
-      return done(orgs.find((entry) => entry.alias === alias) ?? {
-        alias,
-        username: null,
-        orgId: null,
-        environment: 'unknown',
-        connectedStatus: 'Connected',
-        isDefault: true,
-        isDevHub: false,
-        source: 'salesforce-cli',
-      } satisfies OrgSummary);
+      return done(await resolveConnectedOrg(state, alias));
     }
     case 'inventory.get': {
       const org = await findOrg(state, task.alias);
@@ -268,8 +255,13 @@ async function executeRelayOperationWithHandoff(
       const id = validateTransformId(task.id);
       const org = await findOrg(state, alias);
       const context = await resolveTransformContext(state, org, id, task.apiVersion);
+      // Mirror the local route: an unresolvable version is an informative
+      // unsupported bundle seeded from inventory, not a load failure.
       if (!context.apiVersion) {
-        throw new CliError('UNEXPECTED_RESPONSE', 'No API version is available for this org.');
+        return done(createUnsupportedTransformBundle(
+          context.seed,
+          'No API version is available for this org, so transform detail endpoints were not requested.',
+        ));
       }
       return done(await fetchTransformBundle({
         client: state.cli,

@@ -161,8 +161,21 @@ describe('local connector API', () => {
     await app.close();
   });
 
-  it('saves a curated API version behind the session token', async () => {
+  it('refuses to change the API version in demo mode', async () => {
     const app = await demoApp();
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/api/compatibility',
+      payload: { mode: 'specific', version: '68.0' },
+      headers: { ...localHeaders, 'x-dcat-token': 'phase1-test-token' },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ error: { code: 'INVALID_ARGUMENT' } });
+    await app.close();
+  });
+
+  it('saves a curated API version behind the session token', async () => {
+    const app = await buildApp({ config: testConfig('live'), runner: liveCliRunner() });
     const unauthenticated = await app.inject({
       method: 'POST',
       url: '/api/compatibility',

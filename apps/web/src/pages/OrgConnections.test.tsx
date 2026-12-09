@@ -118,15 +118,15 @@ describe('OrgConnections connect wizard', () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     renderOrgConnections();
 
-    expect(await screen.findByTitle('Installed DCAT bridge version')).toHaveTextContent('v0.1.4');
+    expect(await screen.findByTitle('Installed DCAT connector version')).toHaveTextContent('v0.1.4');
     expect(screen.getByTitle('Installed Salesforce CLI version')).toHaveTextContent('v2.116.6');
   });
 
-  it('shows only the SF CLI version in local setup', async () => {
+  it('shows both installed versions in local setup', async () => {
     renderOrgConnections();
 
-    expect(await screen.findByTitle('Installed Salesforce CLI version')).toHaveTextContent('v2.116.6');
-    expect(screen.queryByTitle('Installed DCAT bridge version')).not.toBeInTheDocument();
+    expect(await screen.findByTitle('Installed DCAT connector version')).toHaveTextContent('v0.1.4');
+    expect(screen.getByTitle('Installed Salesforce CLI version')).toHaveTextContent('v2.116.6');
   });
 
   it('offers a copyable Salesforce CLI install command in local setup when missing', async () => {
@@ -140,13 +140,13 @@ describe('OrgConnections connect wizard', () => {
     expect(screen.getByRole('button', { name: 'Connect org' })).toBeDisabled();
   });
 
-  it('does not show a bridge version before a hosted bridge has paired', async () => {
+  it('does not show a connector version before a hosted bridge has paired', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     vi.mocked(api.bridgeStatus).mockResolvedValue(status({ paired: false, agentVersion: null, relay: 'waiting' }));
     renderOrgConnections();
 
     expect(await screen.findByTitle('Installed Salesforce CLI version')).toHaveTextContent('v2.116.6');
-    expect(screen.queryByTitle('Installed DCAT bridge version')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Installed DCAT connector version')).not.toBeInTheDocument();
   });
 
   it('does not blame SF CLI before a hosted bridge has paired', async () => {
@@ -158,7 +158,7 @@ describe('OrgConnections connect wizard', () => {
     }));
     renderOrgConnections();
 
-    expect(await screen.findByText('Bridge not paired')).toBeInTheDocument();
+    expect(await screen.findByText('Not paired')).toBeInTheDocument();
     expect(screen.queryByText('SF CLI missing')).not.toBeInTheDocument();
   });
 
@@ -196,7 +196,7 @@ describe('OrgConnections connect wizard', () => {
     expect(await screen.findByText('The bridge stopped responding.')).toBeInTheDocument();
     expect(screen.queryByText(/Bridge update available/)).not.toBeInTheDocument();
     expect(screen.queryByText('npm install -g @dcat-toolkit/bridge@latest')).not.toBeInTheDocument();
-    expect(screen.getByTitle('Last reported bridge version')).toHaveTextContent('v0.1.8');
+    expect(screen.getByTitle('Last reported connector version')).toHaveTextContent('v0.1.8');
     expect(screen.getByText('npx -y @dcat-toolkit/bridge@latest start')).toBeInTheDocument();
   });
 
@@ -258,7 +258,7 @@ describe('OrgConnections connect wizard', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
 
-    expect(await screen.findByText('Bridge connected')).toBeInTheDocument();
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
     expect(check).toHaveBeenCalledTimes(2);
     expect(check).toHaveBeenLastCalledWith({ timeoutMs: BRIDGE_PROBE_MAX_TIMEOUT_MS });
     expect(screen.queryByRole('button', { name: 'Create new pairing code' })).not.toBeInTheDocument();
@@ -303,7 +303,7 @@ describe('OrgConnections connect wizard', () => {
     expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled();
 
     resolveSecond(status({ relay: 'connected' }));
-    expect(await screen.findByText('Bridge connected')).toBeInTheDocument();
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
   });
 
   it('shows the one-time pairing command and keeps Connect org locked when hosted setup is pending', async () => {
@@ -349,7 +349,7 @@ describe('OrgConnections connect wizard', () => {
     }));
     renderOrgConnections();
 
-    expect(await screen.findByText('Bridge working')).toBeInTheDocument();
+    expect(await screen.findByText('Connection working')).toBeInTheDocument();
     expect(screen.getByText(/running a long operation/)).toBeInTheDocument();
     expect(screen.queryByText('The bridge stopped responding.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Connect org' })).toBeEnabled();
@@ -365,7 +365,7 @@ describe('OrgConnections connect wizard', () => {
     }));
     renderOrgConnections();
 
-    expect(await screen.findByText('Bridge connected')).toBeInTheDocument();
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
     expect(screen.queryByText(/Bridge update available/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Update bridge' })).not.toBeInTheDocument();
   });
@@ -649,7 +649,7 @@ describe('OrgConnections connect wizard', () => {
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     await userEvent.click(screen.getByRole('button', { name: 'Create new pairing code' }));
 
-    expect(await screen.findByText(/We couldn't complete bridge setup\./)).toBeInTheDocument();
+    expect(await screen.findByText(/We couldn't complete connection setup\./)).toBeInTheDocument();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['bridge-status'] });
   });
 });

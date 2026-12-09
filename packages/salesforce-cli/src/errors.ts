@@ -8,6 +8,8 @@ export const CLI_ERROR_CODES = [
   'SESSION_EXPIRED',
   // Bridge-owned settings use the same typed error transport as CLI failures.
   'COMPATIBILITY_SAVE_FAILED',
+  // Shared org lookups use one code in local routes and the bridge executor.
+  'ORG_NOT_FOUND',
 ] as const;
 
 export type CliErrorCode = (typeof CLI_ERROR_CODES)[number];

@@ -6,10 +6,11 @@ import { build } from 'esbuild';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packageDir = resolve(root, 'packages/dcat');
-const webDist = resolve(root, 'apps/web/dist');
+const webDist = resolve(root, 'apps/web/dist-local');
 
 // The packaged app serves the production web build; build it the same way the
-// repository `npm start` flow does (default Vite mode, not the hosted one).
+// repository `npm start` flow does (default Vite mode into dist-local, never
+// the hosted mode's dist).
 const viteBin = resolve(root, 'node_modules/vite/bin/vite.js');
 const vite = spawnSync(process.execPath, [viteBin, 'build', '--config', resolve(root, 'apps/web/vite.config.ts')], {
   cwd: root,

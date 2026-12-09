@@ -38,12 +38,12 @@ const contextCopy: Record<UserErrorContext, UserError> = {
   },
   orgs: {
     message: "We couldn't check your Salesforce orgs.",
-    hint: 'Try again. If it keeps happening, open Org Connections and check the bridge.',
+    hint: 'Try again. If it keeps happening, open Org Connections and check the connection.',
     recovery: 'retry',
   },
   refresh: {
     message: "We couldn't refresh the org list.",
-    hint: 'Try again. If it keeps happening, open Org Connections and check the bridge.',
+    hint: 'Try again. If it keeps happening, open Org Connections and check the connection.',
   },
   connect: {
     message: "We couldn't connect that org.",
@@ -51,15 +51,15 @@ const contextCopy: Record<UserErrorContext, UserError> = {
   },
   inventory: {
     message: "We couldn't load this org's metadata.",
-    hint: 'Try again. If it keeps happening, check the bridge in Org Connections or use demo mode.',
+    hint: 'Try again. If it keeps happening, check the connection in Org Connections or use demo mode.',
   },
   transform: {
     message: "We couldn't load this transform detail.",
     hint: 'Try again in a moment.',
   },
   bridge: {
-    message: "We couldn't check the bridge status.",
-    hint: 'Refresh status. If it keeps failing, open Org Connections and check the bridge.',
+    message: "We couldn't check the connection status.",
+    hint: 'Refresh status. If it keeps failing, open Org Connections and check the setup there.',
     recovery: 'retry',
   },
   diagnostics: {
@@ -67,8 +67,8 @@ const contextCopy: Record<UserErrorContext, UserError> = {
     hint: 'Try again in a moment.',
   },
   setup: {
-    message: "We couldn't complete bridge setup.",
-    hint: 'Check the pairing code and try again.',
+    message: "We couldn't complete connection setup.",
+    hint: 'Check the setup in Org Connections, then try again.',
   },
   mode: {
     message: "We couldn't switch modes.",
@@ -76,11 +76,11 @@ const contextCopy: Record<UserErrorContext, UserError> = {
   },
   compatibility: {
     message: "We couldn't save the API version.",
-    hint: 'Try again. If it keeps happening, check the bridge in Org Connections.',
+    hint: 'Try again. If it keeps happening, check the connection in Org Connections.',
   },
 };
 
-const RELAY_TIMEOUT_MESSAGE = "The bridge didn't respond in time.";
+const RELAY_TIMEOUT_MESSAGE = "The connection didn't respond in time.";
 
 const codeCopy: Record<string, UserError> = {
   ABORTED: { message: 'That request was cancelled.' },
@@ -91,12 +91,12 @@ const codeCopy: Record<string, UserError> = {
   },
   RELAY_TIMEOUT: {
     message: RELAY_TIMEOUT_MESSAGE,
-    hint: 'Loading can resume from the last completed batch. Check that the bridge is still running.',
+    hint: 'Loading can resume from the last completed batch. Check that the connection is still running.',
     recovery: 'resume',
   },
   RELAY_FAILED: {
-    message: "The bridge couldn't complete that request.",
-    hint: 'Try again. If it keeps happening, check the bridge in Org Connections.',
+    message: "The connection couldn't complete that request.",
+    hint: 'Try again. If it keeps happening, check the connection in Org Connections.',
   },
   NETWORK_ERROR: {
     message: "We couldn't reach the service.",
@@ -190,7 +190,7 @@ export function describeError(error: unknown, context: UserErrorContext): UserEr
   if (code === 'RELAY_TIMEOUT' && context !== 'inventory') {
     return {
       message: RELAY_TIMEOUT_MESSAGE,
-      hint: 'Check that the bridge is still running, then try again.',
+      hint: 'Check that the connection is still running, then try again.',
       recovery: 'retry',
     };
   }
