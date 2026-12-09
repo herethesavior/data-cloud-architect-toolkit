@@ -1198,8 +1198,30 @@ describe('progressive discovery', () => {
     await drain(state);
     const complete = progressiveSnapshot(state);
     expect(complete.dlos).toHaveLength(200);
-    expect(complete.segments.length).toBeGreaterThanOrEqual(0);
+    expect(complete.segments).toHaveLength(1);
     expect(complete.progress?.state).toBe('complete');
+    // Stream enrichment still ran after resume (its catalog lookups happened).
+    expect(cli.calls.some((path) => path.includes('/connectors'))).toBe(true);
+  });
+
+  it('flip-off chains stay stopped across a suspension resume', async () => {
+    const { suspendProgressiveDiscovery, resumeSuspendedProgressiveDiscovery, setIncludeOptionalFamilies } =
+      await import('./progressive.ts');
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    expect(progressiveSnapshot(state).segments).toHaveLength(1);
+
+    // Turn optional families off, then suspend+resume: no new optional calls.
+    setIncludeOptionalFamilies(state, false);
+    const callsBefore = cli.calls.length;
+    suspendProgressiveDiscovery(state);
+    expect(resumeSuspendedProgressiveDiscovery(state)).toBe(true);
+    await drain(state);
+    expect(cli.calls.filter((path) => path.includes('/segments')).length)
+      .toBe(cli.calls.slice(0, callsBefore).filter((path) => path.includes('/segments')).length);
   });
 
   it('issues zero optional requests when optional families are turned off', async () => {

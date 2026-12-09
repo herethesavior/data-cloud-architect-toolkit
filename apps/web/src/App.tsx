@@ -288,8 +288,9 @@ export function App() {
   };
 
   const { mutate: mutateMode, mutateAsync: setModeAsync, isPending: isTogglingMode } = useMutation({
-    mutationFn: api.setMode,
-    onSuccess: async (result, requestedMode) => {
+    mutationFn: (input: { mode: 'live' | 'demo'; erase?: boolean }) => api.setMode(input.mode, { erase: input.erase }),
+    onSuccess: async (result, requestedInput) => {
+      const requestedMode = requestedInput.mode;
       try {
         // Update the cached session first so the mode-aware org query cannot read
         // the previous mode's fixtures when it is re-enabled.
@@ -346,10 +347,10 @@ export function App() {
         modePendingRef.current = false;
       }
     },
-    onError: (error, requestedMode) => {
+    onError: (error, requestedInput) => {
       modePendingRef.current = false;
       modeAppliedRef.current = null;
-      failedModeRef.current = requestedMode;
+      failedModeRef.current = requestedInput.mode;
       const described = describeError(error, 'mode');
       setModeError(`${described.message}${described.hint ? ` ${described.hint}` : ''}`);
     },
@@ -364,7 +365,8 @@ export function App() {
       // this browser has been erased yet and the user can safely retry. Unpair
       // also revokes the hosted bridge token so the old process stops polling.
       if (hosted) await api.unpairBridge();
-      await setModeAsync('demo');
+      // Erase hard-clears connector sessions; a plain mode switch suspends.
+      await setModeAsync({ mode: 'demo', erase: true });
       await clearDcatCachedMetadata(queryClient);
       await clearDcatDiagnostics(queryClient);
       clearDcatLocalPreferences();
@@ -601,7 +603,7 @@ export function App() {
     if (modePendingRef.current || modeAppliedRef.current === transitionKey) return;
     modeAppliedRef.current = transitionKey;
     modePendingRef.current = true;
-    mutateMode(preferredMode);
+    mutateMode({ mode: preferredMode });
     // `mutate` is stable; depending on the whole mutation object re-ran this
     // effect after every failure and created a retry loop.
   }, [sessionQuery.data, mutateMode]);
@@ -674,7 +676,7 @@ export function App() {
     modeAppliedRef.current = null;
     modePendingRef.current = true;
     setModeError('');
-    mutateMode(mode === 'demo' ? 'live' : 'demo');
+    mutateMode({ mode: mode === 'demo' ? 'live' : 'demo' });
   };
 
   const retryMode = () => {
@@ -682,7 +684,7 @@ export function App() {
     resumePreferencePersistence();
     modePendingRef.current = true;
     setModeError('');
-    mutateMode(failedModeRef.current);
+    mutateMode({ mode: failedModeRef.current });
   };
   toggleModeRef.current = toggleMode;
   retryModeRef.current = retryMode;

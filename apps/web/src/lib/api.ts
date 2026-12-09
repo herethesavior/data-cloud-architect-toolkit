@@ -667,8 +667,14 @@ export const api = {
     }
     return postJson<ApiVersionStatus>('/api/compatibility', selection);
   },
-  setMode: async (mode: 'live' | 'demo'): Promise<{ mode: 'live' | 'demo' }> => {
-    const result = await postJson<{ mode: 'live' | 'demo' }>('/api/mode', { mode });
+  setMode: async (
+    mode: 'live' | 'demo',
+    options: { erase?: boolean } = {},
+  ): Promise<{ mode: 'live' | 'demo' }> => {
+    const result = await postJson<{ mode: 'live' | 'demo' }>(
+      '/api/mode',
+      options.erase ? { mode, erase: true } : { mode },
+    );
     clearCachedSession();
     return result;
   },

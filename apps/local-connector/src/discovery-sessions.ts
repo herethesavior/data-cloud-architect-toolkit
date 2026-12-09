@@ -364,5 +364,8 @@ export function suspendDiscoverySessions(state: AppState): void {
     if (record.controller.signal.aborted) continue;
     suspendProgressiveDiscovery(record.state);
     publish(state, record);
+    // A suspended snapshot can compute as "complete" while rows are missing;
+    // never let the legacy cache serve it as a finished inventory.
+    if (state.inventoryCache?.alias === record.alias) state.inventoryCache.partial = true;
   }
 }

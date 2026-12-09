@@ -2,10 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppState } from '../state.ts';
 import { refreshCliStatus } from '../state.ts';
-import { suspendDiscoverySessions } from '../discovery-sessions.ts';
+import { clearDiscoverySessions, suspendDiscoverySessions } from '../discovery-sessions.ts';
 import { requireSessionToken } from '../security.ts';
 
-const modeBodySchema = z.object({ mode: z.enum(['live', 'demo']) });
+const modeBodySchema = z.object({ mode: z.enum(['live', 'demo']), erase: z.boolean().optional() });
 
 export function registerSessionRoutes(app: FastifyInstance, state: AppState): void {
   app.get('/api/session', async () => ({ token: state.config.sessionToken, mode: state.mode }));
@@ -16,8 +16,10 @@ export function registerSessionRoutes(app: FastifyInstance, state: AppState): vo
       return reply.code(400).send({ error: { code: 'INVALID_ARGUMENT', message: 'Unknown mode.' } });
     }
     // Pause live discovery instead of discarding it: returning to live mode
-    // resumes the same progress instead of restarting from zero.
-    suspendDiscoverySessions(state);
+    // resumes the same progress instead of restarting from zero. Erase is
+    // the one exception: it hard-clears every session.
+    if (parsed.data.erase) clearDiscoverySessions(state);
+    else suspendDiscoverySessions(state);
     state.mode = parsed.data.mode;
     state.orgsCache = null;
     state.inventoryCache = null;

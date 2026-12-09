@@ -193,6 +193,8 @@ interface CursorState {
   smallGapNoted?: boolean;
   /** Rows this cursor itself has contributed; per-task trust checks must not use family-wide counts. */
   loadedCount?: number;
+  /** Stopped by a mode-switch suspension (resume reopens only these). */
+  suspended?: boolean;
   /** Page size kept for the rest of the session after a shrink (server URLs may reset it). */
   pageLimit?: number;
   /** Consecutive clean Data Transform pages at a reduced Medium size. */
@@ -860,6 +862,7 @@ function suspendCursor(cursor: CursorState): void {
   cursor.done = true;
   cursor.degraded = true;
   cursor.countMismatch = true;
+  cursor.suspended = true;
 }
 
 /**
@@ -876,9 +879,14 @@ export function suspendProgressiveDiscovery(state: ProgressiveDiscoveryState): v
   for (const family of OPTIONAL_FAMILIES) {
     const optional = state.optionalFamilies[family];
     if (!optional.started) optional.abandoned = true;
+    // Suspension must not latch the count-gap verdict with mid-load numbers.
+    optional.countGapNoted = false;
     for (const task of optional.tasks) suspendCursor(task);
   }
-  state.streamEnrichment.attempted = true;
+  // Only mark enrichment attempted when the streams family actually finished;
+  // otherwise a resume must give enrichment another chance (never repeat a
+  // completed enrichment, which would be wasted CLI calls).
+  if (state.families['data-streams'].done) state.streamEnrichment.attempted = true;
   state.timedOut = true;
   recompute(state);
 }
@@ -887,10 +895,12 @@ export function suspendProgressiveDiscovery(state: ProgressiveDiscoveryState): v
 export function resumeSuspendedProgressiveDiscovery(state: ProgressiveDiscoveryState): boolean {
   if (!state.suspendedForModeSwitch) return false;
   state.suspendedForModeSwitch = false;
-  // Suspended cursors are done+degraded without failures or warnings, which
-  // the generic resume paths do not reopen. Reopen them directly first.
+  // Only cursors this suspension stopped reopen here; naturally terminal
+  // degraded cursors (empty-page stops, continuation gaps, count mismatches)
+  // stay terminal.
   const reopen = (cursor: CursorState) => {
-    if (cursor.failed || !cursor.done || !cursor.degraded) return;
+    if (cursor.failed || !cursor.suspended) return;
+    cursor.suspended = false;
     cursor.done = false;
     cursor.degraded = false;
     cursor.countMismatch = false;
@@ -906,6 +916,8 @@ export function resumeSuspendedProgressiveDiscovery(state: ProgressiveDiscoveryS
       optional.tasks = [];
       optional.countGapNoted = false;
     }
+    // Respect a live opt-out: chains stopped by flip-off stay stopped.
+    if (!state.options.includeOptionalFamilies) continue;
     for (const task of optional.tasks) reopen(task);
   }
   state.timedOut = false;
@@ -2186,6 +2198,9 @@ export async function advanceProgressiveDiscovery(
   if (!state.apiVersion || state.signal?.aborted || state.timedOut) {
     return { active: false, changed: false };
   }
+  // A mode-switch suspension landing mid-batch must stop new CLI work in
+  // later phases, not just at the next advance.
+  const stopped = () => Boolean(state.timedOut || state.signal?.aborted);
 
   const changedFlags: boolean[] = [];
   const activeFamilies = NON_MAPPING_FAMILIES.filter((family) => {
@@ -2205,7 +2220,7 @@ export async function advanceProgressiveDiscovery(
 
   const primarySettled = NON_MAPPING_FAMILIES.every((family) =>
     state.families[family].done || state.families[family].failed);
-  if (primarySettled) {
+  if (primarySettled && !stopped()) {
     await probeMissingExpectedTotals(state, options);
     const repairFamilies = NON_MAPPING_FAMILIES.filter((family) => {
       const cursor = state.families[family];
@@ -2222,7 +2237,7 @@ export async function advanceProgressiveDiscovery(
   let enrichmentChanged = false;
   // Wait for the stream family to finish so every page is enriched in one lookup.
   const streamCursor = state.families['data-streams'];
-  if (!state.streamEnrichment.attempted && streamCursor.done && streamCursor.items.length > 0) {
+  if (!stopped() && !state.streamEnrichment.attempted && streamCursor.done && streamCursor.items.length > 0) {
     state.streamEnrichment.attempted = true;
     const enriched = await enrichStreamConnectors({
       cli: state.cli,
@@ -2250,8 +2265,8 @@ export async function advanceProgressiveDiscovery(
   // the first batches instead of only after every DMO page has arrived. Keep
   // relationships behind primary pagination; they are numerous and would delay
   // the mapping results this change is meant to surface early.
-  syncMappingTasks(state);
-  const tasks = state.mappings.tasks
+  if (!stopped()) syncMappingTasks(state);
+  const tasks = stopped() ? [] : state.mappings.tasks
     .filter((task) => !task.done && !task.failed)
     .slice(0, primarySettled ? MAPPING_CONCURRENCY : 1);
   if (tasks.length > 0) notifyProgress(state, options);
@@ -2262,7 +2277,7 @@ export async function advanceProgressiveDiscovery(
   }));
   changedFlags.push(...taskResults);
 
-  if (primarySettled) {
+  if (primarySettled && !stopped()) {
     syncRelationshipTasks(state);
     const relationshipTasks = state.relationshipQueries.tasks
       .filter((task) => !task.done && !task.failed)
@@ -2278,7 +2293,8 @@ export async function advanceProgressiveDiscovery(
 
   // Optional families start only after the core families settle; they run
   // alongside mapping/relationship lookups but never gate primarySettled.
-  if (primarySettled) {
+  // An opt-out flip mid-flight takes effect here: no new chains, no fetches.
+  if (primarySettled && state.options.includeOptionalFamilies && !stopped()) {
     syncOptionalTasks(state);
     const activeTasks = OPTIONAL_FAMILIES.flatMap((family) =>
       state.optionalFamilies[family].started

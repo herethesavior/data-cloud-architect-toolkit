@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { isValidTransformId } from '@dcat/core';
 import { demoInventory, demoOrgs, demoTransformBundles } from '@dcat/test-fixtures';
 import { sendError, sendRouteError } from '../errors.ts';
-import { bridgeStatusForSession, clearRelayRequest, RELAY_VERSION } from '../relay.ts';
+import { bridgeStatusForSession, clearRelayRequest, queueModeChange, RELAY_VERSION } from '../relay.ts';
 import { hasValidCsrf, resolveSession, saveSession } from '../session.ts';
 import type { Env, SessionRecord } from '../types.ts';
 
@@ -72,6 +72,7 @@ export function apiRoutes() {
       }
       session.mode = body.mode;
       session.relay.request = null;
+      await queueModeChange(context.env, session, body.mode);
       await clearRelayRequest(context.env, session);
       await saveSession(context, context.env, session);
       return context.json({ mode: session.mode });
