@@ -142,8 +142,23 @@ test('switching orgs in the header picker lands on the Dashboard', async ({ page
 
 test('stream target facts and data-space pagination keep clear separation', async ({ page }) => {
   await mockDemo(page);
-  // Drawer fact grid: the value of one pair must not crowd the next label.
   await page.goto('/data-streams');
+  // Table cell: the Known-inventory badge gets its own line under the API
+  // name instead of sitting inline against it.
+  const cellBadge = page.getByText('Known in inventory', { exact: true }).first();
+  const cellApiName = page.getByRole('link', { name: 'Account_DLO__dll' }).first();
+  await expect(cellBadge).toBeVisible();
+  await expect(cellApiName).toBeVisible();
+  const cellBoxes = await page.evaluate(() => {
+    const badge = Array.from(document.querySelectorAll('span')).find((el) => el.textContent?.trim() === 'Known in inventory');
+    const link = Array.from(document.querySelectorAll('a')).find((el) => el.textContent?.trim() === 'Account_DLO__dll');
+    const b = badge?.getBoundingClientRect();
+    const a = link?.getBoundingClientRect();
+    return b && a ? { badgeTop: b.top, apiNameBottom: a.bottom } : null;
+  });
+  expect(cellBoxes).not.toBeNull();
+  expect(cellBoxes!.badgeTop).toBeGreaterThanOrEqual(cellBoxes!.apiNameBottom - 1);
+  // Drawer fact grid: the value of one pair must not crowd the next label.
   await page.getByRole('button', { name: 'Details' }).first().click();
   await page.getByRole('tab', { name: 'Target DLO' }).click();
   const factGap = await page.getByRole('dialog').locator('dl').evaluate((dl) => {
@@ -152,6 +167,17 @@ test('stream target facts and data-space pagination keep clear separation', asyn
   });
   expect(factGap.columnGap).toBeGreaterThanOrEqual(20);
   expect(factGap.rowGap).toBeGreaterThanOrEqual(6);
+  // Drawer header: the badge stands on its own line above the target name,
+  // never crowding the API name on the same row.
+  const drawerBoxes = await page.getByRole('dialog').evaluate((dialog) => {
+    const badge = Array.from(dialog.querySelectorAll('*')).find((el) => el.textContent?.trim() === 'Known in inventory');
+    const apiName = Array.from(dialog.querySelectorAll('p')).find((el) => el.textContent?.trim() === 'Account_DLO__dll');
+    const b = badge?.getBoundingClientRect();
+    const a = apiName?.getBoundingClientRect();
+    return b && a ? { badgeBottom: b.bottom, apiNameTop: a.top } : null;
+  });
+  expect(drawerBoxes).not.toBeNull();
+  expect(drawerBoxes!.badgeBottom).toBeLessThanOrEqual(drawerBoxes!.apiNameTop);
   await page.keyboard.press('Escape');
 
   // Card pagination sits in its own separated footer instead of hugging the chips.
