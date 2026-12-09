@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { InventorySnapshot } from '@dcat/core';
 import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
@@ -113,6 +114,43 @@ describe('Dashboard discovery health', () => {
       'Activations',
       'Targets',
     ]);
+  });
+
+  it('opens explorers from inventory path steps instead of a duplicate metrics grid', async () => {
+    vi.spyOn(api, 'inventory').mockResolvedValue(structuredClone(demoInventory));
+    const onNavigate = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <InventoryActionsProvider value={{
+          context,
+          mode: 'live',
+          orgList: { status: 'idle' },
+          onGoToOrgs: vi.fn(),
+          onToggleMode: vi.fn(),
+          isTogglingMode: false,
+          refreshInventory: vi.fn(),
+          cancelRefresh: vi.fn(),
+          isRefreshingInventory: false,
+          refreshError: '',
+        }}>
+          <Dashboard context={context} mode="live" onNavigate={onNavigate} />
+        </InventoryActionsProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Data Lake Objects: 9' })).toBeInTheDocument();
+    expect(screen.queryByText('Inventory at a glance')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Data Lake Objects: 9' }));
+    expect(onNavigate).toHaveBeenCalledWith('dlos');
+
+    const segments = screen.getByRole('link', { name: 'Segments: 3' });
+    expect(segments).toHaveAttribute('href', expect.stringContaining('tab=segments'));
+    await userEvent.click(segments);
+    expect(onNavigate).toHaveBeenCalledWith('audiences');
+    expect(window.location.search).toContain('tab=segments');
   });
 
   it('shows snapshot facts beside the hero intro', async () => {

@@ -636,12 +636,8 @@ html[data-theme='dark'] .dcat-mark {
     @apply bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand;
   }
 
-  .metric-card {
-    @apply flex w-full flex-col items-start rounded-xl border border-line-strong bg-surface px-4 py-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-brand hover:shadow-panel;
-  }
-
   .flow-chip {
-    @apply flex items-center gap-2.5 rounded-lg border border-line bg-surface px-2.5 py-1.5;
+    @apply flex cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-left transition-colors hover:border-brand hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand;
   }
 }
 
