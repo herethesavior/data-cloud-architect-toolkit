@@ -1313,6 +1313,29 @@ test('transform detail shows an inventory summary while live detail is still loa
   await expect(drawer.getByRole('tab', { name: 'Run History (2)' })).toBeVisible();
 });
 
+test('live inventory warms Data Transform details in the background', async ({ page }) => {
+  const calls = { orgs: 0, inventory: 0, transformBundles: 0 };
+  await mockConnector(page, createConnectorState(), { calls });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Switch to live mode' }).click();
+  await expect(page.getByText('Live org metadata')).toBeVisible();
+
+  // Warming starts from the loaded inventory alone, before any drawer opens.
+  await expect.poll(() => calls.transformBundles).toBeGreaterThan(1);
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Transform Explorer' }).click();
+  const rows = page.getByRole('table', { name: 'Data Transform Explorer results' });
+  await expect(rows.getByRole('button', { name: 'Details', exact: true }).first()).toBeVisible();
+  const total = demoInventory.dataTransforms.length;
+  await expect(page.getByText(new RegExp(`Data Transform Details ${total}/${total} loaded`))).toBeVisible();
+
+  await rows.getByRole('button', { name: 'Details', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Normalize Contacts' });
+  await expect(drawer.getByRole('tab', { name: 'Run History (2)' })).toBeVisible();
+  await drawer.getByRole('tab', { name: 'Visual Definition' }).click();
+  await expect(drawer.getByText('Loading live visual definition…')).toHaveCount(0);
+});
+
 test('ERD Explorer shows the richer demo model and filters grounded edges', async ({ page }) => {
   test.setTimeout(90_000);
   await openDemo(page);

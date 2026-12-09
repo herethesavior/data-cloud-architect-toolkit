@@ -19,6 +19,8 @@ import {
   resumableProgressFamilies,
 } from '../lib/resourceStatus.ts';
 import { useInventoryActions } from '../lib/inventoryActions.tsx';
+import { useTransformPrefetchProgress } from '../lib/useTransforms.ts';
+import type { TransformPrefetchProgress } from '../lib/useTransforms.ts';
 import { isFullRefresh } from '../lib/refreshScope.ts';
 import { describeError } from '../lib/userError.ts';
 import { useDismissibleNotice } from '../lib/noticeDismissal.ts';
@@ -42,6 +44,7 @@ function InventoryProgressBanner({
   resumable = false,
   interrupted = false,
   refreshing = false,
+  transformDetails = null,
 }: {
   progress: DiscoveryProgressData;
   onResume?: () => void;
@@ -49,6 +52,8 @@ function InventoryProgressBanner({
   resumable?: boolean;
   interrupted?: boolean;
   refreshing?: boolean;
+  /** Client-side detail warming; reported beside the families, never as one. */
+  transformDetails?: TransformPrefetchProgress | null;
 }) {
   const stalled = resumable || progress.state === 'failed';
   // Only a running session is actively loading, so only that state may show a
@@ -72,12 +77,20 @@ function InventoryProgressBanner({
     ? `${activityDetailLabel(activity)} · ${loadedDetailLabel(progress.loaded, progressTotal(progress), spinning)}`
     : loadedDetailLabel(progress.loaded, progressTotal(progress), spinning);
 
+  const detailProgress = transformDetails && transformDetails.total > 0 ? transformDetails : null;
+  const transformDetailLabel = detailProgress
+    ? `Data Transform Details ${detailProgress.completed}/${detailProgress.total} loaded`
+      + `${detailProgress.failed > 0 ? `, ${detailProgress.failed} failed` : ''}`
+      + `${detailProgress.active ? ', still loading' : ''}`
+    : null;
+
   // A resumable gap must keep the action-bearing banner even when discovery's
   // own state is terminal; the compact line is only for genuinely finished work.
   if (finished && !stalled) {
     return (
       <p data-testid="inventory-progress" role="status" className="mb-4 text-xs text-ink-soft">
         <span aria-hidden="true">{degraded ? '! ' : '✓ '}</span>{title} · {detail}
+        {detailProgress?.active && transformDetailLabel ? <> · {transformDetailLabel}</> : null}
       </p>
     );
   }
@@ -123,6 +136,16 @@ function InventoryProgressBanner({
             </span>
           </li>
         ))}
+        {detailProgress ? (
+          <li data-testid="inventory-progress-transform-details" className="flex items-center justify-between gap-2 rounded-md bg-surface/70 px-2.5 py-1.5">
+            <span className="truncate font-medium text-ink">Data Transform Details</span>
+            <span className="whitespace-nowrap tabular-nums">
+              {detailProgress.completed}/{detailProgress.total} loaded
+              {detailProgress.failed > 0 ? ` · ${detailProgress.failed} failed` : ''}
+              {detailProgress.active ? ' · loading' : ''}
+            </span>
+          </li>
+        ) : null}
       </ul>
     </section>
   );
@@ -190,6 +213,7 @@ interface InventoryBoundaryProps {
 }
 
 export function InventoryBoundary({ query, context, children }: InventoryBoundaryProps) {
+  const transformDetails = useTransformPrefetchProgress(context?.contextId ?? null);
   const actions = useInventoryActions();
   const scopeDescriptionId = useId();
   const refreshScope = actions?.refreshScope;
@@ -360,6 +384,7 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
           resumable={stalledFamilies(inventory)}
           interrupted={Boolean(loadError)}
           refreshing={Boolean(actions?.isRefreshingInventory)}
+          transformDetails={transformDetails}
         />
       ) : null}
       <ResourceStatusNotice inventory={inventory} />

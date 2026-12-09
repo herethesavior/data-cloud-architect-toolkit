@@ -25,7 +25,7 @@ import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
 import { useInventory } from '../lib/useInventory.ts';
-import { useTransformBundle } from '../lib/useTransforms.ts';
+import { useTransformBundle, useTransformPrefetchProgress } from '../lib/useTransforms.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 
 interface DataTransformExplorerProps {
@@ -429,6 +429,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
 
 export function DataTransformExplorer({ context, focusObject, onFocusHandled, onFocusObject }: DataTransformExplorerProps) {
   const query = useInventory(context);
+  const transformDetails = useTransformPrefetchProgress(context?.contextId ?? null);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
   const [selectedApiName, setSelectedApiName] = useState<string | null>(null);
@@ -582,7 +583,18 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                   <ExportMenu items={exportItems} />
                 </>
               }
-              meta={<Badge tone="brand">{shownFamilyCountLabel(inventory, 'data-transforms', transforms.length, inventory.dataTransforms.length, 'transforms')}</Badge>}
+              meta={(
+                <>
+                  <Badge tone="brand">{shownFamilyCountLabel(inventory, 'data-transforms', transforms.length, inventory.dataTransforms.length, 'transforms')}</Badge>
+                  {transformDetails && transformDetails.total > 0 ? (
+                    <Badge tone={transformDetails.active ? 'brand' : 'neutral'}>
+                      {`Data Transform Details ${transformDetails.completed}/${transformDetails.total} loaded`}
+                      {transformDetails.failed > 0 ? ` · ${transformDetails.failed} failed` : ''}
+                      {transformDetails.active ? ' · loading' : ''}
+                    </Badge>
+                  ) : null}
+                </>
+              )}
             />
             {exportMessage ? <p className="mb-4 text-xs text-ink-soft" role="status">{exportMessage}</p> : null}
 
