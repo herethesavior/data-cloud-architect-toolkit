@@ -254,6 +254,24 @@ describe('executeRelayOperation', () => {
     expect(state.mode).toBe('demo');
   });
 
+  it('mode.set suspends live discovery instead of discarding it, and reuse resumes it', async () => {
+    const state = createState();
+    const started = await startDiscoverySession(state, demoOrgs[0]!, {});
+    const sessionId = started.sessionId;
+    const record = state.discoverySessions.get(sessionId)!;
+    expect(record).toBeDefined();
+
+    await operation(state, { operation: 'mode.set', mode: 'demo' });
+    // The session survives the switch, suspended.
+    expect(state.discoverySessions.has(sessionId)).toBe(true);
+    expect(record.state.suspendedForModeSwitch).toBe(true);
+
+    await operation(state, { operation: 'mode.set', mode: 'live' });
+    const resumed = await startDiscoverySession(state, demoOrgs[0]!, { sessionId });
+    expect(resumed.sessionId).toBe(sessionId);
+    expect(record.state.suspendedForModeSwitch).toBe(false);
+  });
+
   it('does not serve a partial progressive snapshot as a complete inventory', async () => {
     const state = createState();
     const partial = {
