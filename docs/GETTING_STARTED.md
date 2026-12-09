@@ -2,16 +2,16 @@
 
 DCAT shows Salesforce Data 360 metadata in your browser. It is read-only and never asks for your password — Salesforce login always happens in your browser, through Salesforce CLI on your own computer.
 
-Pick one way to run it. **Install Node.js first** (2 minutes, below), then follow your path.
+Most people should start with **Local**. **Install Node.js first** (2 minutes, below), then follow your path.
 
-| | Hosted | Local |
+| | Local (start here) | Hosted |
 | --- | --- | --- |
-| What you open | The website + one pairing command | One command, then your browser |
-| Best for | Fastest route to a real org | The full app on your own computer |
+| What you open | One command, then your browser | The website + one pairing command |
+| Best for | Most people — the full app on your own computer | Fastest route to a real org |
 
 Both ways include sample **Demo** data — no Salesforce account needed to look around.
 
-**In this guide:** [Install Node.js](#install-nodejs-first) · [Hosted](#hosted-mode-website--bridge) · [Local](#local-mode-one-command) · [Connect a real org](#connect-a-real-org-inside-the-app) · [If something goes wrong](#if-something-goes-wrong)
+**In this guide:** [Install Node.js](#install-nodejs-first) · [Local](#local-mode-one-command) · [Hosted](#hosted-mode-website--bridge) · [Connect a real org](#connect-a-real-org-inside-the-app) · [If something goes wrong](#if-something-goes-wrong)
 
 ---
 
@@ -35,15 +35,6 @@ Node.js is the only thing you install by hand. Everything after this is one copy
 
 ---
 
-## Hosted mode: website + bridge
-
-1. Open <https://sfdcat.pages.dev/> — it starts in labelled **Demo** mode.
-2. Open **Org Connections → Step 1** and create a pairing code. Copy the exact command shown. **Codes expire after 10 minutes.**
-3. Paste it into any terminal and press Enter. First run downloads the bridge and installs Salesforce CLI for you (a few minutes). **Keep that terminal window open** while you use DCAT.
-4. Finish in the website: **Step 2** connects your org (see [Connect a real org](#connect-a-real-org-inside-the-app)), **Step 3** shows its inventory.
-
-Every day after: `npx -y @dcat-toolkit/bridge@latest start` in a terminal, then use the website. Stop with `Ctrl+C`.
-
 ## Local mode: one command
 
 No downloads to unzip, no folders, no building. Open any terminal and paste:
@@ -55,6 +46,15 @@ npx -y @dcat-toolkit/dcat@latest
 When you see `DCAT connector listening on http://127.0.0.1:3847`, open **http://127.0.0.1:3847**. It starts in Demo mode with sample data.
 
 **Keep the terminal open** while using DCAT; stop with `Ctrl+C`. Run the same command next time — it always gets the latest version.
+
+## Hosted mode: website + bridge
+
+1. Open <https://sfdcat.pages.dev/> — it starts in labelled **Demo** mode.
+2. Open **Org Connections → Step 1** and create a pairing code. Copy the exact command shown. **Codes expire after 10 minutes.**
+3. Paste it into any terminal and press Enter. First run downloads the bridge and installs Salesforce CLI for you (a few minutes). **Keep that terminal window open** while you use DCAT.
+4. Finish in the website: **Step 2** connects your org (see [Connect a real org](#connect-a-real-org-inside-the-app)), **Step 3** shows its inventory.
+
+Every day after: `npx -y @dcat-toolkit/bridge@latest start` in a terminal, then use the website. Stop with `Ctrl+C`.
 
 ---
 
@@ -74,9 +74,9 @@ If a feature says **Not enabled**, your org doesn't have it switched on. That is
 
 ## Everyday commands
 
-| | Hosted | Local |
+| | Local | Hosted |
 | --- | --- | --- |
-| Start | `npx -y @dcat-toolkit/bridge@latest start` | `npx -y @dcat-toolkit/dcat@latest` |
+| Start | `npx -y @dcat-toolkit/dcat@latest` | `npx -y @dcat-toolkit/bridge@latest start` |
 | Stop | `Ctrl+C` | `Ctrl+C` |
 | Sample data instead | **Use demo** in the header | **Use demo** in the header |
 
