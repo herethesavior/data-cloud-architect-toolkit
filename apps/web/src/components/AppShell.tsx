@@ -326,7 +326,7 @@ export function AppShell({
               ) : null}
             </div>
             <p className="sidebar-label mt-1.5 text-xs text-ink-soft">
-              Read-only metadata. Credentials stay in Salesforce CLI on your computer.
+              Read-only metadata. Credentials stay in Salesforce CLI.
             </p>
           </div>
           <p className="sidebar-label mt-3 text-[11px] text-ink-faint">
