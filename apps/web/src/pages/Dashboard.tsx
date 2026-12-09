@@ -223,7 +223,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                       </div>
                       <div className="flex items-baseline justify-between gap-4 py-2">
                         <dt className="shrink-0 text-xs text-ink-faint">Generated</dt>
-                        <dd className="truncate text-sm font-medium tabular-nums text-ink">{safeDateText(inventory.generatedAt, 'time unavailable')}</dd>
+                        <dd className="truncate text-sm font-medium tabular-nums text-ink" title={safeDateText(inventory.generatedAt, 'time unavailable')}>{safeDateText(inventory.generatedAt, 'time unavailable')}</dd>
                       </div>
                       <div className="flex items-baseline justify-between gap-4 py-2">
                         <dt className="shrink-0 text-xs text-ink-faint">API version</dt>
