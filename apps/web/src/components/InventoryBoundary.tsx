@@ -125,7 +125,7 @@ function InventoryProgressBanner({
           </button>
         ) : null}
       </div>
-      <ul className="mt-3 grid gap-1.5 text-xs text-ink-soft sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-3 grid gap-2 text-xs text-ink-soft sm:grid-cols-2 lg:grid-cols-3">
         {progress.families.map((family) => (
           <li key={family.family} data-testid={`inventory-progress-${family.family}`} className="flex items-center justify-between gap-2 rounded-md bg-surface/70 px-2.5 py-1.5">
             <span className="truncate font-medium text-ink">{humanizeResource(family.family)}</span>

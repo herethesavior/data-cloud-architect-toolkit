@@ -295,7 +295,7 @@ function TechnicalDetails({ provenance }: { provenance: Segment['provenance'] })
   return (
     <details className="rounded-lg border border-line p-4">
       <summary className="cursor-pointer text-sm font-medium text-ink">Technical details</summary>
-      <dl className="mt-3 grid gap-1.5 text-xs text-ink-soft">
+      <dl className="mt-3 grid gap-2 text-xs text-ink-soft">
         <div className="flex min-w-0 justify-between gap-3"><dt>Endpoint</dt><dd className="mono min-w-0 break-all text-right">{provenance.sourceEndpoint}</dd></div>
         <div className="flex justify-between gap-3"><dt>API version</dt><dd>{provenance.apiVersion}</dd></div>
         <div className="flex justify-between gap-3"><dt>Confidence</dt><dd>{provenance.confidence}</dd></div>
