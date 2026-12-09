@@ -145,11 +145,11 @@ function runColumns(): DataTableColumn<TransformRun>[] {
     {
       key: 'status',
       header: 'Status',
-      sortValue: (run) => run.status ?? '',
+      sortValue: (run) => run.status ?? null,
       render: (run) => <Badge tone={statusTone(run.status)}>{shown(run.status, 'Unknown')}</Badge>,
     },
-    { key: 'started', header: 'Started', hideBelow: 'md', sortValue: (run) => run.startedAt ?? '', render: (run) => safeDateText(run.startedAt) },
-    { key: 'ended', header: 'Ended', hideBelow: 'lg', sortValue: (run) => run.endedAt ?? '', render: (run) => safeDateText(run.endedAt) },
+    { key: 'started', header: 'Started', hideBelow: 'md', sortValue: (run) => run.startedAt ?? null, render: (run) => safeDateText(run.startedAt) },
+    { key: 'ended', header: 'Ended', hideBelow: 'lg', sortValue: (run) => run.endedAt ?? null, render: (run) => safeDateText(run.endedAt) },
     {
       key: 'duration',
       header: 'Duration',
@@ -517,21 +517,21 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
           {
             key: 'type',
             header: 'Type',
-            sortValue: (transform) => transform.type ?? '',
+            sortValue: (transform) => transform.type ?? null,
             render: (transform) => <Badge tone={typeTone(transform.type)}>{shown(transform.type, 'Unknown')}</Badge>,
           },
           {
             key: 'status',
             header: 'Transform status',
             hideBelow: 'sm',
-            sortValue: (transform) => transform.status ?? '',
+            sortValue: (transform) => transform.status ?? null,
             render: (transform) => <Badge tone={statusTone(transform.status)}>{shown(transform.status, 'Unknown')}</Badge>,
           },
           {
             key: 'lastRun',
             header: 'Last run',
             hideBelow: 'md',
-            sortValue: (transform) => transform.lastRunAt ?? '',
+            sortValue: (transform) => transform.lastRunAt ?? null,
             render: (transform) => (
               <div>
                 <p className="text-sm text-ink">{shown(transform.lastRunStatus, 'No run data')}</p>

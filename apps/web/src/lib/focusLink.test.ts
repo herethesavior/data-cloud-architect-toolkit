@@ -41,6 +41,10 @@ describe('focus links for deferred families', () => {
       expect(decodeFocus(encodeFocus(focus))).toEqual(focus);
       expect(pageForFocus(focus)).toBe('audiences');
     }
+    const spaceFocus = { kind: 'data-space' as const, apiName: 'sales_space' };
+    expect(decodeFocus(encodeFocus(spaceFocus))).toEqual(spaceFocus);
+    expect(pageForFocus(spaceFocus)).toBe('data-spaces');
+    expect(familiesForFocusKind('data-space')).toEqual(['data-spaces']);
     expect(familiesForFocusKind('segment')).toEqual(['segments']);
     expect(familiesForFocusKind('data-action-target')).toEqual(['data-action-targets']);
     expect(familiesForFocusKind('insight')).toEqual(['calculated-insights']);

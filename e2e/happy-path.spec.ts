@@ -987,7 +987,7 @@ test('a data space chip opens the linked object in its family', async ({ page })
 
   await chip.click();
 
-  await expect(page).toHaveURL(/\/(dlos|dmos)\?focus=/);
+  await expect(page).toHaveURL(/\/(dlos|dmos)$/);
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(target);
@@ -1302,9 +1302,9 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
 
   await page.getByRole('button', { name: 'Full screen' }).click();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
-  await page.getByRole('region', { name: 'ERD canvas' })
-    .getByRole('button', { name: 'Exit full screen' })
-    .click();
+  // The toolbar travels into full screen with the canvas, controls included.
+  await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
   await page.getByRole('button', { name: 'Confirmed', exact: true }).click();
@@ -1525,9 +1525,8 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
 
   await page.getByRole('button', { name: 'Full screen' }).click();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
-  await page.getByRole('region', { name: 'Data lineage canvas' })
-    .getByRole('button', { name: 'Exit full screen' })
-    .click();
+  await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
   await page.getByRole('button', { name: 'Named in metadata', exact: true }).click();
@@ -1570,7 +1569,7 @@ test('Change Impact cross-links open the exact item in its family', async ({ pag
   await expect(page.getByText('Direct dependencies')).toBeVisible();
   await page.getByRole('link', { name: 'Open in Mapping Explorer' }).first().click();
 
-  await expect(page).toHaveURL(/\/mappings\?focus=/);
+  await expect(page).toHaveURL(/\/mappings$/);
   await expect(page.getByText('Opened from link')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Field mappings' })).toBeVisible();
 
@@ -1630,7 +1629,7 @@ test('export menu consolidates local export formats', async ({ page }) => {
 
 test('Help page answers common questions and maps them to explorers', async ({ page }) => {
   await openDemo(page);
-  await page.locator('header').getByRole('button', { name: 'Help' }).click();
+  await page.locator('header').getByRole('link', { name: 'Help' }).click();
 
   await expect(page.locator('h1')).toHaveText('Help');
   await expect(page.getByRole('heading', { name: 'Help & documentation' })).toBeVisible();
@@ -1681,7 +1680,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
 
 test('leaving Help drops the stale topic before another visit', async ({ page }) => {
   await openDemo(page);
-  await page.getByRole('button', { name: 'Help' }).click();
+  await page.locator('header').getByRole('link', { name: 'Help' }).click();
   await page.getByRole('tab', { name: 'Glossary' }).click();
   await expect(page).toHaveURL(/topic=glossary/);
 
@@ -1856,7 +1855,7 @@ test('header stays compact and groups workspace controls', async ({ page }) => {
   await expect(header.getByLabel('Selected organization')).toBeVisible();
   await expect(header.getByText('DEMO DATA', { exact: true })).toBeVisible();
   await expect(header.getByRole('button', { name: 'Open org connection details' })).toHaveCount(0);
-  await expect(header.getByRole('button', { name: 'Help' })).toContainText('Help');
+  await expect(header.getByRole('link', { name: 'Help' })).toContainText('Help');
   await expect(header.locator('h1')).toHaveAttribute('title', 'Dashboard');
   await expect(header.getByRole('link', { name: 'DCAT home' })).toBeHidden();
   await expect(page.locator('#desktop-sidebar').getByRole('link', { name: 'DCAT home' })).toHaveAttribute('href', '/');
@@ -2571,7 +2570,7 @@ test('command palette opens mapping results focused in the Mapping Explorer', as
   await expect(page.getByRole('table', { name: 'Field mappings' })).toBeVisible();
 });
 
-test('command palette summarises a data space and links to Data Spaces', async ({ page }) => {
+test('command palette opens a data space on its filtered Data Spaces card', async ({ page }) => {
   await openDemo(page);
   await page.getByRole('button', { name: 'Search metadata' }).click();
 
@@ -2580,10 +2579,8 @@ test('command palette summarises a data space and links to Data Spaces', async (
   await expect(palette.getByRole('option').filter({ hasText: 'Sales Space' })).toHaveCount(1);
   await page.keyboard.press('Enter');
 
-  const dialog = page.getByRole('dialog', { name: 'Sales Space' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('link', { name: 'Open in Data Spaces' }).click();
   await expect(page.locator('h1')).toHaveText('Data Spaces');
+  await expect(page.getByLabel('Search data spaces')).toHaveValue('sales_space');
 });
 
 test('command palette opens transform results in the Data Transform Explorer', async ({ page }) => {

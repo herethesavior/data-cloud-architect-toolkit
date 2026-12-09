@@ -15,7 +15,7 @@ import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, Button, Panel, SectionHeading } from '../components/ui/index.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
 import { snapshotCountLabel } from '../lib/inventoryDisplay.ts';
-import { discoverySummary, safeDateText } from '../lib/inventory.ts';
+import { discoverySummary, safeDateText, scoredCapabilities } from '../lib/inventory.ts';
 import { useInventoryActions } from '../lib/inventoryActions.tsx';
 import { sanitizeDetail } from '../lib/userError.ts';
 import {
@@ -336,7 +336,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                   </div>
                 ) : null}
                 <div className="space-y-2">
-                  {inventory.capabilities.map((capability) => (
+                  {scoredCapabilities(inventory).map((capability) => (
                     <div
                       key={capability.family}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-alt px-3 py-2.5"
@@ -348,7 +348,9 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-3">
-                        <span className="text-xs tabular-nums text-ink-faint">{capability.itemCount ?? 0} items</span>
+                        {capability.itemCount != null ? (
+                          <span className="text-xs tabular-nums text-ink-faint">{capability.itemCount} items</span>
+                        ) : null}
                         <Badge tone={statusTone(capability.status)}>{humanize(capability.status)}</Badge>
                       </div>
                     </div>

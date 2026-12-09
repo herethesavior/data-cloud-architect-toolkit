@@ -271,7 +271,7 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getByTestId('inventory-progress-dmos')).toHaveTextContent('3 loaded');
     const freshness = await screen.findByTestId('inventory-freshness');
     expect(freshness).toHaveTextContent('Last batch');
-    expect(screen.queryByLabelText('Cached snapshot')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Cached snapshot/)).not.toBeInTheDocument();
   });
 
   it('does not describe a stopped session as actively checking lookups', async () => {
@@ -343,7 +343,7 @@ describe('InventoryBoundary progressive state', () => {
     );
 
     expect(screen.getByTestId('inventory-refresh-skeleton'))
-      .toHaveTextContent('Updating data streams and DLOs...');
+      .toHaveTextContent('Updating data streams, DLOs, and mappings...');
   });
 
   it('does not show an exhausted page total as complete while discovery continues', async () => {
@@ -403,7 +403,7 @@ describe('InventoryBoundary progressive state', () => {
     renderExplorer(snapshotFor('complete'), vi.fn(), true);
 
     expect(screen.getByTestId('inventory-freshness')).toHaveTextContent(/^Updated /);
-    expect(screen.getByLabelText('Cached snapshot')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Cached snapshot older than 15 minutes/)).toBeInTheDocument();
     expect(screen.queryByTestId('inventory-refresh-skeleton')).not.toBeInTheDocument();
     expect(api.inventory).not.toHaveBeenCalled();
   });

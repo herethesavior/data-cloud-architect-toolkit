@@ -23,7 +23,7 @@ import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, Button, DataTable, DetailDrawer, SearchField, SectionHeading, Tabs } from '../components/ui/index.ts';
+import { Badge, Button, CopyButton, DataTable, DetailDrawer, SearchField, SectionHeading, Tabs } from '../components/ui/index.ts';
 import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import {
@@ -314,7 +314,7 @@ function DrawerShell({ title, subtitle, onClose, children }: {
       title={title}
       subtitle={subtitle}
       breadcrumbs={`Audiences & Profiles / ${title}`}
-      headerActions={<Badge tone="neutral">Read-only</Badge>}
+      headerActions={<><Badge tone="neutral">Read-only</Badge><CopyButton value={subtitle} label="Copy API name" /></>}
       onClose={onClose}
     >
       <div className="space-y-5">{children}</div>
@@ -471,8 +471,14 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
   const [activeTab, setActiveTab] = useState<AudiencesTabId>(() => tabFromUrl());
   const [selectedByTab, setSelectedByTab] = useState<Partial<Record<AudiencesTabId, string>>>({});
   const [focusMessage, setFocusMessage] = useState('');
+  const [focusNonce, setFocusNonce] = useState(0);
+  const [lastTabByGroup, setLastTabByGroup] = useState<Partial<Record<string, AudiencesTabId>>>({});
   const focusHandledRef = useRef(onFocusHandled);
   focusHandledRef.current = onFocusHandled;
+  // Progressive snapshots re-run the focus effect with the same focus object
+  // until the App clears it; handle each target once so the tab remount and
+  // URL writes below happen exactly once per link.
+  const handledFocusRef = useRef<FocusObject | null>(null);
 
   useEffect(() => {
     const syncTab = () => setActiveTab(tabFromUrl());
@@ -481,6 +487,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
   }, []);
 
   const changeTab = (tab: AudiencesTabId) => {
+    setLastTabByGroup((current) => ({ ...current, [groupForTab(tab).id]: tab }));
     setActiveTab(tab);
     const url = new URL(window.location.href);
     if (tab === 'segments') url.searchParams.delete('tab');
@@ -492,6 +499,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
 
   useEffect(() => {
     if (!focusObject || !query.isSuccess || !query.data) return;
+    if (handledFocusRef.current === focusObject) return;
     const inventory = query.data;
     const tabForKind = (kind: FocusKind): AudiencesTabId | null => {
       const entry = (Object.entries(TAB_FOCUS_KIND) as Array<[AudiencesTabId, FocusKind]>)
@@ -524,11 +532,26 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
     };
     const key = keyFor(tab, focusObject.apiName);
     if (key) {
+      handledFocusRef.current = focusObject;
       setActiveTab(tab);
-      setSelectedByTab((current) => ({ ...current, [tab]: key }));
+      // A focus link selects exactly this record. Keeping other tabs'
+      // selections would resurrect their drawers on a later tab visit.
+      setSelectedByTab({ [tab]: key });
+      // Remount the tab body so a search/filter typed before the link was
+      // followed cannot hide the very record it opened.
+      setFocusNonce((nonce) => nonce + 1);
       setFocusMessage('');
+      // Keep the address bar in agreement with the tab this focus opened;
+      // the App-level handled cleanup then drops the focus param itself.
+      const url = new URL(window.location.href);
+      if (tab === 'segments') url.searchParams.delete('tab');
+      else url.searchParams.set('tab', tab);
+      url.pathname = pagePath('audiences');
+      url.hash = '';
+      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
+      handledFocusRef.current = focusObject;
       setFocusMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
@@ -546,7 +569,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
             id: tab,
             label: TAB_LABELS[tab],
             content: (
-              <div>
+              <div key={focusNonce}>
                 <p className="mb-4 max-w-3xl text-sm leading-relaxed text-ink-soft">{TAB_INTROS[tab]}</p>
                 {renderTab(tab, inventory, selectedByTab[tab] ?? null, select(tab), () =>
                   setSelectedByTab((current) => {
@@ -576,7 +599,12 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
                   key={tabGroup.id}
                   type="button"
                   aria-pressed={group.id === tabGroup.id}
-                  onClick={() => changeTab(tabGroup.tabs[0]!)}
+                  onClick={() => {
+                    // Re-clicking the active group is a no-op; switching groups
+                    // returns to the sub-tab last used there, not its first.
+                    if (group.id === tabGroup.id) return;
+                    changeTab(lastTabByGroup[tabGroup.id] ?? tabGroup.tabs[0]!);
+                  }}
                   className={`inline-flex min-h-6 min-w-6 items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
                     group.id === tabGroup.id ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface hover:text-ink'
                   }`}
@@ -632,9 +660,9 @@ function renderTab(
                 </button>
               ),
             },
-            { key: 'source', header: 'Built on', sortValue: (s) => s.segmentOnApiName ?? '', render: (s) => <ObjectLink inventory={inventory} name={s.segmentOnApiName} kind="object" onFocusObject={onFocusObject} /> },
-            { key: 'status', header: 'Status', sortValue: (s) => s.segmentStatus ?? '', render: (s) => <Badge tone={statusTone(s.segmentStatus)}>{text(s.segmentStatus, 'Status unknown')}</Badge> },
-            { key: 'space', header: 'Data space', hideBelow: 'md', sortValue: (s) => s.dataSpace ?? '', render: (s) => <span className="text-sm text-ink-soft">{text(s.dataSpace)}</span> },
+            { key: 'source', header: 'Built on', sortValue: (s) => s.segmentOnApiName ?? null, render: (s) => <ObjectLink inventory={inventory} name={s.segmentOnApiName} kind="object" onFocusObject={onFocusObject} /> },
+            { key: 'status', header: 'Status', sortValue: (s) => s.segmentStatus ?? null, render: (s) => <Badge tone={statusTone(s.segmentStatus)}>{text(s.segmentStatus, 'Status unknown')}</Badge> },
+            { key: 'space', header: 'Data space', hideBelow: 'md', sortValue: (s) => s.dataSpace ?? null, render: (s) => <span className="text-sm text-ink-soft">{text(s.dataSpace)}</span> },
           ]}
           renderDrawer={(segment, close) => (
             <DrawerShell title={text(segment.displayName, segment.apiName)} subtitle={segment.apiName} onClose={close}>
@@ -686,7 +714,7 @@ function renderTab(
           columns={(_onOpen) => [
             {
               key: 'activation', header: 'Activation',
-              sortValue: (a) => a.name ?? a.developerName ?? '',
+              sortValue: (a) => a.name ?? a.developerName ?? null,
               render: (a) => {
                 const key = a.developerName ?? a.id ?? a.name ?? 'activation';
                 return (
@@ -697,9 +725,9 @@ function renderTab(
                 );
               },
             },
-            { key: 'segment', header: 'Segment', sortValue: (a) => a.segmentApiName ?? '', render: (a) => <ObjectLink inventory={inventory} name={a.segmentApiName} kind="segment" onFocusObject={onFocusObject} /> },
-            { key: 'target', header: 'Target', hideBelow: 'md', sortValue: (a) => a.activationTargetName ?? '', render: (a) => <ObjectLink inventory={inventory} name={a.activationTargetName ?? a.activationTargetId} kind="target" onFocusObject={onFocusObject} /> },
-            { key: 'status', header: 'Status', sortValue: (a) => a.status ?? '', render: (a) => <Badge tone={statusTone(a.status)}>{text(a.status, 'Status unknown')}</Badge> },
+            { key: 'segment', header: 'Segment', sortValue: (a) => a.segmentApiName ?? null, render: (a) => <ObjectLink inventory={inventory} name={a.segmentApiName} kind="segment" onFocusObject={onFocusObject} /> },
+            { key: 'target', header: 'Target', hideBelow: 'md', sortValue: (a) => a.activationTargetName ?? null, render: (a) => <ObjectLink inventory={inventory} name={a.activationTargetName ?? a.activationTargetId} kind="target" onFocusObject={onFocusObject} /> },
+            { key: 'status', header: 'Status', sortValue: (a) => a.status ?? null, render: (a) => <Badge tone={statusTone(a.status)}>{text(a.status, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(activation, close) => {
             const identity = activation.developerName ?? activation.id ?? activation.name ?? 'activation';
@@ -752,7 +780,7 @@ function renderTab(
           columns={(_onOpen) => [
             {
               key: 'target', header: 'Target',
-              sortValue: (t) => t.name ?? t.id ?? '',
+              sortValue: (t) => t.name ?? t.id ?? null,
               render: (t) => {
                 const key = t.id ?? t.name ?? 'target';
                 return (
@@ -763,8 +791,8 @@ function renderTab(
                 );
               },
             },
-            { key: 'platform', header: 'Platform', sortValue: (t) => t.platformName ?? '', render: (t) => <span className="text-sm text-ink-soft">{text(t.platformName)}</span> },
-            { key: 'status', header: 'Status', sortValue: (t) => t.status ?? '', render: (t) => <Badge tone={statusTone(t.status)}>{text(t.status, 'Status unknown')}</Badge> },
+            { key: 'platform', header: 'Platform', sortValue: (t) => t.platformName ?? null, render: (t) => <span className="text-sm text-ink-soft">{text(t.platformName)}</span> },
+            { key: 'status', header: 'Status', sortValue: (t) => t.status ?? null, render: (t) => <Badge tone={statusTone(t.status)}>{text(t.status, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(target, close) => {
             const identity = target.id ?? target.name ?? 'target';
@@ -817,7 +845,7 @@ function renderTab(
           columns={(_onOpen) => [
             {
               key: 'ruleset', header: 'Ruleset',
-              sortValue: (r) => r.label ?? r.rulesetId ?? '',
+              sortValue: (r) => r.label ?? r.rulesetId ?? null,
               render: (r) => {
                 const key = r.rulesetId ?? r.id ?? r.label ?? 'identity-resolution';
                 return (
@@ -828,8 +856,8 @@ function renderTab(
                 );
               },
             },
-            { key: 'object', header: 'Primary object', sortValue: (r) => r.objectApiName ?? '', render: (r) => <ObjectLink inventory={inventory} name={r.objectApiName} kind="object" onFocusObject={onFocusObject} /> },
-            { key: 'status', header: 'Status', sortValue: (r) => r.rulesetStatus ?? '', render: (r) => <Badge tone={statusTone(r.rulesetStatus)}>{text(r.rulesetStatus, 'Status unknown')}</Badge> },
+            { key: 'object', header: 'Primary object', sortValue: (r) => r.objectApiName ?? null, render: (r) => <ObjectLink inventory={inventory} name={r.objectApiName} kind="object" onFocusObject={onFocusObject} /> },
+            { key: 'status', header: 'Status', sortValue: (r) => r.rulesetStatus ?? null, render: (r) => <Badge tone={statusTone(r.rulesetStatus)}>{text(r.rulesetStatus, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(ruleset, close) => {
             const identity = ruleset.rulesetId ?? ruleset.id ?? ruleset.label ?? 'identity-resolution';
@@ -907,8 +935,8 @@ function renderTab(
                 </button>
               ),
             },
-            { key: 'primary', header: 'Primary object', sortValue: (g) => g.primaryObjectName ?? '', render: (g) => <ObjectLink inventory={inventory} name={g.primaryObjectName} kind="object" onFocusObject={onFocusObject} /> },
-            { key: 'status', header: 'Status', sortValue: (g) => g.status ?? '', render: (g) => <Badge tone={statusTone(g.status)}>{text(g.status, 'Status unknown')}</Badge> },
+            { key: 'primary', header: 'Primary object', sortValue: (g) => g.primaryObjectName ?? null, render: (g) => <ObjectLink inventory={inventory} name={g.primaryObjectName} kind="object" onFocusObject={onFocusObject} /> },
+            { key: 'status', header: 'Status', sortValue: (g) => g.status ?? null, render: (g) => <Badge tone={statusTone(g.status)}>{text(g.status, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(graph, close) => (
             <DrawerShell title={graph.developerName} subtitle={graph.developerName} onClose={close}>
@@ -971,7 +999,7 @@ function renderTab(
               ),
             },
             { key: 'sources', header: 'Sources', sortValue: (i) => (i.sources ?? []).join(', '), render: (i) => <span className="mono break-all text-sm text-ink-soft">{(i.sources ?? []).join(', ') || '—'}</span> },
-            { key: 'status', header: 'Status', sortValue: (i) => i.calculatedInsightStatus ?? '', render: (i) => <Badge tone={statusTone(i.calculatedInsightStatus)}>{text(i.calculatedInsightStatus, 'Status unknown')}</Badge> },
+            { key: 'status', header: 'Status', sortValue: (i) => i.calculatedInsightStatus ?? null, render: (i) => <Badge tone={statusTone(i.calculatedInsightStatus)}>{text(i.calculatedInsightStatus, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(insight, close) => (
             <DrawerShell title={text(insight.label, insight.apiName)} subtitle={insight.apiName} onClose={close}>
@@ -1029,7 +1057,7 @@ function renderTab(
               ),
             },
             { key: 'sources', header: 'Sources', sortValue: (a) => (a.sources ?? []).map((s) => s.objectName).join(', '), render: (a) => <span className="mono break-all text-sm text-ink-soft">{(a.sources ?? []).map((s) => s.objectName).filter(Boolean).join(', ') || '—'}</span> },
-            { key: 'status', header: 'Status', sortValue: (a) => a.dataActionStatus ?? '', render: (a) => <Badge tone={statusTone(a.dataActionStatus)}>{text(a.dataActionStatus, 'Status unknown')}</Badge> },
+            { key: 'status', header: 'Status', sortValue: (a) => a.dataActionStatus ?? null, render: (a) => <Badge tone={statusTone(a.dataActionStatus)}>{text(a.dataActionStatus, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(action, close) => (
             <DrawerShell title={text(action.label, action.developerName)} subtitle={action.developerName} onClose={close}>
@@ -1092,8 +1120,8 @@ function renderTab(
                 </button>
               ),
             },
-            { key: 'type', header: 'Type', sortValue: (t) => t.type ?? '', render: (t) => <span className="text-sm text-ink-soft">{text(t.type)}</span> },
-            { key: 'status', header: 'Status', sortValue: (t) => t.status ?? '', render: (t) => <Badge tone={statusTone(t.status)}>{text(t.status, 'Status unknown')}</Badge> },
+            { key: 'type', header: 'Type', sortValue: (t) => t.type ?? null, render: (t) => <span className="text-sm text-ink-soft">{text(t.type)}</span> },
+            { key: 'status', header: 'Status', sortValue: (t) => t.status ?? null, render: (t) => <Badge tone={statusTone(t.status)}>{text(t.status, 'Status unknown')}</Badge> },
           ]}
           renderDrawer={(target, close) => (
             <DrawerShell title={text(target.label, target.apiName)} subtitle={target.apiName} onClose={close}>

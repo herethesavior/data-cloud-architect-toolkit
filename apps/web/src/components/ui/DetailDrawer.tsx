@@ -122,7 +122,11 @@ export function DetailDrawer({ open, title, subtitle, breadcrumbs, headerActions
       >
         <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="min-w-0">
-            {breadcrumbs ? <p title={typeof breadcrumbs === 'string' ? breadcrumbs : undefined} className="label-xs mb-1 truncate text-ink-faint">{breadcrumbs}</p> : null}
+            {breadcrumbs ? (
+              <nav aria-label="Breadcrumb">
+                <p title={typeof breadcrumbs === 'string' ? breadcrumbs : undefined} className="label-xs mb-1 truncate text-ink-faint">{breadcrumbs}</p>
+              </nav>
+            ) : null}
             <h2 id={titleId} title={typeof title === 'string' ? title : undefined} className="truncate text-base font-semibold text-ink">
               {title}
             </h2>

@@ -63,8 +63,8 @@ const fieldColumns: DataTableColumn<DataField>[] = [
       </div>
     ),
   },
-  { key: 'label', header: 'Label', sortValue: (field) => field.label ?? '', render: (field) => field.label ?? '—' },
-  { key: 'type', header: 'Type', sortValue: (field) => field.dataType ?? '', render: (field) => <span className="mono">{field.dataType ?? '—'}</span> },
+  { key: 'label', header: 'Label', sortValue: (field) => field.label ?? null, render: (field) => field.label ?? '—' },
+  { key: 'type', header: 'Type', sortValue: (field) => field.dataType ?? null, render: (field) => <span className="mono">{field.dataType ?? '—'}</span> },
   {
     key: 'key',
     header: 'Key',
@@ -498,7 +498,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           {
             key: 'space',
             header: 'Data space',
-            sortValue: (object) => object.dataSpace ?? '',
+            sortValue: (object) => object.dataSpace ?? null,
             render: (object) => object.dataSpace ? <span className="mono">{object.dataSpace}</span> : <span className="text-ink-faint">—</span>,
           },
           {

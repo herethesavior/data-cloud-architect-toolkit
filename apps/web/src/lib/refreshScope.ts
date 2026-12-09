@@ -31,8 +31,13 @@ const PAGE_SCOPES: Partial<Record<Page, RefreshScope>> = {
   // Relationships are derived from DMOs, so refreshing DMOs refreshes them too.
   dmos: scope(['dmos', 'mappings']),
   mappings: scope(['mappings', 'dlos', 'dmos']),
-  'data-streams': scope(['data-streams', 'dlos']),
-  'data-transforms': scope(['data-transforms']),
+  // The stream drawer joins its target DLO and the mappings using that
+  // target, so those families refresh with it; otherwise the freshness
+  // chip would claim new data while the drawer still shows the old joins.
+  'data-streams': scope(['data-streams', 'dlos', 'mappings']),
+  // Transform detail joins DLOs/DMOs (known-inventory badges), so they
+  // refresh alongside the transforms themselves.
+  'data-transforms': scope(['data-transforms', 'dlos', 'dmos']),
   erd: scope(['dlos', 'dmos', 'mappings']),
   lineage: FULL_SCOPE,
   'change-impact': FULL_SCOPE,

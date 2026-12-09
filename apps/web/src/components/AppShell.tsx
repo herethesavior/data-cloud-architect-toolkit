@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { InventorySnapshot, OrgSummary } from '@dcat/core';
 import { NAV_GROUPS, pageHref } from '../navigation.ts';
@@ -16,7 +16,6 @@ import { CommandPalette } from './CommandPalette.tsx';
 import { DcatMark } from './DcatMark.tsx';
 import { Icon } from './Icon.tsx';
 import type { IconName } from './Icon.tsx';
-import { MetadataResultDialog } from './MetadataResultDialog.tsx';
 
 const pageIcons: Record<Page, IconName> = {
   dashboard: 'dashboard',
@@ -78,14 +77,14 @@ export function navigateFromLink(
 
 function NavigationList({ page, onNavigate, label, collapsed = false }: NavigationListProps) {
   return (
-    <nav aria-label={label} className={collapsed ? 'space-y-0' : 'space-y-6'}>
+    <nav aria-label={label} className={collapsed ? 'space-y-0' : 'space-y-4'}>
       {NAV_GROUPS.map((group, groupIndex) => (
         <div key={group.label}>
-          <p className="label-xs sidebar-group-label mb-2 px-3">{group.label}</p>
+          <p className="label-xs sidebar-group-label mb-1 px-3">{group.label}</p>
           {collapsed && groupIndex > 0 ? (
             <div aria-hidden="true" className="mx-auto my-2 h-px w-8 bg-line" />
           ) : null}
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {group.items.map((item) => {
               const active = item.id === page;
               return (
@@ -144,6 +143,7 @@ function MobileNav({ page, onNavigate, onClose }: MobileNavProps) {
       <button type="button" aria-label="Close navigation" onClick={onClose} className="overlay-backdrop absolute inset-0 bg-ink/30" />
       <aside
         ref={dialogRef}
+        id="mobile-navigation"
         role="dialog"
         aria-modal="true"
         aria-label="Navigation"
@@ -195,9 +195,32 @@ export function AppShell({
 }: AppShellProps) {
   const hosted = isHosted();
   const [menuOpen, setMenuOpen] = useState(false);
+  // The mobile nav is display:none at desktop widths. Leaving it mounted
+  // across a resize would trap keyboard focus in an invisible dialog, so
+  // close it the moment the desktop layout takes over.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setMenuOpen(false);
+    };
+    desktop.addEventListener('change', onChange);
+    return () => desktop.removeEventListener('change', onChange);
+  }, [menuOpen]);
+  const [navCanScrollDown, setNavCanScrollDown] = useState(false);
+  const navScrollRef = useRef<HTMLDivElement>(null);
+  const syncNavFade = useCallback(() => {
+    const element = navScrollRef.current;
+    if (!element) return;
+    setNavCanScrollDown(element.scrollHeight - element.scrollTop - element.clientHeight > 4);
+  }, []);
   const [sidebarCollapsed, setCollapsed] = useState(getSidebarCollapsed);
+  useEffect(() => {
+    syncNavFade();
+    window.addEventListener('resize', syncNavFade);
+    return () => window.removeEventListener('resize', syncNavFade);
+  }, [syncNavFade, sidebarCollapsed]);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [metadataResult, setMetadataResult] = useState<CommandResult | null>(null);
   // Building the index walks every object in the inventory. Do that only while
   // search is actually open; the cached snapshot is still available on open.
   const commandResults = useMemo(
@@ -237,7 +260,6 @@ export function AppShell({
         const blockingDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'))
           .some((dialog) => dialog.getAttribute('aria-label') !== 'Search metadata');
         if (blockingDialog) return;
-        setMetadataResult(null);
         setPaletteOpen((open) => !open);
       }
     };
@@ -246,21 +268,14 @@ export function AppShell({
   }, []);
 
   const openPalette = () => {
-    setMetadataResult(null);
     setPaletteOpen(true);
   };
 
+  // Every result kind has an owning explorer (data spaces included), so
+  // selection always navigates straight there with a focus target.
   const selectSearchResult = (result: CommandResult) => {
     setPaletteOpen(false);
-    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform'
-      || result.kind === 'mapping' || result.kind === 'insight' || result.kind === 'segment'
-      || result.kind === 'activation' || result.kind === 'activation-target'
-      || result.kind === 'identity-resolution' || result.kind === 'data-graph'
-      || result.kind === 'data-action' || result.kind === 'data-action-target') {
-      onSelectSearchResult(result);
-    } else {
-      setMetadataResult(result);
-    }
+    onSelectSearchResult(result);
   };
 
   return (
@@ -276,18 +291,31 @@ export function AppShell({
           onClick={(event) => navigateFromLink(event, 'dashboard', navigate)}
           aria-label="DCAT home"
           title="DCAT home"
-          className="sidebar-header flex items-center gap-3 px-5 py-5"
+          className="sidebar-header flex items-center gap-3 px-5 py-4"
         >
-          <DcatMark size={44} />
+          <DcatMark size={40} />
           <div className="sidebar-label min-w-0">
             <p className="font-semibold tracking-tight">DCAT</p>
             <p className="truncate text-xs text-ink-soft">Data Cloud Architect Toolkit</p>
           </div>
         </a>
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-          <NavigationList page={page} onNavigate={navigate} label="Main navigation" collapsed={sidebarCollapsed} />
+        <div className="relative min-h-0 flex-1">
+          <div
+            ref={navScrollRef}
+            onScroll={syncNavFade}
+            className="h-full overflow-y-auto px-3 pb-3"
+          >
+            <NavigationList page={page} onNavigate={navigate} label="Main navigation" collapsed={sidebarCollapsed} />
+          </div>
+          {navCanScrollDown ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-7"
+              style={{ background: 'linear-gradient(to top, var(--color-surface), transparent)' }}
+            />
+          ) : null}
         </div>
-        <div className="sidebar-footer border-t border-line p-4">
+        <div className="sidebar-footer border-t border-line p-3">
           <div className="rounded-lg bg-surface-alt p-3">
             <div
               className="sidebar-footer-heading flex items-center gap-2 text-ink-soft"
@@ -328,6 +356,7 @@ export function AppShell({
           onSelectOrg={onSelectOrg}
           theme={theme}
           onOpenNavigation={() => setMenuOpen(true)}
+          navOpen={menuOpen}
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={toggleSidebar}
           onOpenPalette={openPalette}
@@ -370,16 +399,6 @@ export function AppShell({
             onGoToOrgs={() => navigate('orgs')}
             onToggleMode={onToggleMode}
             isTogglingMode={isTogglingMode}
-          />
-        ) : null}
-        {metadataResult ? (
-          <MetadataResultDialog
-            result={metadataResult}
-            onClose={() => setMetadataResult(null)}
-            onNavigate={(page) => {
-              setMetadataResult(null);
-              onNavigate(page);
-            }}
           />
         ) : null}
       </div>

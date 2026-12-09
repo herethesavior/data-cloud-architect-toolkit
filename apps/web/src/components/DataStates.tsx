@@ -40,7 +40,21 @@ export function EmptyState({ title, description, icon = 'database', action }: Em
       </span>
       <p className="font-semibold text-ink">{title}</p>
       <p className="max-w-md text-sm text-ink-soft">{description}</p>
-      {action ? <div className="mt-3">{action}</div> : null}
+      {action ? (
+        <div
+          className="mt-3"
+          onClickCapture={(event) => {
+            // A "clear" action unmounts itself on success; without this,
+            // keyboard focus falls to <body>. Move it to the page search
+            // field that the cleared filters belong to.
+            const button = (event.target as HTMLElement).closest('button');
+            if (!button || !/clear/i.test(button.textContent ?? '')) return;
+            document.querySelector<HTMLElement>('main input[type="search"]')?.focus();
+          }}
+        >
+          {action}
+        </div>
+      ) : null}
     </div>
   );
 }

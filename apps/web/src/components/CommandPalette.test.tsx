@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { demoInventory } from '@dcat/test-fixtures';
+import { buildCommandResults } from '../lib/commandSearch.ts';
+import { CommandPalette } from './CommandPalette.tsx';
+
+afterEach(cleanup);
+
+function renderPalette() {
+  return render(
+    <CommandPalette
+      results={buildCommandResults(demoInventory)}
+      contextLabel="DEMO DATA"
+      mode="demo"
+      onClose={vi.fn()}
+      onSelect={vi.fn()}
+      onGoToOrgs={vi.fn()}
+      onToggleMode={vi.fn()}
+      isTogglingMode={false}
+    />,
+  );
+}
+
+describe('CommandPalette', () => {
+  it('keeps keyboard ownership in the input: options are not tabbable', async () => {
+    renderPalette();
+    const input = screen.getByRole('combobox', { name: 'Search inventory metadata' });
+    await userEvent.type(input, 'Account');
+    const options = await screen.findAllByRole('option');
+    expect(options.length).toBeGreaterThan(0);
+    for (const option of options) {
+      expect(option).toHaveAttribute('tabindex', '-1');
+    }
+    // Arrow keys from the input still move the active descendant.
+    await userEvent.keyboard('{ArrowDown}');
+    expect(input).toHaveAttribute('aria-activedescendant', expect.stringContaining('option-1'));
+  });
+
+  it('renders the empty state outside the listbox', async () => {
+    renderPalette();
+    const input = screen.getByRole('combobox', { name: 'Search inventory metadata' });
+    await userEvent.type(input, 'zzz-no-such-metadata');
+    expect(await screen.findByText('No matches in this inventory')).toBeInTheDocument();
+    // Buttons/headings are not valid listbox children; with no matches there
+    // is no listbox at all.
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('shows a touch hint instead of keyboard hints on small screens', () => {
+    renderPalette();
+    expect(screen.getByText('Tap a result to open')).toBeInTheDocument();
+    expect(screen.queryByText(/Snapshots not available yet/)).toBeNull();
+  });
+});

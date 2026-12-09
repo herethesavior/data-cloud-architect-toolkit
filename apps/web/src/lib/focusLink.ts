@@ -10,6 +10,7 @@ import type { Page } from '../navigation.ts';
 export const FOCUS_QUERY_PARAM = 'focus';
 
 const FOCUS_KINDS: FocusKind[] = [
+  'data-space',
   'dlo',
   'dmo',
   'stream',
@@ -63,6 +64,7 @@ export function mappingFocusKey(mapping: DataMapping): string {
 
 /** The family that owns a focus target. Every cross-link uses this mapping. */
 export function pageForFocus(focus: FocusObject): Page {
+  if (focus.kind === 'data-space') return 'data-spaces';
   if (focus.kind === 'dlo') return 'dlos';
   if (focus.kind === 'dmo') return 'dmos';
   if (focus.kind === 'stream') return 'data-streams';
@@ -204,6 +206,7 @@ export function sameFocusKey(left: string | null | undefined, right: string | nu
 
 /** Families whose batches can still deliver the record a focus target names. */
 export function familiesForFocusKind(kind: FocusKind): readonly ResourceFamily[] {
+  if (kind === 'data-space') return ['data-spaces'];
   if (kind === 'dlo') return ['dlos'];
   if (kind === 'stream') return ['data-streams'];
   if (kind === 'transform') return ['data-transforms'];

@@ -11,7 +11,7 @@ import {
   useNodesState,
   useReactFlow,
 } from '@xyflow/react';
-import type { AriaLabelConfig, NodeTypes, OnSelectionChangeParams, Viewport } from '@xyflow/react';
+import type { AriaLabelConfig, NodeChangeset, NodeTypes, OnSelectionChangeParams, Viewport } from '@xyflow/react';
 import {
   ALL_LINEAGE_CONFIDENCES,
   ALL_LINEAGE_NODE_KINDS,
@@ -181,7 +181,7 @@ function DataLineageExplorerView({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const canvasRef = useRef<HTMLElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
   const layoutKeyRef = useRef(initial.direction);
   const flow = useReactFlow<LineageFlowNode, LineageFlowEdge>();
 
@@ -315,7 +315,10 @@ function DataLineageExplorerView({
     setSelectedNodeId(edge.source);
     setEdges((current) => current.map((candidate) => ({ ...candidate, selected: candidate.id === id })));
     setNodes((current) => current.map((node) => ({ ...node, selected: node.id === edge.source })));
-  }, [edges, setEdges, setNodes]);
+    // Selecting a link from the detail list must also bring it on screen;
+    // otherwise the highlight changes somewhere off-canvas.
+    void flow.fitView({ nodes: [{ id: edge.source }, { id: edge.target }], padding: 0.35, maxZoom: 1.1, duration: 300 });
+  }, [edges, flow, setEdges, setNodes]);
 
   const pendingFocusRef = useRef<{ kind: 'lineage-node' | 'lineage-edge'; id: string } | null>(null);
   const focusHandledRef = useRef(onFocusHandled);
@@ -369,8 +372,25 @@ function DataLineageExplorerView({
     persist({ positions });
   }, [flow, persist]);
 
+  // Mouse drags persist on drag stop; arrow-key moves arrive as completed
+  // (non-dragging) position changes and previously were lost on reload.
+  const keyboardPersistFrameRef = useRef<number | null>(null);
+  const handleNodesChange = useCallback((changes: NodeChangeset<LineageFlowNode>) => {
+    onNodesChange(changes);
+    if (!changes.getByType('position').some((change) => !change.dragging)) return;
+    if (keyboardPersistFrameRef.current !== null) return;
+    keyboardPersistFrameRef.current = window.requestAnimationFrame(() => {
+      keyboardPersistFrameRef.current = null;
+      persist({ positions: getLineagePositions(flow.getNodes() as LineageFlowNode[]) });
+    });
+  }, [flow, onNodesChange, persist]);
+
+  // The canvas unmounts for the empty state; remember the last viewport so
+  // remounting restores where the user was, not the page-load view.
+  const lastViewportRef = useRef(initial.viewport ?? undefined);
   const handleMoveEnd = useCallback((_: unknown, viewport: Viewport) => {
-    persist({ viewport: { x: viewport.x, y: viewport.y, zoom: viewport.zoom } });
+    lastViewportRef.current = { x: viewport.x, y: viewport.y, zoom: viewport.zoom };
+    persist({ viewport: lastViewportRef.current });
   }, [persist]);
 
   const handleConfidence = (next: LineageConfidence | 'all') => {
@@ -599,6 +619,7 @@ function DataLineageExplorerView({
 
       {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
+      <div ref={canvasRef} className="lineage-fullscreen-shell">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
           <input
@@ -685,11 +706,11 @@ function DataLineageExplorerView({
             : 'Select a step to highlight every path into and out of it.'}
         </span>
         <div className="ml-auto inline-flex flex-wrap items-center gap-1.5">
-          <button type="button" className="btn-quiet px-2.5 text-xs" onClick={() => handleDirection(direction)}>Auto layout</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} onClick={() => handleDirection(direction)}>Auto layout</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" onClick={handleReset}>Reset view</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs" aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs" aria-label="Zoom in" onClick={handleZoomIn}>Zoom in</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs" aria-label="Fit diagram" onClick={handleFit}>Fit</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} aria-label="Zoom in" onClick={handleZoomIn}>Zoom in</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} aria-label="Fit diagram" onClick={handleFit}>Fit</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={grid} onClick={toggleGrid}>Grid {grid ? 'on' : 'off'}</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={minimap} onClick={toggleMinimap}>Minimap {minimap ? 'on' : 'off'}</button>
           <button
@@ -726,7 +747,7 @@ function DataLineageExplorerView({
         </p>
       ) : null}
 
-      <section ref={canvasRef} aria-label="Data lineage canvas" className="panel lineage-canvas-shell relative overflow-hidden">
+      <section aria-label="Data lineage canvas" className="panel lineage-canvas-shell relative overflow-hidden">
         <div className="lineage-stage">
           {visibleGraph.nodes.length === 0 ? (
             <div className="grid h-full place-items-center px-6 py-8">
@@ -741,11 +762,11 @@ function DataLineageExplorerView({
             <ReactFlow
               nodes={displayNodes}
               edges={displayEdges}
-              onNodesChange={onNodesChange}
+              onNodesChange={handleNodesChange}
               onEdgesChange={onEdgesChange}
               nodeTypes={nodeTypes}
-              defaultViewport={initial.viewport ?? undefined}
-              fitView={!initial.viewport}
+              defaultViewport={lastViewportRef.current}
+              fitView={!lastViewportRef.current}
               fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
               minZoom={0.12}
               maxZoom={2.25}
@@ -787,17 +808,11 @@ function DataLineageExplorerView({
                 <span className="lineage-legend-line lineage-legend-dotted" aria-hidden="true" />
                 <span>Missing</span>
               </FlowPanel>
-              {isFullscreen ? (
-                <FlowPanel position="top-right" className="lineage-fullscreen-exit">
-                  <button type="button" className="btn-secondary px-2.5 text-xs" onClick={() => void handleFullscreen()}>
-                    Exit full screen
-                  </button>
-                </FlowPanel>
-              ) : null}
             </ReactFlow>
           )}
         </div>
       </section>
+      </div>
 
       <div className="mt-5 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
         <Panel className="min-w-0 overflow-hidden">

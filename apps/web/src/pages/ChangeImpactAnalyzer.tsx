@@ -38,7 +38,7 @@ function readImpactParams(): ImpactParams {
   };
 }
 
-function writeImpactParams(patch: Partial<ImpactParams>, mode: 'push' | 'replace' = 'replace') {
+function writeImpactParams(patch: Partial<ImpactParams>, mode: 'push' | 'replace' = 'push') {
   const url = new URL(window.location.href);
   url.pathname = pagePath('change-impact');
   url.hash = '';
@@ -223,6 +223,21 @@ function AnalyzerView({
     return () => window.removeEventListener('popstate', sync);
   }, []);
 
+  // A shared link with a mistyped direction/depth is coerced for display;
+  // rewrite those values in place so the address bar matches what is on
+  // screen (and the page's own shareable link) instead of keeping the bogus
+  // values. Missing params stay missing.
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search);
+    const patch: Partial<ImpactParams> = {};
+    const rawDirection = raw.get('direction');
+    if (rawDirection !== null && rawDirection !== direction) patch.direction = direction;
+    const rawDepth = raw.get('depth');
+    if (rawDepth !== null && rawDepth !== depth) patch.depth = depth;
+    if (Object.keys(patch).length > 0) writeImpactParams(patch, 'replace');
+    // Run once on mount; the coerced values are already in state.
+  }, []);
+
   const filteredTargets = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return targets;
@@ -237,7 +252,7 @@ function AnalyzerView({
     // only drop the id once the snapshot is settled enough to know it is gone.
     if (!impactSnapshotComplete(inventory)) return;
     // Drop a stale target id so the page does not claim impact for an object that is no longer in the snapshot.
-    writeImpactParams({ target: null });
+    writeImpactParams({ target: null }, 'replace');
     setParams(readImpactParams());
   }, [selectedId, selected, inventory]);
 

@@ -50,7 +50,7 @@ const fieldColumns: DataTableColumn<FieldMapping>[] = [
   {
     key: 'transform',
     header: 'Transformation',
-    sortValue: (field) => field.transformation ?? '',
+    sortValue: (field) => field.transformation ?? null,
     render: (field) => (field.transformation ? <Badge tone="brand">{field.transformation}</Badge> : <span className="text-ink-faint">—</span>),
   },
 ];
