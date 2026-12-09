@@ -177,9 +177,9 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                       </div>
                       <div className="grid grid-cols-3 divide-x divide-line border-y border-line bg-surface-alt">
                         {[
-                          { label: 'DLOs', value: counts.dlo },
-                          { label: 'DMOs', value: counts.dmo },
-                          { label: 'Streams', value: counts.stream },
+                          { label: 'DLOs', value: isFamilyLoading(inventory, 'dlos') ? '…' : counts.dlo },
+                          { label: 'DMOs', value: isFamilyLoading(inventory, 'dmos') ? '…' : counts.dmo },
+                          { label: 'Streams', value: isFamilyLoading(inventory, 'data-streams') ? '…' : counts.stream },
                         ].map((stat) => (
                           <div key={stat.label} className="px-4 py-3 text-center">
                             <p className="text-lg font-semibold tabular-nums text-ink">{stat.value}</p>
@@ -190,7 +190,11 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                       <div className="p-5">
                         <SectionHeading title="Linked objects" as="h4" />
                         {linkedObjects.length === 0 ? (
-                          <p className="text-sm text-ink-soft">No objects are assigned to this space.</p>
+                          <p className="text-sm text-ink-soft">
+                            {isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
+                              ? 'Objects are still loading for this space.'
+                              : 'No objects are assigned to this space.'}
+                          </p>
                         ) : (
                           <PaginatedList
                             items={linkedObjects}

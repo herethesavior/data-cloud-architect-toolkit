@@ -200,16 +200,20 @@ function DataLineageExplorerView({
     [fullGraph, focusedNodeIds],
   );
   const effectiveKinds = kindsMode === 'auto' ? autoKinds : kinds;
-  const visibleGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds: effectiveKinds, confidences, dataSpace }),
-    [fullGraph, effectiveKinds, confidences, dataSpace]);
+  // A persisted space that no longer exists in this snapshot must not blank
+  // the select or shrink the graph to unassigned nodes.
+  const activeDataSpace = dataSpace && fullGraph.dataSpaces.includes(dataSpace) ? dataSpace : null;
+  const visibleGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds: effectiveKinds, confidences, dataSpace: activeDataSpace }),
+    [fullGraph, effectiveKinds, confidences, activeDataSpace]);
   const [initialFlow] = useState(() => buildLineageFlow(
     filterLineageGraph(fullGraph, {
       kinds: initial.kindsMode === 'auto' ? defaultVisibleKinds(fullGraph) : initial.kinds,
       confidences: initial.confidences,
-      dataSpace: initial.dataSpace,
+      dataSpace: initial.dataSpace && fullGraph.dataSpaces.includes(initial.dataSpace) ? initial.dataSpace : null,
     }),
     initial.direction,
   ));
+
 
   const [nodes, setNodes, onNodesChange] = useNodesState(
     applyLineagePositions(initialFlow.nodes, initial.positions),
@@ -259,7 +263,7 @@ function DataLineageExplorerView({
     [nodes, search],
   );
   const trace = useMemo(
-    () => selectedNodeId && traceMode !== 'off'
+    () => selectedNodeId && traceMode !== 'off' && visibleGraph.nodes.some((node) => node.id === selectedNodeId)
       ? lineageNeighborhood(visibleGraph, selectedNodeId, traceMode)
       : null,
     [selectedNodeId, traceMode, visibleGraph],
@@ -648,7 +652,7 @@ function DataLineageExplorerView({
               aria-label="Filter lineage by Data Space"
               className="input w-auto py-1.5 text-xs"
               onChange={(event) => handleDataSpace(event.target.value)}
-              value={dataSpace ?? ''}
+              value={activeDataSpace ?? ''}
             >
               <option value="">All spaces</option>
               {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{space}</option>)}
@@ -706,11 +710,11 @@ function DataLineageExplorerView({
             : 'Select a step to highlight every path into and out of it.'}
         </span>
         <div className="ml-auto inline-flex flex-wrap items-center gap-1.5">
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} onClick={() => handleDirection(direction)}>Auto layout</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : undefined} onClick={() => handleDirection(direction)}>Auto layout</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" onClick={handleReset}>Reset view</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} aria-label="Zoom in" onClick={handleZoomIn}>Zoom in</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} aria-label="Fit diagram" onClick={handleFit}>Fit</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : undefined} aria-label="Zoom in" onClick={handleZoomIn}>Zoom in</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : undefined} aria-label="Fit diagram" onClick={handleFit}>Fit</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={grid} onClick={toggleGrid}>Grid {grid ? 'on' : 'off'}</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={minimap} onClick={toggleMinimap}>Minimap {minimap ? 'on' : 'off'}</button>
           <button
@@ -751,12 +755,26 @@ function DataLineageExplorerView({
         <div className="lineage-stage">
           {visibleGraph.nodes.length === 0 ? (
             <div className="grid h-full place-items-center px-6 py-8">
-              <EmptyState
-                title="No lineage steps match these filters"
-                description="Reset the view to show every object in the current snapshot."
-                icon="route"
-                action={<Button variant="secondary" onClick={handleReset}>Reset view</Button>}
-              />
+              {inventory.progress?.state === 'running' ? (
+                <EmptyState
+                  title="Lineage is still loading"
+                  description="Steps will appear here as metadata batches arrive."
+                  icon="route"
+                />
+              ) : fullGraph.nodes.length === 0 ? (
+                <EmptyState
+                  title="No lineage steps in this snapshot"
+                  description="This inventory contains no objects to trace yet."
+                  icon="route"
+                />
+              ) : (
+                <EmptyState
+                  title="No lineage steps match these filters"
+                  description="Reset the view to show every object in the current snapshot."
+                  icon="route"
+                  action={<Button variant="secondary" onClick={handleReset}>Reset view</Button>}
+                />
+              )}
             </div>
           ) : (
             <ReactFlow

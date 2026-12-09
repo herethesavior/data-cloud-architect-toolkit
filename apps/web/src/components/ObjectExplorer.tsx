@@ -143,11 +143,14 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           mapping.targetObject.trim().toLowerCase(),
         ]));
         const mappedCount = filtered.filter((object) => linkedNames.has(object.apiName.trim().toLowerCase())).length;
+        const mappingsLoading = isFamilyLoading(inventory, 'mappings');
         const summaryStats = [
           { label: 'Objects', value: filtered.length.toLocaleString() },
           { label: 'Data spaces', value: new Set(filtered.map((object) => object.dataSpace).filter(Boolean)).size.toLocaleString() },
           { label: 'Fields', value: filtered.reduce((total, object) => total + object.fields.length, 0).toLocaleString() },
-          { label: 'Mapped', value: `${mappedCount.toLocaleString()} of ${filtered.length.toLocaleString()}` },
+          // A mapping count over a still-loading family would settle as
+          // "0 mapped" objects that simply have not arrived yet.
+          { label: 'Mapped', value: mappingsLoading ? '—' : `${mappedCount.toLocaleString()} of ${filtered.length.toLocaleString()}` },
         ];
 
         const download = (format: keyof typeof formatLabels, contents: string, extension: string, mimeType: string) => {
@@ -272,7 +275,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           }
           // Only exceptions earn a badge in a list; "has mapping" would repeat
           // on nearly every row and stop carrying information. Reuse the
-          // snapshot-wide lookup so a page of rows stays linear.
+          // snapshot-wide lookup so a page of rows stays linear. While the
+          // mappings family is still loading, absence is not evidence.
+          if (mappingsLoading) return null;
           if (linkedNames.has(object.apiName.trim().toLowerCase())) return null;
           return (
             <div className="mt-2 flex flex-wrap gap-1">
@@ -374,7 +379,11 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 id: 'relationships',
                 label: `Relationships (${selectedLinks.relationships.length})`,
                 content: selectedLinks.relationships.length === 0 ? (
-                  <p className="text-sm text-ink-soft">No relationships are recorded for this object.</p>
+                  <p className="text-sm text-ink-soft">
+                    {inventory.progress?.state === 'running'
+                      ? 'Relationships are still being built — none have arrived for this object yet.'
+                      : 'No relationships are recorded for this object.'}
+                  </p>
                 ) : (
                   <PaginatedList
                     items={selectedLinks.relationships}
@@ -409,7 +418,11 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 id: 'mappings',
                 label: `Mappings (${selectedLinks.mappings.length})`,
                 content: selectedLinks.mappings.length === 0 ? (
-                  <p className="text-sm text-ink-soft">No mapping records reference this object.</p>
+                  <p className="text-sm text-ink-soft">
+                    {mappingsLoading
+                      ? 'Mappings are still loading — none have arrived for this object yet.'
+                      : 'No mapping records reference this object.'}
+                  </p>
                 ) : (
                   <PaginatedList
                     items={selectedLinks.mappings}
@@ -448,7 +461,11 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 content: (
                   <div className="space-y-3">
                     {selectedLinks.streams.length === 0 ? (
-                      <p className="text-sm text-ink-soft">No data streams record this object as their target.</p>
+                      <p className="text-sm text-ink-soft">
+                        {isFamilyLoading(inventory, 'data-streams')
+                          ? 'Data streams are still loading — none have arrived for this object yet.'
+                          : 'No data streams record this object as their target.'}
+                      </p>
                     ) : (
                       <PaginatedList
                         items={selectedLinks.streams}

@@ -72,7 +72,7 @@ interface MockConnectorOptions {
   modeDelayMs?: number;
   transformDetailDelayMs?: number;
   modeCalls?: string[];
-  calls?: { orgs: number; inventory: number };
+  calls?: { orgs: number; inventory: number; transformBundles?: number };
   sessionStartBodies?: Array<Record<string, unknown>>;
 }
 
@@ -116,6 +116,7 @@ async function mockConnector(page: Page, state: ConnectorState, options: MockCon
     }
     const alias = decodeURIComponent(segments[2] ?? '');
     if (segments[3] === 'data-transforms' && segments[4]) {
+      if (options.calls) options.calls.transformBundles = (options.calls.transformBundles ?? 0) + 1;
       const id = decodeURIComponent(segments[4]);
       const bundle = demoTransformBundles[id];
       if (options.transformDetailDelayMs) {
@@ -911,13 +912,13 @@ test('live orgs can be hidden from DCAT and restored without logging out', async
   const table = page.getByRole('table', { name: 'Authenticated Salesforce orgs' });
   await expect(table.getByText('prod-org', { exact: true })).toBeVisible();
 
-  await table.getByRole('button', { name: 'Remove prod-org' }).click();
-  await table.getByRole('button', { name: 'Confirm remove prod-org' }).click();
+  await table.getByRole('button', { name: 'Hide prod-org' }).click();
+  await table.getByRole('button', { name: 'Confirm hide prod-org' }).click();
 
   await expect(table.getByText('prod-org', { exact: true })).toHaveCount(0);
   await expect(page.getByText(/hidden from DCAT only/)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Show removed orgs (1)' }).click();
+  await page.getByRole('button', { name: 'Show hidden orgs (1)' }).click();
   const hiddenTable = page.getByRole('table', { name: 'Orgs hidden from DCAT' });
   await expect(hiddenTable.getByText('prod-org', { exact: true })).toBeVisible();
   await hiddenTable.getByRole('button', { name: 'Restore prod-org' }).click();
@@ -1079,7 +1080,7 @@ test('page-level refresh sends its family scope while Dashboard sends all famili
   await page.getByRole('main').getByRole('button', { name: 'Refresh inventory' }).click();
   await expect.poll(() => sessionStarts.filter((body) => body.refresh === true).length).toBeGreaterThan(0);
   const dloRefresh = sessionStarts.filter((body) => body.refresh === true).at(-1);
-  expect(dloRefresh?.families).toEqual(['dlos', 'mappings', 'data-streams']);
+  expect(dloRefresh?.families).toEqual(['dlos', 'mappings', 'data-streams', 'dmos']);
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Dashboard' }).click();
   await page.getByRole('main').getByRole('button', { name: 'Refresh inventory' }).click();
@@ -1264,6 +1265,29 @@ test('data transform explorer shows grounded detail, lineage, and run states', a
   await expect(legacy.getByText('Nightly at 03:00 UTC', { exact: true }).first()).toBeVisible();
 });
 
+test('refreshing inventory refetches transform detail instead of serving the stale bundle', async ({ page }) => {
+  const calls = { orgs: 0, inventory: 0, transformBundles: 0 };
+  await mockConnector(page, createConnectorState(), { calls });
+  await page.goto('/');
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Transform Explorer' }).click();
+  const rows = page.getByRole('table', { name: 'Data Transform Explorer results' });
+  await rows.getByRole('button', { name: 'Details', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Normalize Contacts' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole('tab', { name: 'Run History (2)' })).toBeVisible();
+  await expect.poll(() => calls.transformBundles).toBeGreaterThan(0);
+  const bundlesBeforeRefresh = calls.transformBundles!;
+  await drawer.getByRole('button', { name: 'Close details' }).last().click();
+
+  const inventoryBefore = calls.inventory;
+  await page.getByRole('button', { name: 'Refresh inventory' }).click();
+  await expect.poll(() => calls.inventory).toBeGreaterThan(inventoryBefore);
+
+  await rows.getByRole('button', { name: 'Details', exact: true }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Normalize Contacts' })).toBeVisible();
+  await expect.poll(() => calls.transformBundles).toBeGreaterThan(bundlesBeforeRefresh);
+});
+
 test('transform detail shows an inventory summary while live detail is still loading', async ({ page }) => {
   await mockConnector(page, createConnectorState(), { transformDetailDelayMs: 2500 });
   await page.goto('/');
@@ -1366,6 +1390,80 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
 });
 
+test('ERD selection does not resurrect after the object is filtered out and back', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'ERD Explorer' }).click();
+  await page.locator('.react-flow__node-erdObject').filter({ hasText: 'Order Item DMO' }).click();
+  await expect(page.getByText('Select an object in the diagram to inspect it.')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText('Select an object in the diagram to inspect it.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'DMO only' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
+  await expect(page.getByText('Select an object in the diagram to inspect it.')).toBeVisible();
+});
+
+test('ERD selection does not resurrect after a guard search excludes and restores it', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+    dataSpace: index < 160 ? 'default' : 'sales_space',
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+
+  await page.getByLabel('Find an object or field').fill('Guard_DLO_001');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(1);
+  await page.locator('.react-flow__node-erdObject').first().click();
+  await expect(page.getByText('Select an object in the diagram to inspect it.')).toHaveCount(0);
+
+  await page.getByLabel('Find an object or field').fill('no-such-object');
+  await expect(page.getByText(/No objects match “no-such-object”/)).toBeVisible();
+
+  await page.getByLabel('Find an object or field').fill('Guard_DLO_001');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(1);
+  await expect(page.getByText('Select an object in the diagram to inspect it.')).toBeVisible();
+});
+
+test('pagination keeps keyboard focus when Next disables itself at the last page', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 120 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Page_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Page DLO ${index}`,
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/dlos');
+  const next = page.locator('main').getByRole('button', { name: 'Next page' }).first();
+  await expect(next).toBeEnabled();
+  await page.evaluate(() => {
+    const main = document.querySelector('main');
+    const button = main ? Array.from(main.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === 'Next page') : undefined;
+    button?.focus();
+  });
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Page 2 of 2')).toBeVisible();
+  const active = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+  expect(active).toBe('Next page');
+});
+
 test('ERD canvas catches up when progressive discovery adds objects after mount', async ({ page }) => {
   const state = createConnectorState();
   await mockConnector(page, state);
@@ -1437,6 +1535,121 @@ test('ERD large-org guard asks to narrow the view instead of drawing everything'
   await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
   await page.getByRole('button', { name: 'Draw all 180 anyway' }).click();
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(180, { timeout: 15_000 });
+});
+
+test('ERD guard search with no matches does not claim the org has no objects', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+    dataSpace: index < 160 ? 'default' : 'sales_space',
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+  await page.getByLabel('Find an object or field').fill('no-such-object');
+
+  await expect(page.getByText(/No objects match “no-such-object”/)).toBeVisible();
+  await expect(page.getByText('No data lake objects available')).toHaveCount(0);
+});
+
+test('ERD and Lineage do not present still-loading inventories as empty', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const running = structuredClone(demoInventory);
+  running.org = state.orgs[0]!;
+  running.dmos = [];
+  running.dlos = [];
+  running.dataSpaces = [];
+  running.dataStreams = [];
+  running.mappings = [];
+  running.dataTransforms = [];
+  running.relationships = [];
+  running.calculatedInsights = [];
+  running.segments = [];
+  running.activations = [];
+  running.activationTargets = [];
+  running.identityResolutions = [];
+  running.dataGraphs = [];
+  running.dataActions = [];
+  running.dataActionTargets = [];
+  running.warnings = [];
+  running.progress = {
+    sessionId: 'running-session',
+    generation: 'generation-1',
+    state: 'running',
+    loaded: 0,
+    total: null,
+    families: [{
+      family: 'dmos', status: 'partial', loaded: 0, total: null, pagesFetched: 0, hasMore: true, error: null,
+    }],
+    message: 'Loading metadata in small batches.',
+  };
+  state.inventories['prod-org'] = running;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await expect(page.getByText(/still loading/i)).toBeVisible();
+  await expect(page.getByText('No data model objects available')).toHaveCount(0);
+
+  await page.goto('/lineage');
+  await expect(page.getByText(/still loading/i)).toBeVisible();
+  await expect(page.getByText('No lineage steps match these filters')).toHaveCount(0);
+});
+
+test('lineage ignores a persisted Data Space that no longer exists', async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('dcat.lineage.v1.demo:demo-uat', JSON.stringify({ dataSpace: 'sales_space' }));
+    } catch { /* ignore */ }
+  });
+  await mockConnector(page, createConnectorState());
+  const renamed = structuredClone(demoInventory);
+  const rename = (value: string | null | undefined) => (value ? 'default' : value);
+  renamed.dataSpaces = renamed.dataSpaces.slice(0, 1).map((space) => ({ ...space, apiName: 'default' }));
+  for (const entries of Object.values(renamed)) {
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const record = entry as Record<string, unknown>;
+      for (const field of ['dataSpace', 'dataSpaceName', 'dataspaceName']) {
+        if (field in record) record[field] = rename(record[field] as string | null);
+      }
+    }
+  }
+  await page.route('**/api/orgs/demo-uat/inventory/session**', (route: Route) =>
+    route.fulfill({ json: { sessionId: 'renamed-session', snapshot: renamed } }));
+
+  await page.goto('/');
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
+  await expect(page.getByText('51 steps', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Filter lineage by Data Space')).toHaveValue('');
+});
+
+test('lineage selection does not resurrect after its kind is toggled off and on', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
+  const node = page.locator('.react-flow__node-lineageStep').filter({ hasText: 'Account DLO' }).first();
+  await expect(node).toBeVisible();
+  await node.click();
+  await page.getByRole('button', { name: 'Downstream', exact: true }).click();
+  await expect(page.getByText(/downstream steps in view/)).toBeVisible();
+
+  const dloToggle = page.getByRole('button', { name: 'DLOs', exact: true });
+  await dloToggle.click();
+  await expect(page.locator('.react-flow__node-lineageStep').filter({ hasText: 'Account DLO' })).toHaveCount(0);
+  await dloToggle.click();
+
+  await expect(page.getByText('Select a step to highlight every path into and out of it.')).toBeVisible();
 });
 
 test('navigating pages does not restart a fully loaded live inventory with gapped families', async ({ page }) => {

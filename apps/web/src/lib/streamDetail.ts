@@ -52,3 +52,21 @@ export function streamSearchValues(inventory: InventorySnapshot, stream: DataStr
 export function streamRowKey(stream: DataStream): string {
   return [stream.apiName, stream.sourceConnector ?? '', stream.targetDlo ?? ''].join('|');
 }
+
+/**
+ * Resolve a stream focus value, which may be a plain API name or a
+ * `apiName|connector|target` key with empty segments for unknown parts
+ * (link producers recover whichever segments their edge carried). Falls
+ * back to the first record with that API name when no segment matches.
+ */
+export function findStreamForFocus(streams: readonly DataStream[], focusApiName: string): DataStream | null {
+  if (!focusApiName.includes('|')) {
+    return streams.find((stream) => sameName(stream.apiName, focusApiName)) ?? null;
+  }
+  const [apiName = '', connector = '', target = ''] = focusApiName.split('|');
+  return streams.find((stream) => sameName(stream.apiName, apiName)
+    && (!connector || sameName(stream.sourceConnector, connector))
+    && (!target || sameName(stream.targetDlo, target)))
+    ?? streams.find((stream) => sameName(stream.apiName, apiName))
+    ?? null;
+}

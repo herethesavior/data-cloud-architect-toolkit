@@ -257,7 +257,9 @@ export function AppShell({
         // in-root palette. Do not stack two Escape handlers on one key press.
         const blockingDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'))
           .some((dialog) => dialog.getAttribute('aria-label') !== 'Search metadata');
-        if (blockingDialog) return;
+        // An open export menu portals above the palette (z-70 vs z-50) and
+        // owns Escape; stacking the palette under it strands both layers.
+        if (blockingDialog || document.querySelector('[role="menu"]')) return;
         setPaletteOpen((open) => !open);
       }
     };
@@ -390,6 +392,8 @@ export function AppShell({
             results={commandResults}
             contextLabel={badge.label}
             mode={activeMode}
+            inventoryLoading={inventory?.progress?.state === 'running'}
+            orgSelected={Boolean(context?.alias)}
             onClose={() => setPaletteOpen(false)}
             onSelect={selectSearchResult}
             onGoToOrgs={() => navigate('orgs')}

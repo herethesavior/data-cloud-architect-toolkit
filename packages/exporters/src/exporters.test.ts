@@ -179,6 +179,17 @@ describe('inventory exporters', () => {
       expect(exportErdMermaid(inventoryWithCardinality(cardinality))).toContain(line);
     });
 
+    it('filters exports by cardinality like the canvas does', () => {
+      const inventory = inventoryWithCardinality('ManyToOne');
+      expect(exportErdMermaid(inventory, 'all', 'LR', '1:1')).not.toContain('"AccountId');
+      expect(exportErdMermaid(inventory, 'all', 'LR', 'N:1')).toContain('"AccountId');
+      expect(exportErdMermaid(inventory, 'all', 'LR', 'none')).not.toContain('"AccountId');
+
+      const svg = exportErdSvg(inventory, palette, 'all', '1:1');
+      expect(svg).not.toContain('>AccountId<');
+      expect(exportErdSvg(inventory, palette, 'all', 'N:1')).toContain('>AccountId');
+    });
+
     it('marks a missing cardinality instead of claiming one', () => {
       const mermaid = exportErdMermaid(inventoryWithCardinality(null));
       expect(mermaid).toContain('Contact_DMO__dlm }o--o{ Account_DMO__dlm : "AccountId (cardinality not provided)"');

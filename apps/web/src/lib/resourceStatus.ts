@@ -201,7 +201,8 @@ export function discoveryStages(
       return {
         id: stage.id,
         label: stage.label,
-        state: inventory ? gaps.length > 0 ? 'partial' : 'complete' : loading ? 'loading' : 'pending',
+        // Edges found so far are not the finished graph while discovery runs.
+        state: inventory ? loading ? 'loading' : gaps.length > 0 ? 'partial' : 'complete' : loading ? 'loading' : 'pending',
         detail: inventory
           ? `${inventory.relationships.length} relationship edges in the current snapshot.${gaps.length > 0 ? ` ${gaps.length} relationship lookup gap${gaps.length === 1 ? '' : 's'}.` : ''}`
           : 'Waiting for the inventory snapshot.',

@@ -49,6 +49,25 @@ describe('CommandPalette', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('does not tell a user with a selected org to select an org while inventory loads', () => {
+    render(
+      <CommandPalette
+        results={[]}
+        contextLabel="LIVE · PRODUCTION"
+        mode="live"
+        inventoryLoading
+        orgSelected
+        onClose={vi.fn()}
+        onSelect={vi.fn()}
+        onGoToOrgs={vi.fn()}
+        onToggleMode={vi.fn()}
+        isTogglingMode={false}
+      />,
+    );
+    expect(screen.getByText('Loading inventory…')).toBeInTheDocument();
+    expect(screen.queryByText('Select an org')).not.toBeInTheDocument();
+  });
+
   it('shows a touch hint instead of keyboard hints on small screens', () => {
     renderPalette();
     expect(screen.getByText('Tap a result to open')).toBeInTheDocument();

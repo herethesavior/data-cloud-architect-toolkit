@@ -21,6 +21,22 @@ function partialInventory(families: number): InventorySnapshot {
   };
 }
 
+function runningPartialInventory(): InventorySnapshot {
+  const inventory = partialInventory(1);
+  return {
+    ...inventory,
+    progress: {
+      sessionId: 'session-1',
+      generation: 'generation-1',
+      state: 'running',
+      loaded: 2,
+      total: 100,
+      families: [],
+      message: 'Loading metadata in small batches.',
+    },
+  };
+}
+
 function inventoryWithStatuses(statuses: Partial<Record<string, ApiCapability['status']>>): InventorySnapshot {
   const inventory = structuredClone(demoInventory);
   return {
@@ -57,6 +73,11 @@ describe('dismissible notices', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss export notice' }));
     await userEvent.click(screen.getByRole('button', { name: 'Export again' }));
     expect(screen.getByRole('note')).toBeInTheDocument();
+  });
+
+  it('does not present a still-running snapshot as loaded with gaps', () => {
+    render(<ResourceStatusNotice inventory={runningPartialInventory()} />);
+    expect(screen.queryByText('Inventory loaded with gaps')).not.toBeInTheDocument();
   });
 
   it('hides the inventory gap notice until the reported families change', async () => {

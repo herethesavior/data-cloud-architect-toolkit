@@ -11,6 +11,10 @@ interface CommandPaletteProps {
   results: CommandResult[];
   contextLabel: string;
   mode: WorkspaceMode;
+  /** Discovery is still streaming batches; an empty index is not a settled absence. */
+  inventoryLoading?: boolean;
+  /** An org is already selected, so "select an org" recovery copy would be wrong. */
+  orgSelected?: boolean;
   onClose: () => void;
   onSelect: (result: CommandResult) => void;
   onGoToOrgs: () => void;
@@ -23,6 +27,8 @@ export function CommandPalette({
   results,
   contextLabel,
   mode,
+  inventoryLoading = false,
+  orgSelected = false,
   onClose,
   onSelect,
   onGoToOrgs,
@@ -146,17 +152,27 @@ export function CommandPalette({
                 <Icon name="search" size={18} />
               </span>
               <h3 id={emptyTitleId} className="font-semibold text-ink">
-                {noInventory ? 'No inventory available' : 'No matches in this inventory'}
+                {inventoryLoading && noInventory
+                  ? 'Loading inventory…'
+                  : noInventory ? 'No inventory available' : 'No matches in this inventory'}
               </h3>
               <p className="mx-auto mt-1 max-w-sm text-sm text-ink-soft">
-                {noInventory
-                  ? 'Select an org to index metadata. In live mode you can also use demo metadata.'
-                  : 'Try a different name, API name, or data space.'}
+                {inventoryLoading && noInventory
+                  ? 'Metadata is still loading for this org. Results appear as batches arrive.'
+                  : noInventory
+                    ? orgSelected
+                      ? 'No searchable metadata has loaded for this org yet.'
+                      : 'Select an org to index metadata. In live mode you can also use demo metadata.'
+                    : inventoryLoading
+                      ? 'No matches yet — metadata is still loading. Try a different name, API name, or data space.'
+                      : 'Try a different name, API name, or data space.'}
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {noInventory ? (
+                {inventoryLoading && noInventory ? null : noInventory ? (
                   <>
-                    <Button variant="primary" onClick={() => useRecovery('orgs')}>Select an org</Button>
+                    {orgSelected ? null : (
+                      <Button variant="primary" onClick={() => useRecovery('orgs')}>Select an org</Button>
+                    )}
                     {mode === 'live' ? (
                       <Button variant="secondary" onClick={() => useRecovery('demo')} disabled={isTogglingMode}>Use demo mode</Button>
                     ) : null}

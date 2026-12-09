@@ -79,7 +79,8 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => {
         const summary = discoverySummary(inventory);
-        const stages = discoveryStages(inventory);
+        const loading = inventory.progress?.state === 'running';
+        const stages = discoveryStages(inventory, loading);
         const retryableCount = retryableFamilyCount(inventory);
         const data360Unavailable = data360NotEnabled(inventory);
         const attentionWarnings = attentionItems(inventory);
@@ -228,7 +229,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                       <div className="flex items-baseline justify-between gap-4 py-2">
                         <dt className="shrink-0 text-xs text-ink-faint">Families</dt>
                         <dd className="text-sm font-medium tabular-nums text-ink">
-                          {summary.available} of {summary.total} available{summary.partial > 0 ? ` · ${summary.partial} partial` : ''}
+                          {summary.available} of {summary.total} available{loading ? ' so far' : ''}{summary.partial > 0 ? ` · ${summary.partial} partial` : ''}
                         </dd>
                       </div>
                     </dl>
@@ -299,9 +300,10 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                     variant="secondary"
                     onClick={inventoryActions.refreshInventory}
                     disabled={inventoryActions.isRefreshingInventory}
+                    title={`Full inventory refresh, including the ${retryableCount} failed ${retryableCount === 1 ? 'family' : 'families'}`}
                     icon={<Icon name="refresh" size={15} className={inventoryActions.isRefreshingInventory ? 'animate-spin' : undefined} />}
                   >
-                    Retry {retryableCount} failed {retryableCount === 1 ? 'family' : 'families'}
+                    Refresh inventory
                   </Button>
                 ) : undefined}
               />
@@ -322,11 +324,11 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
               <Panel className="min-w-0">
                 <SectionHeading
                   title="Discovery health"
-                  description={`${summary.available} of ${summary.total} families available · ${summary.partial} partial${
+                  description={`${summary.available} of ${summary.total} families available${loading ? ' so far' : ''} · ${summary.partial} partial${
                     summary.scoredUnsupported > 0 ? ` · ${summary.scoredUnsupported} not enabled` : ''
                   }`}
-                  action={<Badge tone={summary.issues > 0 ? 'warning' : data360Unavailable ? 'neutral' : 'success'} dot className="shrink-0">
-                    {summary.label} · {summary.score}%
+                  action={<Badge tone={loading ? 'brand' : summary.issues > 0 ? 'warning' : data360Unavailable ? 'neutral' : 'success'} dot className="shrink-0">
+                    {loading ? 'Loading' : `${summary.label} · ${summary.score}%`}
                   </Badge>}
                 />
                 {data360Unavailable ? (
@@ -362,20 +364,24 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 <SectionHeading
                   title="Needs attention"
                   description={attentionWarnings.length === 0
-                    ? data360Unavailable ? 'No actionable gaps.' : 'No gaps reported during discovery.'
+                    ? loading
+                      ? 'Discovery is still running.'
+                      : data360Unavailable ? 'No actionable gaps.' : 'No gaps reported during discovery.'
                     : `${attentionWarnings.length} items to review.`}
                 />
                 {attentionWarnings.length === 0 ? (
                   <div className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${
-                    data360Unavailable
+                    data360Unavailable || loading
                       ? 'border-line bg-surface-alt text-ink-soft'
                       : 'border-success/20 bg-success-soft text-success'
                   }`}>
-                    <Icon name={data360Unavailable ? 'info' : 'check'} size={17} />
+                    <Icon name={data360Unavailable ? 'info' : loading ? 'refresh' : 'check'} size={17} className={loading && !data360Unavailable ? 'animate-spin' : undefined} />
                     <span>
                       {data360Unavailable
                         ? 'No family reported a warning. Unavailable families are listed in Discovery health; no retry is needed.'
-                        : 'Nothing needs attention. All requested metadata families were retrieved.'}
+                        : loading
+                          ? 'Discovery is still running. Nothing has failed so far; families that have not loaded yet are not listed here.'
+                          : 'Nothing needs attention. All requested metadata families were retrieved.'}
                     </span>
                   </div>
                 ) : (

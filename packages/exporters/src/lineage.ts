@@ -1040,6 +1040,11 @@ export function lineageNeighborhood(
   nodeIdValue: string,
   mode: Exclude<LineageTraceMode, 'off'>,
 ): LineageNeighborhood {
+  // A filtered-out selection is not a one-node trace: seeding the walk with
+  // an absent id would leave every visible node outside the trace (dimmed).
+  if (!graph.nodes.some((node) => node.id === nodeIdValue)) {
+    return { nodes: new Set(), edges: new Set(), upstreamCount: 0, downstreamCount: 0 };
+  }
   const forward = new Map<string, LineageEdge[]>();
   const backward = new Map<string, LineageEdge[]>();
   for (const edge of graph.edges) {

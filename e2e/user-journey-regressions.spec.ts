@@ -121,6 +121,39 @@ test('palette data-space result lands on its Data Spaces card', async ({ page })
   await expect(page.locator('main').getByText('sales_space').first()).toBeVisible();
 });
 
+test('command palette does not open under an open export menu', async ({ page }) => {
+  await mockDemo(page);
+  await page.goto('/dlos');
+  await expect(page.getByRole('button', { name: 'Details' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Export' }).click();
+  await expect(page.getByRole('menu', { name: 'Export' })).toBeVisible();
+
+  await page.keyboard.press('Control+k');
+  expect(await page.getByRole('dialog', { name: 'Search metadata' }).count()).toBe(0);
+  await expect(page.getByRole('menu', { name: 'Export' })).toBeVisible();
+});
+
+test('ERD filter toolbars stay within phone-width viewports', async ({ page }) => {
+  await mockDemo(page);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/erd');
+    await expect(page.locator('.react-flow__node-erdObject').first()).toBeVisible();
+    const overflow = await page.evaluate(() => {
+      const button = Array.from(document.querySelectorAll('button'))
+        .find((entry) => entry.textContent?.includes('All cardinalities'));
+      const group = button?.parentElement?.getBoundingClientRect();
+      return {
+        groupRight: group?.right ?? 0,
+        innerWidth: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    expect(overflow.groupRight, `cardinality group at ${width}px`).toBeLessThanOrEqual(overflow.innerWidth + 1);
+    expect(overflow.scrollWidth, `page scrollWidth at ${width}px`).toBeLessThanOrEqual(overflow.innerWidth + 1);
+  }
+});
+
 test('a focus link on the wrong path redirects to the owning explorer', async ({ page }) => {
   await mockDemo(page);
   await page.goto('/dlos?focus=dmo%3AAccount_DMO__dlm');

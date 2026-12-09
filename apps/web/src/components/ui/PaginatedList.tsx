@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { PaginationControls, paginate, usePagination } from './Pagination.tsx';
 
 interface PaginatedListProps<T> {
@@ -43,8 +43,16 @@ export function PaginatedList<T>({
     ? items.findIndex((item, index) => getKey(item, index) === focusKey)
     : -1;
   const focusPage = focusIndex >= 0 ? Math.floor(focusIndex / pageSize) + 1 : null;
+  // A deep-link jump is consumed once per focus key. If the focused row is
+  // filtered out and later returns, replaying the jump would yank the user
+  // back to the linked page after they have paged elsewhere.
+  const [handledFocusKey, setHandledFocusKey] = useState<string | null>(null);
+  const effectiveFocusPage = focusKey && focusKey !== handledFocusKey ? focusPage : null;
+  useEffect(() => {
+    if (focusKey && focusPage) setHandledFocusKey(focusKey);
+  }, [focusKey, focusPage]);
   const itemsSignature = `${items.length}:${items[0] ? getKey(items[0], 0) : ''}:${items[items.length - 1] ? getKey(items[items.length - 1], items.length - 1) : ''}`;
-  const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize, String(resetSignal ?? itemsSignature), focusPage);
+  const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize, String(resetSignal ?? itemsSignature), effectiveFocusPage);
 
   if (items.length === 0) {
     return (

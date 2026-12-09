@@ -27,7 +27,10 @@ const PAGE_SCOPES: Partial<Record<Page, RefreshScope>> = {
   dashboard: FULL_SCOPE,
   settings: FULL_SCOPE,
   'data-spaces': FULL_SCOPE,
-  dlos: scope(['dlos', 'mappings', 'data-streams']),
+  // The DLO drawer joins mappings, streams, and relationships; relationships
+  // are derived from DMOs, so DMOs refresh with it or the tab would keep
+  // pre-refresh edges under a fresh "Updated" chip.
+  dlos: scope(['dlos', 'mappings', 'data-streams', 'dmos']),
   // Relationships are derived from DMOs, so refreshing DMOs refreshes them too.
   dmos: scope(['dmos', 'mappings']),
   mappings: scope(['mappings', 'dlos', 'dmos']),
@@ -38,7 +41,9 @@ const PAGE_SCOPES: Partial<Record<Page, RefreshScope>> = {
   // Transform detail joins DLOs/DMOs (known-inventory badges), so they
   // refresh alongside the transforms themselves.
   'data-transforms': scope(['data-transforms', 'dlos', 'dmos']),
-  erd: scope(['dlos', 'dmos', 'mappings']),
+  // ERD flow edges ride transform inputs/outputs, so transforms refresh
+  // alongside the objects and mappings the diagram draws.
+  erd: scope(['dlos', 'dmos', 'mappings', 'data-transforms']),
   lineage: FULL_SCOPE,
   'change-impact': FULL_SCOPE,
   dictionary: FULL_SCOPE,

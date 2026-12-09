@@ -8,13 +8,13 @@ import { CompatibilityEditor } from './CompatibilityEditor.tsx';
 
 afterEach(cleanup);
 
-function renderEditor() {
+function renderEditor(saving = false) {
   return render(
     <CompatibilityEditor
       status={createApiVersionStatus()}
       canChange
       disabledReason=""
-      saving={false}
+      saving={saving}
       error=""
       notice=""
       onSave={vi.fn().mockResolvedValue(undefined)}
@@ -23,6 +23,14 @@ function renderEditor() {
 }
 
 describe('CompatibilityEditor draft handling', () => {
+  it('does not offer Cancel while a save is in flight', async () => {
+    renderEditor(true);
+    await userEvent.click(screen.getByRole('button', { name: /Change API version/ }));
+
+    expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  });
+
   it('discards the draft on Cancel instead of reopening with it', async () => {
     renderEditor();
     await userEvent.click(screen.getByRole('button', { name: /Change API version/ }));

@@ -60,6 +60,7 @@ import type {
 } from '../lib/erdGraph.ts';
 import { clearErdViewState, loadErdViewState, saveErdViewState } from '../lib/erdPreferences.ts';
 import type { ErdViewState } from '../lib/erdPreferences.ts';
+import { isFamilyLoading } from '../lib/inventoryDisplay.ts';
 import { getThemePalette } from '../lib/theme.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
@@ -195,6 +196,23 @@ function ErdExplorerView({
   }, [graph, guardActive, guardDataSpace, search]);
   const showGuardPanel = guardActive && exceedsErdSoftLimit(filteredGraph.nodes.length);
   const canvasMounted = !showGuardPanel && filteredGraph.nodes.length > 0;
+  // Empty-canvas reasons must not be conflated: a guard search miss and a
+  // still-loading family are not an org with no objects.
+  const erdSearchMiss = guardActive && search.trim() !== '' && graph.nodes.length > 0;
+  const erdLoading = objectType === 'dlo'
+    ? isFamilyLoading(inventory, 'dlos')
+    : objectType === 'dmo'
+      ? isFamilyLoading(inventory, 'dmos')
+      : isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos');
+
+  // A selection filtered out of the graph must not resurrect its detail
+  // panel when the filter is removed again.
+  useEffect(() => {
+    if (selectedNodeId && inventory.progress?.state !== 'running'
+      && !filteredGraph.nodes.some((node) => node.id === selectedNodeId)) {
+      setSelectedNodeId(null);
+    }
+  }, [selectedNodeId, filteredGraph, inventory.progress?.state]);
 
   const preferencesRef = useRef({ filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap });
   preferencesRef.current = { filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap };
@@ -500,14 +518,14 @@ function ErdExplorerView({
       icon: 'graph',
       // Exports are DMO relationships in every mode; in DLO-only mode the
       // certainty/cardinality groups are hidden, so export unfiltered there.
-      onSelect: () => download('svg', exportErdSvg(inventory, getThemePalette(), objectType === 'dlo' ? 'all' : filter), 'svg', 'image/svg+xml'),
+      onSelect: () => download('svg', exportErdSvg(inventory, getThemePalette(), objectType === 'dlo' ? 'all' : filter, objectType === 'dlo' ? 'all' : cardinalityFilter), 'svg', 'image/svg+xml'),
     },
     {
       id: 'mermaid',
       label: 'Mermaid',
       description: 'Portable .mmd text for docs and review',
       icon: 'book',
-      onSelect: () => download('mermaid', exportErdMermaid(inventory, objectType === 'dlo' ? 'all' : filter, direction), 'mmd', 'text/plain'),
+      onSelect: () => download('mermaid', exportErdMermaid(inventory, objectType === 'dlo' ? 'all' : filter, direction, objectType === 'dlo' ? 'all' : cardinalityFilter), 'mmd', 'text/plain'),
     },
     {
       id: 'json',
@@ -548,7 +566,7 @@ function ErdExplorerView({
             {/* Certainty/cardinality filters describe relationships only; in
                 DLO-only mode every edge is flow, so both groups are hidden. */}
             {objectType !== 'dlo' ? (
-            <div className="inline-flex rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
+            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
               {filters.map((option) => (
                 <button
                   key={option.value}
@@ -564,7 +582,7 @@ function ErdExplorerView({
               ))}
             </div>
             ) : null}
-            <div className="inline-flex items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
+            <div className="inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
               <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
               {objectTypeOptions.map((option) => (
                 <button
@@ -581,7 +599,7 @@ function ErdExplorerView({
               ))}
             </div>
             {objectType !== 'dlo' ? (
-            <div className="inline-flex rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
+            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
               {cardinalityFilters.map((option) => (
                 <button
                   key={option.value}
@@ -660,19 +678,19 @@ function ErdExplorerView({
         </label>
 
         <div className="inline-flex flex-wrap items-center gap-1.5">
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} onClick={() => applyLayout(direction, sortMode)}>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} onClick={() => applyLayout(direction, sortMode)}>
             Auto layout
           </button>
           <button type="button" className="btn-quiet px-2.5 text-xs" onClick={handleReset}>
             Reset view
           </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} aria-label="Zoom out" onClick={handleZoomOut}>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>
             Zoom out
           </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} aria-label="Zoom in" onClick={handleZoomIn}>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Zoom in" onClick={handleZoomIn}>
             Zoom in
           </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} aria-label="Fit diagram" onClick={handleFit}>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Fit diagram" onClick={handleFit}>
             Fit
           </button>
           <button
@@ -731,16 +749,24 @@ function ErdExplorerView({
           {filteredGraph.nodes.length === 0 ? (
             <div className="grid h-full place-items-center px-6 py-8">
               <EmptyState
-                title={objectType === 'dlo'
-                  ? 'No data lake objects available'
-                  : objectType === 'both'
-                    ? 'No data lake or data model objects available'
-                    : 'No data model objects available'}
-                description={objectType === 'dlo'
-                  ? 'The current inventory has no DLOs to place on the diagram.'
-                  : objectType === 'both'
-                    ? 'The current inventory has no DLOs or DMOs to place on the diagram.'
-                    : 'The current inventory has no DMOs to place on the diagram.'}
+                title={erdSearchMiss
+                  ? `No objects match “${search.trim()}”`
+                  : erdLoading
+                    ? 'Objects are still loading'
+                    : objectType === 'dlo'
+                      ? 'No data lake objects available'
+                      : objectType === 'both'
+                        ? 'No data lake or data model objects available'
+                        : 'No data model objects available'}
+                description={erdSearchMiss
+                  ? 'Try a different search, or clear it to return to the full list.'
+                  : erdLoading
+                    ? 'Matching objects will appear here as batches arrive.'
+                    : objectType === 'dlo'
+                      ? 'The current inventory has no DLOs to place on the diagram.'
+                      : objectType === 'both'
+                        ? 'The current inventory has no DLOs or DMOs to place on the diagram.'
+                        : 'The current inventory has no DMOs to place on the diagram.'}
               />
             </div>
           ) : showGuardPanel ? (

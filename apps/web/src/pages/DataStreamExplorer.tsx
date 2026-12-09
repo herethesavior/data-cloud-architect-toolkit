@@ -22,6 +22,7 @@ import { filterByQuery, sameName } from '../lib/inventory.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
 import {
+  findStreamForFocus,
   streamDataSpace,
   streamDateText,
   streamRowKey,
@@ -69,6 +70,7 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
   const target = inventory.dlos.find((dlo) => sameName(dlo.apiName, stream.targetDlo)) ?? null;
   const dataSpace = streamDataSpace(inventory, stream);
   const targetKnown = streamTargetKnown(inventory, stream);
+  const targetLoading = !targetKnown && isFamilyLoading(inventory, 'dlos');
   const mappings = stream.targetDlo
     ? inventory.mappings.filter((mapping) =>
         sameName(mapping.sourceObject, stream.targetDlo) || sameName(mapping.targetObject, stream.targetDlo))
@@ -177,11 +179,13 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
           ) : (
             <div className="rounded-lg border border-dashed border-line bg-surface-alt p-4">
               <Badge tone={targetKnown ? 'brand' : 'neutral'} dot>
-                {targetKnown ? 'Resolved in this snapshot' : 'Referenced by metadata only'}
+                {targetKnown ? 'Resolved in this snapshot' : targetLoading ? 'Checking inventory…' : 'Referenced by metadata only'}
               </Badge>
               <p className="mono mt-3 break-all text-sm text-ink">{streamValue(stream.targetDlo, 'No target DLO was returned.')}</p>
               <p className="mt-2 text-xs text-ink-soft">
-                DCAT does not invent the target object, its fields, or its data space when the object is absent from the inventory.
+                {targetLoading
+                  ? 'The target DLO may still arrive as discovery continues; DCAT cannot tell yet whether it is in this org.'
+                  : 'DCAT does not invent the target object, its fields, or its data space when the object is absent from the inventory.'}
               </p>
             </div>
           )}
@@ -189,7 +193,11 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
           <div>
             <p className="label-xs">Mappings using this target ({mappings.length})</p>
             {mappings.length === 0 ? (
-              <p className="mt-2 text-sm text-ink-soft">No mappings in this snapshot name that object.</p>
+              <p className="mt-2 text-sm text-ink-soft">
+                {isFamilyLoading(inventory, 'mappings')
+                  ? 'Mappings are still loading — none have arrived for this target yet.'
+                  : 'No mappings in this snapshot name that object.'}
+              </p>
             ) : (
               <PaginatedList
                 items={mappings}
@@ -272,7 +280,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
 
   useEffect(() => {
     if (!focusObject || focusObject.kind !== 'stream' || !query.isSuccess) return;
-    const stream = query.data?.dataStreams.find((entry) => sameName(entry.apiName, focusObject.apiName));
+    const stream = query.data ? findStreamForFocus(query.data.dataStreams, focusObject.apiName) : null;
     if (stream) {
       setSelectedKey(streamRowKey(stream));
       setSearch('');
@@ -407,7 +415,9 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
                   <p className="mono break-all text-ink">{streamValue(stream.targetDlo, 'Not named')}</p>
                 )}
                 <Badge tone={streamTargetKnown(inventory, stream) ? 'success' : 'neutral'} dot>
-                  {streamTargetKnown(inventory, stream) ? 'Known in inventory' : 'Referenced by metadata only'}
+                  {streamTargetKnown(inventory, stream)
+                    ? 'Known in inventory'
+                    : isFamilyLoading(inventory, 'dlos') ? 'Checking inventory…' : 'Referenced by metadata only'}
                 </Badge>
               </div>
             ),

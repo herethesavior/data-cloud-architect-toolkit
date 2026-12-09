@@ -449,6 +449,9 @@ export function App() {
         });
         if (refreshControllerRef.current === controller && target.contextId === activeContextIdRef.current) {
           queryClient.setQueryData<InventorySnapshot>(key, mergeInventorySnapshot(queryClient.getQueryData<InventorySnapshot>(key), snapshot));
+          // Cached transform bundles (60s stale time) would otherwise serve
+          // pre-refresh detail over the freshly refreshed seed row.
+          void queryClient.invalidateQueries({ queryKey: ['transforms', target.contextId] });
         }
         return snapshot;
       } catch (error) {
@@ -496,6 +499,7 @@ export function App() {
           : { ...requestOptions, force: true });
         if (resumeControllerRef.current === controller && target.contextId === activeContextIdRef.current) {
           queryClient.setQueryData<InventorySnapshot>(key, mergeInventorySnapshot(queryClient.getQueryData<InventorySnapshot>(key), snapshot));
+          void queryClient.invalidateQueries({ queryKey: ['transforms', target.contextId] });
         }
         return snapshot;
       } catch (error) {

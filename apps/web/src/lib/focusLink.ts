@@ -142,8 +142,15 @@ export function focusForLineageEdge(edge: LineageEdge): FocusObject | null {
   if (edge.kind === 'mapping') return { kind: 'mapping', apiName: edge.id.replace(/^mapping:/, '') };
   if (edge.kind === 'relationship') return { kind: 'relationship', apiName: edge.id.replace(/^relationship:/, '') };
   if (edge.kind === 'ingestion') {
-    const stream = edge.id.slice('ingest:'.length).split(':')[0];
-    return stream ? { kind: 'stream', apiName: stream } : null;
+    const [stream, second] = edge.id.slice('ingest:'.length).split(':');
+    if (!stream) return null;
+    // Duplicate stream API names are told apart by the segment the edge
+    // carries: the target DLO, or the connector on the source edge.
+    if (second === 'source') {
+      const connector = edge.source.startsWith('connector:') ? edge.source.slice('connector:'.length) : '';
+      return { kind: 'stream', apiName: `${stream}|${connector}|` };
+    }
+    return { kind: 'stream', apiName: second ? `${stream}||${second}` : stream };
   }
   const transform = /^transform-(?:input|output):([^:]+):/.exec(edge.id);
   if (transform?.[1]) return { kind: 'transform', apiName: transform[1] };
@@ -178,8 +185,9 @@ export function focusForImpactItem(item: ImpactItem): FocusObject | null {
   if (item.explorer === 'data-streams') {
     if (item.id.startsWith('stream:')) return { kind: 'stream', apiName: item.id.slice('stream:'.length) };
     if (item.id.startsWith('ingest:')) {
-      const stream = item.id.slice('ingest:'.length).split(':')[0];
-      return stream ? { kind: 'stream', apiName: stream } : null;
+      const [stream, target] = item.id.slice('ingest:'.length).split(':');
+      if (!stream) return null;
+      return { kind: 'stream', apiName: target && target !== 'source' ? `${stream}||${target}` : stream };
     }
     return null;
   }
@@ -244,6 +252,7 @@ export function focusFamilyPending(
 
 /** Honest explanation when a settled snapshot genuinely has no such record. */
 export function focusNotFoundMessage(focus: FocusObject): string {
-  return `Opened from link, but ${focus.apiName} isn't in the current snapshot. `
+  const displayName = focus.kind === 'stream' ? focus.apiName.split('|')[0] : focus.apiName;
+  return `Opened from link, but ${displayName} isn't in the current snapshot. `
     + 'It may belong to another org, or loading stopped before it arrived.';
 }

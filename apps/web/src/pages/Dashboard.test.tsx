@@ -73,6 +73,55 @@ describe('Dashboard discovery health', () => {
     expect(screen.getByText(/no retry is needed/)).toBeInTheDocument();
   });
 
+  it('does not present a running snapshot as complete', async () => {
+    const running = {
+      ...structuredClone(demoInventory),
+      org,
+      mode: 'live' as const,
+      progress: {
+        sessionId: 'session-1',
+        generation: 'generation-1',
+        state: 'running' as const,
+        loaded: 2,
+        total: 100,
+        families: [],
+        message: 'Loading metadata in small batches.',
+      },
+    };
+    vi.spyOn(api, 'inventory').mockResolvedValue(running);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <InventoryActionsProvider value={{
+          context,
+          mode: 'live',
+          orgList: { status: 'idle' },
+          onGoToOrgs: vi.fn(),
+          onToggleMode: vi.fn(),
+          isTogglingMode: false,
+          refreshInventory: vi.fn(),
+          cancelRefresh: vi.fn(),
+          isRefreshingInventory: false,
+          refreshError: '',
+        }}>
+          <Dashboard context={context} mode="live" onNavigate={vi.fn()} />
+        </InventoryActionsProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Discovery stages' })).toBeInTheDocument();
+    // The identity stage may complete (a snapshot proves org access); no
+    // discovery stage or health score may claim completion while running.
+    const completeBadges = screen.queryAllByText('Complete');
+    expect(completeBadges).toHaveLength(1);
+    expect(completeBadges[0]!.closest('li')).toHaveTextContent('Verifying org access');
+    expect(screen.queryByText(/Complete · 100%/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Inventory loaded with gaps')).not.toBeInTheDocument();
+    expect(screen.queryByText(/All requested metadata families were retrieved/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/available so far/).length).toBeGreaterThan(0);
+  });
+
   it('orders the inventory path by how data actually flows', async () => {
     vi.spyOn(api, 'inventory').mockResolvedValue(structuredClone(demoInventory));
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
