@@ -206,7 +206,7 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
                         className="mono break-all text-left text-sm text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
                         title={`Open ${mapping.apiName ?? 'mapping'}`}
                       >
-                        {mapping.apiName}
+                        {mapping.apiName ?? `${streamValue(mapping.sourceObject, 'Unknown source')} → ${streamValue(mapping.targetObject, 'Unknown target')}`}
                       </a>
                     ) : (
                       <p className="mono break-all text-sm text-ink">{mapping.apiName}</p>

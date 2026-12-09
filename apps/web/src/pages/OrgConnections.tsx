@@ -622,7 +622,7 @@ export function OrgConnections({
             </Button>
           ) : null}
 
-          {!demo && status && !status.cli.installed ? (
+          {!demo && status && !status.cli.installed && (!hosted || status.paired) ? (
             <div className="rounded-lg border border-line bg-surface-alt p-4 text-sm text-ink-soft">
               <p className="font-medium text-ink">One-time setup: install Salesforce CLI</p>
               <p className="mt-1">{hosted

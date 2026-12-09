@@ -1221,6 +1221,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
   const openChapter = (id: string) => {
     document.getElementById(`story-scroll-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const url = new URL(window.location.href);
+    if (url.hash === `#story-scroll-${id}`) return;
     url.hash = `story-scroll-${id}`;
     // Each chapter jump is a history entry so Back returns to the chapter
     // the reader came from instead of leaving About.

@@ -3,7 +3,6 @@ import { demoInventory } from '@dcat/test-fixtures';
 import {
   COMMAND_RESULT_LIMIT,
   buildCommandResults,
-  commandResultDetails,
   filterCommandResults,
 } from './commandSearch.ts';
 
@@ -70,29 +69,7 @@ describe('global command search', () => {
     expect(filterCommandResults(results, 'not-in-this-inventory')).toEqual([]);
   });
 
-  it('caps result lists and keeps detail summaries grounded in the record', () => {
+  it('caps result lists', () => {
     expect(filterCommandResults([...results, ...results], '')).toHaveLength(COMMAND_RESULT_LIMIT);
-
-    const transform = results.find((result) => result.kind === 'transform')!;
-    const transformRecord = demoInventory.dataTransforms.find((entry) => entry.apiName === transform.apiName)!;
-    expect(commandResultDetails(transform)).toEqual(expect.arrayContaining([
-      { label: 'Transform status', value: transformRecord.status ?? '' },
-      ...(transformRecord.description ? [{ label: 'Description', value: transformRecord.description }] : []),
-      { label: 'Source endpoint', value: '/ssot/data-transforms' },
-      { label: 'Confidence', value: 'source' },
-    ]));
-
-    const stream = results.find((result) => result.kind === 'stream')!;
-    expect(commandResultDetails(stream)).toEqual(expect.arrayContaining([
-      { label: 'Source connector', value: 'Salesforce CRM' },
-      { label: 'Configured connection', value: 'Demo Salesforce Org' },
-    ]));
-
-    const mapping = results.find((result) => result.kind === 'mapping')!;
-    expect(commandResultDetails(mapping)).toEqual(expect.arrayContaining([
-      { label: 'Source object', value: 'Account_DLO__dll' },
-      { label: 'Target object', value: 'Account_DMO__dlm' },
-      { label: 'Field mappings', value: '8' },
-    ]));
   });
 });

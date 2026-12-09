@@ -214,12 +214,12 @@ export function AppShell({
     if (!element) return;
     setNavCanScrollDown(element.scrollHeight - element.scrollTop - element.clientHeight > 4);
   }, []);
+  const [sidebarCollapsed, setCollapsed] = useState(getSidebarCollapsed);
   useEffect(() => {
     syncNavFade();
     window.addEventListener('resize', syncNavFade);
     return () => window.removeEventListener('resize', syncNavFade);
-  }, [syncNavFade]);
-  const [sidebarCollapsed, setCollapsed] = useState(getSidebarCollapsed);
+  }, [syncNavFade, sidebarCollapsed]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // Building the index walks every object in the inventory. Do that only while
   // search is actually open; the cached snapshot is still available on open.

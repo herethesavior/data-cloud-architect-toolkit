@@ -475,6 +475,10 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
   const [lastTabByGroup, setLastTabByGroup] = useState<Partial<Record<string, AudiencesTabId>>>({});
   const focusHandledRef = useRef(onFocusHandled);
   focusHandledRef.current = onFocusHandled;
+  // Progressive snapshots re-run the focus effect with the same focus object
+  // until the App clears it; handle each target once so the tab remount and
+  // URL writes below happen exactly once per link.
+  const handledFocusRef = useRef<FocusObject | null>(null);
 
   useEffect(() => {
     const syncTab = () => setActiveTab(tabFromUrl());
@@ -495,6 +499,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
 
   useEffect(() => {
     if (!focusObject || !query.isSuccess || !query.data) return;
+    if (handledFocusRef.current === focusObject) return;
     const inventory = query.data;
     const tabForKind = (kind: FocusKind): AudiencesTabId | null => {
       const entry = (Object.entries(TAB_FOCUS_KIND) as Array<[AudiencesTabId, FocusKind]>)
@@ -527,6 +532,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
     };
     const key = keyFor(tab, focusObject.apiName);
     if (key) {
+      handledFocusRef.current = focusObject;
       setActiveTab(tab);
       // A focus link selects exactly this record. Keeping other tabs'
       // selections would resurrect their drawers on a later tab visit.
@@ -545,6 +551,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
       window.history.replaceState(null, '', `${url.pathname}${url.search}`);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
+      handledFocusRef.current = focusObject;
       setFocusMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
