@@ -144,7 +144,11 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
         <div className="space-y-4">
           {target ? (
             <div className="min-w-0 rounded-lg border border-line p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+              {/* Badge gets its own line above the name (same pattern as the
+                  unknown-target card below) so it can never crowd a long
+                  API name, whatever the drawer width. */}
+              <div className="flex flex-col items-start gap-2">
+                <Badge tone="success" dot>Known in inventory</Badge>
                 <div className="min-w-0">
                   {onFocusObject ? (
                     <a
@@ -164,7 +168,6 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
                   )}
                   <p className="mono mt-1 break-all text-ink-faint">{target.apiName}</p>
                 </div>
-                <Badge tone="success" dot className="shrink-0">Known in inventory</Badge>
               </div>
               <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs text-ink-soft sm:grid-cols-2">
                 <div className="flex min-w-0 justify-between gap-3"><dt>Data space</dt><dd className="break-words text-right">{streamValue(target.dataSpace, 'Not provided')}</dd></div>
@@ -386,7 +389,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
             header: 'Target DLO',
             sortValue: (stream) => stream.targetDlo ?? null,
             render: (stream) => (
-              <div className="min-w-0">
+              <div className="flex min-w-0 flex-col items-start gap-1.5">
                 {onFocusObject && stream.targetDlo && streamTargetKnown(inventory, stream) ? (
                   <a
                     href={focusHref('dlos', { kind: 'dlo', apiName: stream.targetDlo })}
