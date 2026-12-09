@@ -338,7 +338,13 @@ function AnalyzerView({
                 {children}
               </div>
             )}
-            emptyMessage={`No targets match “${search}”.`}
+            emptyMessage={inventory.progress?.state === 'running'
+              ? search
+                ? `No targets match “${search}” yet — inventory is still loading.`
+                : 'No targets are available yet — inventory is still loading.'
+              : search
+                ? `No targets match “${search}”.`
+                : 'No targets are available in this snapshot.'}
             render={(target) => (
               <button
                 type="button"

@@ -69,6 +69,18 @@ describe('focus links for deferred families', () => {
       .toEqual({ kind: 'data-action', apiName: 'Order_Alert_Action' });
   });
 
+  it('disambiguates duplicate stream names on ingestion edges by target or connector', () => {
+    expect(focusForLineageEdge(edge({
+      id: 'ingest:Accounts_Stream:Order_Home__dll', kind: 'ingestion', source: 'stream:Accounts_Stream', target: 'dlo:Order_Home__dll',
+    }))).toEqual({ kind: 'stream', apiName: 'Accounts_Stream||Order_Home__dll' });
+    expect(focusForLineageEdge(edge({
+      id: 'ingest:Accounts_Stream:source', kind: 'ingestion', source: 'connector:OtherConnector', target: 'stream:Accounts_Stream',
+    }))).toEqual({ kind: 'stream', apiName: 'Accounts_Stream|OtherConnector|' });
+    expect(focusForImpactItem(impactItem({
+      id: 'ingest:Accounts_Stream:Order_Home__dll', kind: 'stream', explorer: 'data-streams',
+    }))).toEqual({ kind: 'stream', apiName: 'Accounts_Stream||Order_Home__dll' });
+  });
+
   it('maps impact items in the audiences explorer to records and lineage steps', () => {
     expect(focusForImpactItem(impactItem({ id: 'segment:Engaged_Accounts_Segment' })))
       .toEqual({ kind: 'segment', apiName: 'Engaged_Accounts_Segment' });

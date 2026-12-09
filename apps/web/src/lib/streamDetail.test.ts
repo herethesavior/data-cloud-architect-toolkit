@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoInventory } from '@dcat/test-fixtures';
 import {
+  findStreamForFocus,
   streamDataSpace,
   streamDateText,
   streamRowKey,
@@ -45,5 +46,17 @@ describe('stream detail helpers', () => {
     expect(streamValue('', 'fallback')).toBe('fallback');
     expect(streamRowKey(accounts)).toBe('Accounts_Stream|Salesforce CRM|Account_DLO__dll');
     expect(streamRowKey({ ...accounts, targetDlo: 'Other_DLO__dll' })).not.toBe(streamRowKey(accounts));
+  });
+
+  it('resolves duplicate stream names by focus-key segments without falling back to the wrong stream', () => {
+    const other = { ...accounts, label: 'Other Stream', targetDlo: 'Order_Home__dll' };
+    const streams = [accounts, other];
+
+    expect(findStreamForFocus(streams, 'Accounts_Stream')).toBe(accounts);
+    expect(findStreamForFocus(streams, 'Accounts_Stream||Order_Home__dll')).toBe(other);
+    expect(findStreamForFocus(streams, 'Accounts_Stream|Salesforce CRM|')).toBe(accounts);
+    expect(findStreamForFocus(streams, 'Accounts_Stream||Missing_DLO__dll')).toBeNull();
+    expect(findStreamForFocus(streams, 'Accounts_Stream|Nope|')).toBeNull();
+    expect(findStreamForFocus(streams, 'Accounts_Stream||')).toBe(accounts);
   });
 });

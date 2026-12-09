@@ -155,6 +155,17 @@ describe('lineage graph model', () => {
     expect(confirmed?.relationshipCertainty).toBe('confirmed');
   });
 
+  it('returns an empty neighborhood for a node absent from the graph', () => {
+    const graph = buildLineageGraph(demoInventory);
+    for (const mode of ['upstream', 'downstream', 'both'] as const) {
+      const trace = lineageNeighborhood(graph, 'dlo:Does_Not_Exist__dll', mode);
+      expect(trace.nodes.size).toBe(0);
+      expect(trace.edges.size).toBe(0);
+      expect(trace.upstreamCount).toBe(0);
+      expect(trace.downstreamCount).toBe(0);
+    }
+  });
+
   it('keeps source relationship status explicit instead of deriving it', () => {
     const inventory = cloneDemo();
     const relationship = inventory.relationships[0]!;

@@ -114,6 +114,20 @@ describe('Data Stream Explorer', () => {
     expect(dialog).toHaveTextContent(streamApiName);
   });
 
+  it('opens the duplicate stream its focus key names, not the first with that API name', async () => {
+    const inventory = structuredClone(demoInventory);
+    const [first, second] = inventory.dataStreams;
+    first!.apiName = 'Shared_Stream';
+    first!.targetDlo = 'Account_DLO__dll';
+    second!.apiName = 'Shared_Stream';
+    second!.label = 'Second Shared Stream';
+    second!.targetDlo = 'Order_Home__dll';
+    renderExplorer(inventory, vi.fn(), { kind: 'stream', apiName: 'Shared_Stream||Order_Home__dll' });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Second Shared Stream' });
+    expect(dialog).toBeInTheDocument();
+  });
+
   it('explains a forbidden stream family instead of showing an empty inventory', async () => {
     const inventory = structuredClone(demoInventory);
     inventory.dataStreams = [];
@@ -136,6 +150,33 @@ describe('Data Stream Explorer', () => {
     const table = await screen.findByRole('table', { name: 'Data Stream Explorer results' });
     expect(within(table).getByText('Referenced by metadata only')).toBeInTheDocument();
     expect(within(table).queryByTitle('Open Missing_DLO__dll')).not.toBeInTheDocument();
+  });
+
+  it('does not call a target metadata-only while DLOs are still loading', async () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.dlos = [];
+    inventory.progress = {
+      sessionId: 'session-1',
+      generation: 'generation-1',
+      state: 'running',
+      loaded: 1,
+      total: null,
+      families: [{
+        family: 'dlos',
+        status: 'partial',
+        loaded: 0,
+        total: null,
+        pagesFetched: 0,
+        hasMore: true,
+        error: null,
+      }],
+      message: 'Loading metadata in small batches.',
+    };
+    renderExplorer(inventory);
+
+    const table = await screen.findByRole('table', { name: 'Data Stream Explorer results' });
+    expect(within(table).queryByText('Referenced by metadata only')).not.toBeInTheDocument();
+    expect(within(table).getAllByText('Checking inventory…').length).toBeGreaterThan(0);
   });
 
   it('says the org returned no streams when filters did not cause the empty list', async () => {

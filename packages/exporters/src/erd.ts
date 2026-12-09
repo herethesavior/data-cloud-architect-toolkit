@@ -2,6 +2,17 @@ import type { CanonicalCardinality, InventorySnapshot } from '@dcat/core';
 import { normalizeCardinality } from '@dcat/core';
 
 export type ErdCertaintyFilter = 'all' | 'confirmed' | 'inferred';
+
+/** Cardinality filter values; `none` matches edges with no canonical cardinality. */
+export type ErdCardinalityFilter = 'all' | CanonicalCardinality | 'none';
+
+export function matchesErdCardinality(
+  canonical: CanonicalCardinality | null,
+  filter: ErdCardinalityFilter,
+): boolean {
+  if (filter === 'all') return true;
+  return filter === 'none' ? canonical === null : canonical === filter;
+}
 export type ErdLayoutDirection = 'LR' | 'TB';
 
 /** Unknown certainty is drawn as inferred, so the filter must count it the same way. */
@@ -189,9 +200,11 @@ export function exportErdSvg(
   inventory: InventorySnapshot,
   palette: ErdPalette,
   filter: ErdCertaintyFilter = 'all',
+  cardinality: ErdCardinalityFilter = 'all',
 ): string {
   const layout = buildErdLayout(inventory);
-  const edges = layout.edges.filter((edge) => matchesErdFilter(edge.certainty, filter));
+  const edges = layout.edges.filter((edge) =>
+    matchesErdFilter(edge.certainty, filter) && matchesErdCardinality(edge.cardinalityCanonical, cardinality));
 
   const lines = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" width="${layout.width}" height="${layout.height}" role="img">`,
@@ -293,6 +306,7 @@ export function exportErdMermaid(
   inventory: InventorySnapshot,
   filter: ErdCertaintyFilter = 'all',
   direction: ErdLayoutDirection = 'LR',
+  cardinality: ErdCardinalityFilter = 'all',
 ): string {
   const objects = [...inventory.dmos].sort((left, right) =>
     (left.label ?? left.apiName).localeCompare(right.label ?? right.apiName)
@@ -322,7 +336,8 @@ export function exportErdMermaid(
       const target = canonicalName(edge.target);
       return source && target ? [{ ...edge, source, target }] : [];
     })
-    .filter((edge) => matchesErdFilter(edge.certainty, filter))
+    .filter((edge) => matchesErdFilter(edge.certainty, filter)
+      && matchesErdCardinality(normalizeCardinality(edge.cardinality).canonical, cardinality))
     .sort((left, right) => left.source.localeCompare(right.source)
       || left.target.localeCompare(right.target)
       || String(left.label ?? '').localeCompare(String(right.label ?? ''))

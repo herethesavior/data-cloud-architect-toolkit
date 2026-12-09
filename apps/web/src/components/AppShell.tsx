@@ -249,23 +249,29 @@ export function AppShell({
     setSidebarCollapsed(false);
   }, [localDataEpoch]);
 
+  // Another modal/menu owns the keyboard and its portal may paint above the
+  // in-root palette. Never stack two Escape handlers on one key press.
+  const paletteBlocked = () => {
+    const blockingDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'))
+      .some((dialog) => dialog.getAttribute('aria-label') !== 'Search metadata');
+    return blockingDialog || document.querySelector('[role="menu"]') !== null;
+  };
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        // Another modal owns the keyboard and its portal may paint above the
-        // in-root palette. Do not stack two Escape handlers on one key press.
-        const blockingDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'))
-          .some((dialog) => dialog.getAttribute('aria-label') !== 'Search metadata');
-        if (blockingDialog) return;
+        if (paletteBlocked()) return;
         setPaletteOpen((open) => !open);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openPalette = () => {
+    if (paletteBlocked()) return;
     setPaletteOpen(true);
   };
 
@@ -390,6 +396,8 @@ export function AppShell({
             results={commandResults}
             contextLabel={badge.label}
             mode={activeMode}
+            inventoryLoading={inventory?.progress?.state === 'running'}
+            orgSelected={Boolean(context?.alias)}
             onClose={() => setPaletteOpen(false)}
             onSelect={selectSearchResult}
             onGoToOrgs={() => navigate('orgs')}

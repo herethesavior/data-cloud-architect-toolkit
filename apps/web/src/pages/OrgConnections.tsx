@@ -79,8 +79,8 @@ function Step({ number, title, description, badge, action, children }: StepProps
   );
 }
 
-function setupLabel(status: BridgeStatus | undefined, installed: boolean | null): string {
-  if (status === undefined) return 'Checking...';
+function setupLabel(status: BridgeStatus | undefined, installed: boolean | null, failed = false): string {
+  if (status === undefined) return failed ? 'Status unavailable' : 'Checking...';
   if (!status.paired) return 'Not paired';
   if (installed === false || status.cli.installed === false) return 'SF CLI missing';
   if (status.relay === 'unavailable') return 'Status unavailable';
@@ -325,7 +325,7 @@ export function OrgConnections({
   const bridgeReady = Boolean(
     status?.paired && (status.relay === 'connected' || status.relay === 'working') && status.cli.installed,
   );
-  const setupState = setupLabel(status, cliInstalled);
+  const setupState = setupLabel(status, cliInstalled, bridgeStatusQuery.isError);
   const bridgeOffline = Boolean(status?.paired)
     && (status?.relay === 'stale' || status?.relay === 'unavailable' || status?.relay === 'waiting');
   const notice = status && !demo ? setupNotice(status) : null;
@@ -415,7 +415,7 @@ export function OrgConnections({
                 variant="primary"
                 onClick={() => removeOrg(org.alias)}
                 className="px-2.5 py-1 text-xs"
-                aria-label={`Confirm remove ${org.alias}`}
+                aria-label={`Confirm hide ${org.alias}`}
               >
                 Confirm
               </Button>
@@ -433,9 +433,9 @@ export function OrgConnections({
               variant="quiet"
               onClick={() => setConfirmingAlias(org.alias)}
               className="px-2.5 py-1 text-xs"
-              aria-label={`Remove ${org.alias}`}
+              aria-label={`Hide ${org.alias}`}
             >
-              Remove
+              Hide
             </Button>
           )}
         </div>
@@ -751,13 +751,16 @@ export function OrgConnections({
                   onClick={() => setShowHidden((current) => !current)}
                   aria-expanded={showHidden}
                 >
-                  {showHidden ? 'Hide removed orgs' : `Show removed orgs (${hiddenOrgs.length})`}
+                  {showHidden ? 'Hide hidden orgs' : `Show hidden orgs (${hiddenOrgs.length})`}
                 </Button>
               ) : null}
               <Button
                 variant="secondary"
                 onClick={() => refreshOrgs.mutate(mode)}
-                disabled={refreshOrgs.isPending || inventoryLocked}
+                // Refreshing is how a manually CLI-authenticated org gets
+                // discovered, so it stays available once the transport is
+                // ready even before Step 2 completes; Step 3 stays locked.
+                disabled={refreshOrgs.isPending || (liveMode && !bridgeReady)}
                 icon={<Icon name="refresh" size={15} />}
               >
                 {refreshOrgs.isPending ? 'Refreshing...' : 'Refresh org list'}
@@ -814,7 +817,7 @@ export function OrgConnections({
               icon="plug"
               title="No authenticated orgs yet"
               description={hiddenOrgs.length > 0
-                ? 'All authenticated orgs are hidden from DCAT. Use Show removed orgs to restore one.'
+                ? 'All authenticated orgs are hidden from DCAT. Use Show hidden orgs to restore one.'
                 : demo
                   ? 'Demo sample orgs will appear here. Switch to live mode to connect a real org.'
                   : 'Connect an org in step 2 to load its inventory, or use demo mode to explore sample metadata.'}

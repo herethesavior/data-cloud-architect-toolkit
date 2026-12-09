@@ -114,6 +114,15 @@ describe('OrgConnections connect wizard', () => {
     expect(screen.queryByText(/OAuth/i)).not.toBeInTheDocument();
   });
 
+  it('settles the setup badge when the connection status fails to load', async () => {
+    vi.mocked(api.checkBridgeStatus).mockRejectedValue(new Error('relay down'));
+    renderOrgConnections();
+
+    expect(await screen.findByText(/couldn't check the connection status/i)).toBeInTheDocument();
+    expect(screen.getByText('Status unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Checking...')).not.toBeInTheDocument();
+  });
+
   it('labels both installed versions in hosted setup', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     renderOrgConnections();
@@ -472,7 +481,9 @@ describe('OrgConnections connect wizard', () => {
 
     expect(await screen.findByText('Connect an org to view live inventory')).toBeInTheDocument();
     expect(screen.getByText('Complete steps 1 and 2 first')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh org list' })).toBeDisabled();
+    // Discovery stays available once the transport is ready: Refresh is how
+    // an org authenticated manually in Salesforce CLI gets found.
+    expect(screen.getByRole('button', { name: 'Refresh org list' })).toBeEnabled();
   });
 
   it('shows a checking skeleton while a seeded org list is refetching in locked live mode', async () => {
@@ -538,12 +549,12 @@ describe('OrgConnections connect wizard', () => {
     const { onRemoveOrg } = renderOrgConnections();
 
     expect(await screen.findByRole('table', { name: 'Authenticated Salesforce orgs' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Remove prod-org' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hide prod-org' }));
 
     expect(screen.getByText('Hide from DCAT?')).toBeInTheDocument();
     expect(onRemoveOrg).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm remove prod-org' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm hide prod-org' }));
 
     expect(onRemoveOrg).toHaveBeenCalledWith('prod-org');
     expect(await screen.findByText(/hidden from DCAT only/)).toBeInTheDocument();
@@ -554,7 +565,7 @@ describe('OrgConnections connect wizard', () => {
     vi.mocked(api.orgs).mockResolvedValue([connectedOrg]);
     const { onRestoreOrg } = renderOrgConnections(vi.fn(), { hiddenAliases: ['prod-org'] });
 
-    const showRemoved = await screen.findByRole('button', { name: 'Show removed orgs (1)' });
+    const showRemoved = await screen.findByRole('button', { name: 'Show hidden orgs (1)' });
     expect(screen.queryByRole('table', { name: 'Authenticated Salesforce orgs' })).not.toBeInTheDocument();
 
     await userEvent.click(showRemoved);

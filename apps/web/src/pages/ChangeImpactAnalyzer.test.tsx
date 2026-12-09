@@ -51,6 +51,35 @@ afterEach(() => {
 });
 
 describe('ChangeImpactAnalyzer', () => {
+  it('does not blame an empty search when the snapshot has no targets', async () => {
+    const empty = structuredClone(demoInventory);
+    for (const key of ['dataSpaces', 'dlos', 'dmos', 'dataStreams', 'mappings', 'dataTransforms', 'relationships'] as const) {
+      empty[key] = [];
+    }
+    renderAnalyzer(empty);
+    expect(await screen.findByText('No targets are available in this snapshot.')).toBeInTheDocument();
+    expect(screen.queryByText(/No targets match “”/)).not.toBeInTheDocument();
+  });
+
+  it('does not present a still-loading empty target list as final', async () => {
+    const running = structuredClone(demoInventory);
+    for (const key of ['dataSpaces', 'dlos', 'dmos', 'dataStreams', 'mappings', 'dataTransforms', 'relationships'] as const) {
+      running[key] = [];
+    }
+    running.progress = {
+      sessionId: 'session-1',
+      generation: 'generation-1',
+      state: 'running',
+      loaded: 0,
+      total: null,
+      families: [],
+      message: 'Loading metadata in small batches.',
+    };
+    renderAnalyzer(running);
+    expect(await screen.findByText(/No targets are available yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/No targets match “”/)).not.toBeInTheDocument();
+  });
+
   it('prompts for a target and shows grounded results for a selected object', async () => {
     renderAnalyzer();
     expect(await screen.findByRole('heading', { name: 'Change Impact Analyzer' })).toBeInTheDocument();

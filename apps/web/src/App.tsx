@@ -449,10 +449,18 @@ export function App() {
         });
         if (refreshControllerRef.current === controller && target.contextId === activeContextIdRef.current) {
           queryClient.setQueryData<InventorySnapshot>(key, mergeInventorySnapshot(queryClient.getQueryData<InventorySnapshot>(key), snapshot));
+          // Cached transform bundles (60s stale time) would otherwise serve
+          // pre-refresh detail over the freshly refreshed seed row.
+          void queryClient.invalidateQueries({ queryKey: ['transforms', target.contextId] });
         }
         return snapshot;
       } catch (error) {
         settleInventoryAfterStop(key, target.contextId);
+        // Partial batches may already have merged before the stop; stale
+        // bundles must not outlive them.
+        if (target.contextId === activeContextIdRef.current) {
+          void queryClient.invalidateQueries({ queryKey: ['transforms', target.contextId] });
+        }
         throw error;
       } finally {
         if (refreshControllerRef.current === controller) refreshControllerRef.current = null;
@@ -496,10 +504,14 @@ export function App() {
           : { ...requestOptions, force: true });
         if (resumeControllerRef.current === controller && target.contextId === activeContextIdRef.current) {
           queryClient.setQueryData<InventorySnapshot>(key, mergeInventorySnapshot(queryClient.getQueryData<InventorySnapshot>(key), snapshot));
+          void queryClient.invalidateQueries({ queryKey: ['transforms', target.contextId] });
         }
         return snapshot;
       } catch (error) {
         settleInventoryAfterStop(key, target.contextId);
+        if (target.contextId === activeContextIdRef.current) {
+          void queryClient.invalidateQueries({ queryKey: ['transforms', target.contextId] });
+        }
         throw error;
       } finally {
         if (resumeControllerRef.current === controller) resumeControllerRef.current = null;

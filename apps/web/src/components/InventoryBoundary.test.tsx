@@ -306,10 +306,11 @@ describe('InventoryBoundary progressive state', () => {
     renderExplorer(snapshotFor('complete'), vi.fn(), true, { refreshScope: refreshScopeForPage('dlos') });
 
     const button = await screen.findByRole('button', { name: 'Refresh inventory' });
-    expect(button).toHaveAttribute('title', expect.stringContaining('DLOs, mappings, and data streams'));
+    const scopeLabel = refreshScopeForPage('dlos').label;
+    expect(button).toHaveAttribute('title', expect.stringContaining(scopeLabel));
     expect(button.getAttribute('aria-describedby')).toBeTruthy();
     expect(document.getElementById(button.getAttribute('aria-describedby')!))
-      .toHaveTextContent('Refresh updates DLOs, mappings, and data streams.');
+      .toHaveTextContent(`Refresh updates ${scopeLabel}.`);
   });
 
   it('names the refreshed families in the first-load refresh skeleton', () => {
@@ -379,6 +380,39 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getAllByText('Account_DLO__dll').length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: /Resume loading/ }));
     expect(resumeDiscovery).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not badge objects as unmapped while mappings are still loading', async () => {
+    const snapshot = snapshotFor('running');
+    snapshot.mappings = [];
+    snapshot.progress = {
+      ...snapshot.progress!,
+      families: snapshot.progress!.families.map((family) =>
+        family.family === 'mappings' ? { ...family, status: 'partial' as const, hasMore: true } : family),
+    };
+    renderExplorer(snapshot);
+
+    await screen.findByTestId('inventory-progress');
+    expect(screen.queryByText('No mapping found')).not.toBeInTheDocument();
+  });
+
+  it('does not present a running optional-family tail as complete', async () => {
+    const snapshot = snapshotFor('running');
+    snapshot.progress = {
+      ...snapshot.progress!,
+      families: snapshot.progress!.families.map((family) => {
+        if (family.family === 'dlos') return { ...family, status: 'complete' as const, hasMore: false };
+        if (family.family === 'segments') return { ...family, status: 'partial' as const, hasMore: true };
+        return family;
+      }),
+    };
+    renderExplorer(snapshot);
+
+    const banner = await screen.findByTestId('inventory-progress');
+    expect(banner).toHaveTextContent('Loading inventory in batches');
+    expect(banner).not.toHaveTextContent('Inventory complete');
+    expect(banner).not.toHaveTextContent('Inventory loaded with gaps');
+    expect(screen.queryByText('Inventory loaded with gaps')).not.toBeInTheDocument();
   });
 
   it('does not present a settled partial snapshot as loading or complete', async () => {

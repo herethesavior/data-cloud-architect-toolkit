@@ -47,13 +47,13 @@ describe('DataTable', () => {
     const table = screen.getByRole('table', { name: 'Paged rows' });
     expect(within(table).getAllByRole('row')).toHaveLength(101);
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Previous page' })).toHaveAttribute('aria-disabled', 'true');
 
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
 
     expect(within(table).getAllByRole('row')).toHaveLength(21);
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next page' })).toHaveAttribute('aria-disabled', 'true');
 
     await userEvent.click(screen.getByRole('button', { name: 'Previous page' }));
     expect(within(table).getAllByRole('row')).toHaveLength(101);

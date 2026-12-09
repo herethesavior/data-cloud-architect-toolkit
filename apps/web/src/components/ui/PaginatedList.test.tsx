@@ -29,7 +29,7 @@ describe('PaginatedList', () => {
 
     expect(screen.getAllByRole('listitem')).toHaveLength(50);
     expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Previous page' })).toHaveAttribute('aria-disabled', 'true');
 
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(screen.getByText('Item 50')).toBeInTheDocument();
@@ -37,7 +37,7 @@ describe('PaginatedList', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(20);
-    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next page' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('jumps to the focused item page when a deep link arrives, without trapping paging', async () => {
@@ -61,6 +61,35 @@ describe('PaginatedList', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Previous page' }));
     expect(screen.getByText('Page 2 of 3')).toBeInTheDocument();
+  });
+
+  it('does not replay the deep-link jump when the focused row leaves and returns', async () => {
+    // Swap a middle row so length and boundary keys (the items signature)
+    // stay identical: only the handled-focus guard can prevent the replay.
+    const swapped = [...items];
+    swapped[100] = 'Item renamed';
+    const list = (values: string[]) => (
+      <PaginatedList
+        items={values}
+        pageSize={50}
+        getKey={(value) => value}
+        focusKey="Item 100"
+        container={(children) => <ul aria-label="Records">{children}</ul>}
+        render={(value) => <li>{value}</li>}
+        emptyMessage="No records to show."
+      />
+    );
+    const { rerender } = render(list(items));
+    expect(screen.getByText('Page 3 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Item 100')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(screen.getByText('Page 2 of 3')).toBeInTheDocument();
+
+    rerender(list(swapped));
+    rerender(list(items));
+    expect(screen.getByText('Page 2 of 3')).toBeInTheDocument();
+    expect(screen.queryByText('Page 3 of 3')).not.toBeInTheDocument();
   });
 
   it('returns to a valid page when the result set shrinks and keeps empty state semantics', async () => {

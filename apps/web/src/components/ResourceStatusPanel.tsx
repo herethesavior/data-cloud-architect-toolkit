@@ -108,6 +108,11 @@ export function ResourceStatusNotice({ inventory, onReview }: { inventory: Inven
   }:${statusSignature}`;
   const { visible, dismiss } = useDismissibleNotice('inventory-status', noticeKey);
 
+  // A running snapshot's partial capabilities are work in progress, not
+  // settled gaps: presenting them as "loaded with gaps" at the very start of
+  // discovery claims an outcome nobody has reached yet. Only terminal
+  // snapshots (or legacy/demo snapshots without progress) may show this.
+  if (inventory.progress?.state === 'running') return null;
   if ((!data360Unavailable && !hasDegradedResources(inventory)) || !visible) return null;
 
   return (

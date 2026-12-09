@@ -71,21 +71,24 @@ export function PaginationControls({
         Page {page} of {totalPages}
       </span>
       <div className="flex items-center gap-2">
+        {/* Bound buttons stay focusable with aria-disabled (toolbar pattern):
+            a natively disabled focused button drops keyboard focus to <body>
+            exactly when a keyboard user pages onto the bound. */}
         <button
           type="button"
           onClick={goPrevious}
-          disabled={page <= 1}
+          aria-disabled={page <= 1}
           aria-label="Previous page"
-          className="min-h-8 rounded-lg border border-line-strong bg-surface px-3 font-semibold transition-colors hover:bg-surface hover:text-ink disabled:opacity-40"
+          className="min-h-8 rounded-lg border border-line-strong bg-surface px-3 font-semibold transition-colors hover:bg-surface hover:text-ink aria-disabled:opacity-40"
         >
           Previous
         </button>
         <button
           type="button"
           onClick={goNext}
-          disabled={page >= totalPages}
+          aria-disabled={page >= totalPages}
           aria-label="Next page"
-          className="min-h-8 rounded-lg border border-line-strong bg-surface px-3 font-semibold text-brand transition-colors hover:bg-brand-soft disabled:opacity-40"
+          className="min-h-8 rounded-lg border border-line-strong bg-surface px-3 font-semibold text-brand transition-colors hover:bg-brand-soft aria-disabled:opacity-40"
         >
           Next
         </button>

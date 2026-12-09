@@ -159,7 +159,7 @@ export function CompatibilityEditor({
               >
                 {saving ? 'Saving...' : 'Save & refresh'}
               </Button>
-              <Button variant="quiet" onClick={collapse}>
+              <Button variant="quiet" onClick={collapse} disabled={saving}>
                 Cancel
               </Button>
             </div>

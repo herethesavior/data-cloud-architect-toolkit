@@ -29,7 +29,7 @@ export interface DiscoverySummary {
   issues: number;
   total: number;
   score: number;
-  label: 'Complete' | 'Mostly complete' | 'Partial' | 'Limited' | 'Not enabled';
+  label: 'Complete' | 'Mostly complete' | 'Partial' | 'Limited' | 'Not enabled' | 'Loading';
 }
 
 const statusWeights: Record<string, number> = {
@@ -259,6 +259,10 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
   else if (score >= 70) label = 'Mostly complete';
   else if (score >= 40) label = 'Partial';
   if (data360NotEnabled(inventory)) label = 'Not enabled';
+  // A running snapshot's capabilities are a partial picture: scoring them as
+  // settled (e.g. "Complete · 100%") claims an outcome discovery has not
+  // reached yet.
+  if (inventory.progress?.state === 'running') label = 'Loading';
 
   return {
     available,

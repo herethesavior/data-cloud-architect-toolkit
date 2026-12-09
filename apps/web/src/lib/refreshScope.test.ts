@@ -38,12 +38,12 @@ const snapshot: InventorySnapshot = {
 
 describe('refreshScope', () => {
   it('maps each explorer to its primary family and direct joins', () => {
-    expect(refreshScopeForPage('dlos').families).toEqual(['dlos', 'mappings', 'data-streams']);
+    expect(refreshScopeForPage('dlos').families).toEqual(['dlos', 'mappings', 'data-streams', 'dmos']);
     expect(refreshScopeForPage('dmos').families).toEqual(['dmos', 'mappings']);
     expect(refreshScopeForPage('mappings').families).toEqual(['mappings', 'dlos', 'dmos']);
     expect(refreshScopeForPage('data-streams').families).toEqual(['data-streams', 'dlos', 'mappings']);
     expect(refreshScopeForPage('data-transforms').families).toEqual(['data-transforms', 'dlos', 'dmos']);
-    expect(refreshScopeForPage('erd').families).toEqual(['dlos', 'dmos', 'mappings']);
+    expect(refreshScopeForPage('erd').families).toEqual(['dlos', 'dmos', 'mappings', 'data-transforms']);
   });
 
   it('keeps cross-family views and configuration pages on a full refresh', () => {
@@ -89,7 +89,7 @@ describe('refreshScope', () => {
   });
 
   it('derives readable scope labels from the same family lists the UI sends', () => {
-    expect(describeRefreshFamilies(['dlos', 'mappings', 'data-streams']))
+    expect(describeRefreshFamilies(['dlos', 'mappings', 'data-streams', 'dmos']))
       .toBe(refreshScopeForPage('dlos').label);
     expect(describeRefreshFamilies(['data-transforms'])).toBe('data transforms');
     expect(describeRefreshFamilies(['mappings', 'dlos', 'dmos'])).toBe('mappings, DLOs, and DMOs');

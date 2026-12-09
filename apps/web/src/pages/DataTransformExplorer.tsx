@@ -80,9 +80,11 @@ interface KnownObject {
   kind: 'dlo' | 'dmo';
 }
 
-function ObjectRefList({ values, objects, empty, onFocusObject }: {
+function ObjectRefList({ values, objects, objectsLoading = false, empty, onFocusObject }: {
   values: string[] | null | undefined;
   objects: KnownObject[];
+  /** DLO/DMO families still loading: an unmatched name is not yet metadata-only. */
+  objectsLoading?: boolean;
   empty: string;
   onFocusObject?: (target: FocusObject) => void;
 }) {
@@ -117,7 +119,7 @@ function ObjectRefList({ values, objects, empty, onFocusObject }: {
             )}
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
               <Badge tone={match ? 'success' : 'neutral'} dot>
-                {match ? 'Known in inventory' : 'Referenced by transform metadata only'}
+                {match ? 'Known in inventory' : objectsLoading ? 'Checking inventory…' : 'Referenced by transform metadata only'}
               </Badge>
               {match?.label ? <span>{match.label}</span> : null}
               {match?.dataSpace ? <span className="mono">{match.dataSpace}</span> : null}
@@ -294,6 +296,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
             <ObjectRefList
               values={detail.inputs}
               objects={knownObjects}
+              objectsLoading={isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')}
               empty="No input objects were returned by the source metadata."
               onFocusObject={onFocusObject}
             />
@@ -303,6 +306,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
             <ObjectRefList
               values={detail.outputs}
               objects={knownObjects}
+              objectsLoading={isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')}
               empty="No output objects were returned by the source metadata."
               onFocusObject={onFocusObject}
             />
