@@ -1,0 +1,3 @@
+# Bundled connector and web UI are build outputs (scripts/build-local.mjs).
+/dist/
+/web/

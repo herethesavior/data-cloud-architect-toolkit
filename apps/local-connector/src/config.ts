@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export type ConnectorMode = 'live' | 'demo';
@@ -33,7 +33,7 @@ export function loadConfig(
     mode: env.DCAT_DEMO === 'true' ? 'demo' : 'live',
     serveStatic: argv.includes('--serve-static'),
     sessionToken: randomBytes(32).toString('hex'),
-    webDist: fileURLToPath(new URL('../../web/dist/', import.meta.url)),
+    webDist: env.DCAT_WEB_DIST ? resolve(env.DCAT_WEB_DIST) : fileURLToPath(new URL('../../web/dist/', import.meta.url)),
     version: '0.1.0',
     compatibilityPath: env.DCAT_API_COMPATIBILITY_PATH || join(homedir(), '.dcat', 'api-compatibility.json'),
   };

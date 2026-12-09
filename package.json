@@ -22,6 +22,8 @@
     "pages:dev": "npm run build:hosted && wrangler dev --config apps/hosted-worker/wrangler.jsonc --port 8788",
     "build:bridge": "npm run build --workspace @dcat-toolkit/bridge",
     "pack:bridge": "npm pack --workspace @dcat-toolkit/bridge",
+    "build:local": "node scripts/build-local.mjs",
+    "pack:local": "npm pack --workspace @dcat-toolkit/dcat",
     "start": "tsx apps/local-connector/src/index.ts --serve-static",
     "doctor": "node scripts/doctor.mjs",
     "worker:dev": "npm run build:hosted && wrangler dev --config apps/hosted-worker/wrangler.jsonc",

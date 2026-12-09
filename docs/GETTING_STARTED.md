@@ -7,7 +7,7 @@ This guide assumes a brand-new laptop: nothing installed yet. Pick **one** path 
 | Path | Choose it when | Time (first run) | You need |
 | --- | --- | --- | --- |
 | **A — Hosted** | You want the fastest route to a real org: open the website, run one pairing command. | About 5 minutes | Node.js (below). Salesforce CLI is installed for you. |
-| **B — Local** | You want the full app running on your own computer at your own address. | About 10 minutes | Node.js (below). Salesforce CLI only if you connect a real org. |
+| **B — Local** | You want the full app running on your own computer at your own address: run one command, no files to manage. | About 5 minutes | Node.js (below) — the only thing you install by hand. The command itself downloads DCAT for you; you never touch source code. Salesforce CLI only if you connect a real org. |
 
 You do not need both paths. Both include a **Demo** mode with sample data — no Salesforce account needed — so you can look around first either way.
 
@@ -19,7 +19,7 @@ You do not need both paths. Both include a **Demo** mode with sample data — no
 
 ## Before you start (both paths): install Node.js
 
-DCAT and its hosted bridge run on [Node.js](https://nodejs.org/). npm (the command that installs DCAT's parts) comes with it. One prerequisite, that's all.
+DCAT and its hosted bridge run on [Node.js](https://nodejs.org/). npm (the command that downloads and runs DCAT) comes with it. This is the only thing you install by hand, in either path — everything after this is one copy-pasted command that does the rest.
 
 1. Install the **LTS** version (the long-term support release — not "Current"):
    - **Windows, easiest:** open PowerShell and run `winget install -e --id OpenJS.NodeJS.LTS`, **or** download the Windows Installer (.msi) from [nodejs.org](https://nodejs.org/en/download) and accept the defaults.
@@ -79,55 +79,25 @@ then use the website as normal. Stop the bridge any time with `Ctrl+C` in its te
 
 ## Path B: Local mode (the full app on your computer)
 
-### B1. Get DCAT onto your laptop
+### B1. Run one command
 
-Exactly one of these — not both:
-
-- **If you have Git:** open a terminal anywhere and run
-
-  ```bash
-  git clone https://github.com/herethesavior/data-cloud-architect-toolkit.git
-  cd data-cloud-architect-toolkit
-  ```
-
-- **If you don't have Git:** open <https://github.com/herethesavior/data-cloud-architect-toolkit>, click **Code → Download ZIP**, and unzip the download somewhere you will find it again (for example your Documents folder). The result is a folder named `data-cloud-architect-toolkit-main`. No Git needed, ever, for using DCAT this way.
-
-Then open a terminal **inside that folder**:
-
-- **Windows:** open the folder in File Explorer, right-click empty space inside it, and choose **Open in Terminal** (on Windows 10, click the address bar, type `powershell`, and press Enter).
-- **macOS:** right-click the folder in Finder and choose **New Terminal at Folder** if offered; otherwise open Terminal, type `cd ` (with a space), and *drag the DCAT folder onto the terminal window* — the path appears for you — then press Enter.
-- **Linux:** right-click the folder and choose **Open Terminal** if offered; otherwise open a terminal and run `cd /path/to/data-cloud-architect-toolkit`.
-
-### B2. Check, install, build, start
-
-Run these in order. The first three finish and return you to a prompt; the last one keeps running (that is correct — it is the app).
+No source code to download, no folders to manage, no build step. Open any terminal — Windows: Start menu → "Terminal" or "PowerShell"; macOS: Cmd+Space → "Terminal"; Linux: your usual terminal app — and paste this one command:
 
 ```bash
-npm run doctor
+npx -y @dcat-toolkit/dcat@latest
 ```
 
-`doctor` is a built-in checker for the four things first-time users trip over. You should see `OK` next to Node.js and npm. Warnings about Salesforce CLI or the port are okay at this stage (explained below). If Node.js shows `MISSING`, go back to [install Node.js](#before-you-start-both-paths-install-nodejs).
-
-```bash
-npm install
-```
-
-This downloads DCAT's parts. The first time takes a few minutes. A warning mentioning `EBADENGINE` means your Node patch is older than the project prefers — update Node to the latest LTS when you get a chance; the install still works.
-
-```bash
-npm run build
-npm start
-```
-
-You should see a line like:
+The first run downloads the app (about a minute, depending on your connection). When it is ready, the terminal shows:
 
 ```text
 DCAT connector listening on http://127.0.0.1:3847 (live mode)
 ```
 
-Now open **http://127.0.0.1:3847** in your browser. First visit opens in **Demo mode** (the header says `DEMO DATA`) with the full sample inventory — every explorer works with sample data, so you can learn the app with no Salesforce org at all.
+### B2. Open the app
 
-**Keep the terminal open while using DCAT.** Stop the app with `Ctrl+C`. Next time, `npm start` alone is enough (no need to rebuild unless you update — see [Updating](#updating)).
+Open **http://127.0.0.1:3847** in your browser. First visit opens in **Demo mode** (the header says `DEMO DATA`) with the full sample inventory — every explorer works with sample data, so you can learn the app with no Salesforce org at all.
+
+**Keep the terminal open while using DCAT.** Stop the app with `Ctrl+C`. Next time, run the same one command again — it always fetches the latest release, so there is nothing to update by hand.
 
 ### B3. (Optional) Connect a real Salesforce org
 
@@ -149,7 +119,7 @@ Skip this entirely if demo mode is all you need. For live data:
    Already logged in somewhere else with Salesforce CLI? Your existing orgs appear in DCAT automatically — no need to log in twice.
 3. Back in the DCAT browser tab, click **Use live** in the header and select your org. The header confirms with `LIVE · PRODUCTION` or `LIVE · SANDBOX`, and inventory starts loading.
 
-**You are done.** From now on: `npm start`, open http://127.0.0.1:3847, click **Use live** when you want real data.
+**You are done.** From now on: run the one command from B1, open http://127.0.0.1:3847, click **Use live** when you want real data.
 
 ---
 
@@ -157,11 +127,11 @@ Skip this entirely if demo mode is all you need. For live data:
 
 | I want to… | Hosted mode | Local mode |
 | --- | --- | --- |
-| Start | `npx -y @dcat-toolkit/bridge@latest start` | `npm start`, then open http://127.0.0.1:3847 |
+| Start | `npx -y @dcat-toolkit/bridge@latest start` | `npx -y @dcat-toolkit/dcat@latest`, then open http://127.0.0.1:3847 |
 | Stop | `Ctrl+C` in the bridge terminal | `Ctrl+C` in the app terminal |
-| First-time setup | The Step 1 pairing command from the website | `npm install` then `npm run build` (once) |
+| First-time setup | The Step 1 pairing command from the website | Nothing extra — the start command downloads the app |
 | Try sample data | Demo mode on the website | Click **Use demo** in the header |
-| Check my setup | Read the bridge terminal output | `npm run doctor` |
+| Check my setup | Read the bridge terminal output | Read the app terminal output (developers: `npm run doctor`, see the appendix) |
 
 ---
 
@@ -172,15 +142,15 @@ Find your symptom. The fix is almost always "reopen the terminal" or "the window
 | Symptom | Fix |
 | --- | --- |
 | `'node' is not recognized` / `command not found: node` (same for `npm` or `sf`) | The program is missing, or your terminal predates its installation. Install it (Node: [above](#before-you-start-both-paths-install-nodejs); Salesforce CLI: [B3](#b3-optional-connect-a-real-salesforce-org)), then **fully close and reopen** the terminal and try again. |
-| `npm install` warns about `EBADENGINE` | Your Node patch is older than the project's preferred range. Harmless — but updating to the latest LTS from nodejs.org removes the warning. Run `npm run doctor` to see exactly where you stand. |
-| `Port 3847 is already in use` | An earlier DCAT window is probably still running — go to its terminal and stop it with `Ctrl+C`. Or pick a new port: PowerShell `$env:DCAT_PORT=3848; npm start` · macOS/Linux `DCAT_PORT=3848 npm start`, then open http://127.0.0.1:3848. |
+| The command warns about `EBADENGINE` | Your Node patch is older than the project's preferred range. Harmless — but updating Node to the latest LTS from nodejs.org removes the warning. Then reopen the terminal and rerun the command. |
+| `Port 3847 is already in use` | An earlier DCAT window is probably still running — go to its terminal and stop it with `Ctrl+C`. Or pick a new port: PowerShell `$env:DCAT_PORT=3848; npx -y @dcat-toolkit/dcat@latest` · macOS/Linux `DCAT_PORT=3848 npx -y @dcat-toolkit/dcat@latest`, then open http://127.0.0.1:3848. |
 | Pairing code rejected as expired (Path A) | Codes last **10 minutes** and work once. Create a new code in Step 1 and run the fresh command it shows. |
 | Website says the bridge is offline (Path A) | Restart the bridge with `npx -y @dcat-toolkit/bridge@latest start`. Also check: is its terminal still open? Is the laptop asleep or off VPN/network? A bridge doing a long inventory load reports as *working*, not offline — give it a minute. |
 | Salesforce login window never opened, or I closed it | Nothing is broken and nothing was sent anywhere. Just repeat the login: Step 2 on the website (Path A) or the `sf org login web …` command (Path B), and finish the browser login this time. Double-check sandbox URLs start with `https://`. |
 | I logged in, but the header still says `DEMO DATA` | Normal on a first local visit. Click **Use live** in the header and select your org. The header is always honest about which data you are looking at. |
 | A feature says **Not enabled** | Your org or user type does not have that Data 360 feature switched on. DCAT labels this plainly instead of pretending the data is empty. |
-| `npm install` fails with a network error | Check your connection, VPN, and proxy rules, then simply run `npm install` again. On a work laptop, some networks block downloads — try on a phone hotspot once to confirm. |
-| Something else | Copy the exact error text. Local mode: run `npm run doctor` and include its output. Hosted mode: include the last lines of the bridge terminal. Then [open an issue](https://github.com/herethesavior/data-cloud-architect-toolkit/issues) with that text — "it doesn't work" without the message cannot be diagnosed. |
+| The download command fails with a network error | Check your connection, VPN, and proxy rules, then simply run the command again. On a work laptop, some networks block downloads — try on a phone hotspot once to confirm. |
+| Something else | Copy the exact error text, plus the last lines of the terminal running DCAT (the app terminal in local mode, the bridge terminal in hosted mode). Then [open an issue](https://github.com/herethesavior/data-cloud-architect-toolkit/issues) with that text — "it doesn't work" without the message cannot be diagnosed. |
 
 ---
 
@@ -188,13 +158,26 @@ Find your symptom. The fix is almost always "reopen the terminal" or "the window
 
 **Hosted bridge:** when a newer bridge exists, Step 1 on the website shows a copyable update command. Run it on the bridge computer, then `npx -y @dcat-toolkit/bridge@latest start` again. If the website offers an in-app update instead, newer bridges install it and reconnect by themselves.
 
-**Local app:** get the new code (Git users: `git pull`; ZIP users: download and unzip the new ZIP), then in the folder run `npm install`, `npm run build`, `npm start`. Your Salesforce CLI logins are untouched by updates.
+**Local app:** just run `npx -y @dcat-toolkit/dcat@latest` again — it always fetches the newest release, so there is no update step to remember. Your Salesforce CLI logins are untouched.
 
 ## Removing DCAT
 
 1. Stop the app or bridge with `Ctrl+C` and close its terminal.
-2. Local mode: delete the DCAT folder. Hosted mode: optionally delete the saved pairing at `%USERPROFILE%\.dcat\bridge.json` (Windows) or `~/.dcat/bridge.json` (macOS/Linux).
+2. Local mode: nothing was installed permanently — `npx` downloads to a temporary cache. Hosted mode: optionally delete the saved pairing at `%USERPROFILE%\.dcat\bridge.json` (Windows) or `~/.dcat/bridge.json` (macOS/Linux).
 3. Optional: sign Salesforce CLI out of an org with `sf org logout --target-org <alias>`. DCAT itself stores no Salesforce credentials, so there is nothing else to clean up. Leaving Node.js and Salesforce CLI installed is fine — other tools use them too.
+
+## Appendix: for developers — run from source
+
+You never need this section to use DCAT. It is only for people who want to modify DCAT itself: clone (or download the ZIP of) <https://github.com/herethesavior/data-cloud-architect-toolkit>, open a terminal in the folder, then
+
+```bash
+npm run doctor   # checks Node, npm, Salesforce CLI, port, and build state
+npm install
+npm run build
+npm start        # http://127.0.0.1:3847
+```
+
+`npm run dev` instead serves an unbuilt development version on http://127.0.0.1:5173. See the [README](../README.md#scripts) for every script.
 
 ---
 

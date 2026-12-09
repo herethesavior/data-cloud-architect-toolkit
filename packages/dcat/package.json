@@ -1,0 +1,32 @@
+{
+  "name": "@dcat-toolkit/dcat",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Run the DCAT local workbench with one command: npx -y @dcat-toolkit/dcat@latest",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/herethesavior/data-cloud-architect-toolkit.git",
+    "directory": "packages/dcat"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "bin": {
+    "dcat": "bin/dcat.mjs"
+  },
+  "main": "./bin/dcat.mjs",
+  "files": [
+    "bin",
+    "dist",
+    "web",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-local.mjs",
+    "prepack": "npm run build"
+  }
+}

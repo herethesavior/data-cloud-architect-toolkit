@@ -24,26 +24,15 @@ Both modes include a clearly labelled **Demo** mode. Demo mode needs no Salesfor
 
 ### Try the local app in demo mode
 
-Requirements:
-
-- Node.js 22.12 or newer
-- npm 10 or newer
+Requirements: Node.js 22.12 or newer (npm included) — see the [Getting Started guide](docs/GETTING_STARTED.md) for per-OS install steps. Then run one command; no source code to download:
 
 ```bash
-npm install
-npm run dev
+npx -y @dcat-toolkit/dcat@latest
 ```
 
-Open **http://127.0.0.1:5173**. The app opens in demo mode, so the sample inventory is visible immediately.
+Open **http://127.0.0.1:3847**. The app opens in demo mode, so the sample inventory is visible immediately. Leave the terminal open while using DCAT; stop with `Ctrl+C`. Rerunning the command always fetches the latest release.
 
-For a production-style local run:
-
-```bash
-npm run build
-npm start
-```
-
-Open **http://127.0.0.1:3847**. The connector serves the built UI and API from the same loopback address.
+Developing from a source checkout instead? `npm install`, then `npm run build && npm start` serves the same local app on http://127.0.0.1:3847, and `npm run dev` serves an unbuilt development version on http://127.0.0.1:5173. `npm run doctor` checks Node, npm, Salesforce CLI, port, and build state.
 
 ### Connect a real org locally
 
@@ -232,6 +221,8 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run pages:dev` | Build and serve the hosted Worker locally with KV and Durable Object bindings. |
 | `npm run build:bridge` | Bundle `@dcat-toolkit/bridge`. |
 | `npm run pack:bridge` | Build and pack the bridge npm tarball. |
+| `npm run build:local` | Build the packaged local app (`@dcat-toolkit/dcat`): web UI + bundled connector + web assets. |
+| `npm run pack:local` | Build and pack the local app npm tarball. |
 | `npm start` | Serve the built UI and API from the connector. |
 | `npm run doctor` | Check Node, npm, Salesforce CLI, port, and build state; print the next command to run. |
 | `npm run worker:dev` | Build the hosted UI and run the Worker locally. |
@@ -245,6 +236,8 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run test:e2e:hosted` | Run only the hosted pairing, connect, and inventory suite. |
 
 The bridge source is in `packages/bridge` and is published to npm as `@dcat-toolkit/bridge`. The hosted wizard always installs `@latest`. Tag `bridge-vX.Y.Z` after bumping `packages/bridge/package.json` on `main`; `.github/workflows/publish-bridge.yml` verifies the tag, runs the checks, and stages the package with npm trusted publishing. Configure npm's trusted publisher for `herethesavior/data-cloud-architect-toolkit`, workflow `publish-bridge.yml`, environment `npm-bridge`, with **npm stage publish** as the only allowed action. A maintainer then approves the staged version in npm with 2FA. No npm token is stored in GitHub.
+
+The one-command local app lives in `packages/dcat` and is published to npm as `@dcat-toolkit/dcat` the same way: bump `packages/dcat/package.json`, tag `local-vX.Y.Z`, and `.github/workflows/publish-local.yml` verifies, builds the packaged app (`npm run build:local`), and stages it. Its trusted publisher uses workflow `publish-local.yml` with environment `npm-local` and **npm stage publish** as the only allowed action; the first staged publish creates the package placeholder, after which the trusted publisher can be configured.
 
 ## Salesforce CLI notes
 
@@ -312,6 +305,7 @@ apps/
   hosted-worker/       Worker for sessions, health, demo fixtures, and relay
 packages/
   bridge/              Local installer and outbound agent CLI
+  dcat/                One-command local app package (npx @dcat-toolkit/dcat)
   core/                Domain types, provenance, and operation allowlist
   salesforce-cli/      Safe process wrapper, parsers, and redaction
   data360-api/         Version discovery, endpoint registry, and inventory
