@@ -173,75 +173,98 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
             <ExportNotice mode={mode} />
             {exportMessage ? <p className="text-xs text-ink-soft" role="status">{exportMessage}</p> : null}
             <section className="panel hero-glow overflow-hidden">
-              <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1.2fr_0.8fr] lg:items-center lg:gap-8 lg:p-7">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={mode === 'demo' ? 'warning' : 'success'} dot>
-                      {mode === 'demo' ? 'Sample inventory' : 'Live org metadata'}
-                    </Badge>
-                    {freshness}
+              <div className="p-5 sm:p-6 lg:p-7">
+                <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] xl:gap-10">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={mode === 'demo' ? 'warning' : 'success'} dot>
+                        {mode === 'demo' ? 'Sample inventory' : 'Live org metadata'}
+                      </Badge>
+                      {freshness}
+                    </div>
+                    <h2 className="mt-4 max-w-2xl text-[1.9rem] leading-[1.12] font-semibold tracking-[-0.02em] text-balance text-ink sm:text-[2.4rem]">
+                      Your Data 360 model,{' '}
+                      <span className="hero-title-accent">clearly mapped.</span>
+                    </h2>
+                    <p className="mt-3 max-w-xl text-[15px] leading-[1.6] text-pretty text-ink-soft">
+                      Trace data spaces through lake objects, model objects, and mappings — with provenance on every finding.
+                    </p>
+                    <div className="mt-5 flex flex-wrap gap-2.5">
+                      <Button
+                        variant="primary"
+                        onClick={() => onNavigate('dlos')}
+                        icon={<Icon name="arrowRight" size={17} />}
+                      >
+                        Explore the inventory
+                      </Button>
+                      <Button variant="secondary" onClick={() => onNavigate('orgs')} icon={<Icon name="plug" size={17} />}>
+                        Manage connections
+                      </Button>
+                      <ExportMenu items={exportItems} />
+                    </div>
+                    <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-faint">
+                      <span>Read-only metadata</span>
+                      <span aria-hidden="true">·</span>
+                      <span>No credentials in the browser</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Local-first</span>
+                    </p>
                   </div>
-                  <h2 className="mt-4 max-w-2xl text-[2rem] leading-[1.12] font-semibold tracking-[-0.02em] text-balance text-ink sm:text-[2.75rem]">
-                    Your Data 360 model,{' '}
-                    <span className="hero-title-accent">clearly mapped.</span>
-                  </h2>
-                  <p className="mt-3 max-w-xl text-[15px] leading-[1.6] text-pretty text-ink-soft">
-                    Trace data spaces through lake objects, model objects, and mappings — with provenance on every finding.
-                  </p>
-                  <div className="mt-5 flex flex-wrap gap-2.5">
-                    <Button
-                      variant="primary"
-                      onClick={() => onNavigate('dlos')}
-                      icon={<Icon name="arrowRight" size={17} />}
-                    >
-                      Explore the inventory
-                    </Button>
-                    <Button variant="secondary" onClick={() => onNavigate('orgs')} icon={<Icon name="plug" size={17} />}>
-                      Manage connections
-                    </Button>
-                    <ExportMenu items={exportItems} />
+
+                  <div className="hero-map rounded-xl border border-line p-4 shadow-panel">
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="label-xs">Snapshot</p>
+                      <Icon name="graph" size={18} className="text-brand" />
+                    </div>
+                    <dl className="mt-2 divide-y divide-line">
+                      <div className="flex items-baseline justify-between gap-4 py-2">
+                        <dt className="shrink-0 text-xs text-ink-faint">Org</dt>
+                        <dd className="truncate text-sm font-medium text-ink" title={inventory.org.alias}>{inventory.org.alias}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-4 py-2">
+                        <dt className="shrink-0 text-xs text-ink-faint">Generated</dt>
+                        <dd className="truncate text-sm font-medium tabular-nums text-ink">{safeDateText(inventory.generatedAt, 'time unavailable')}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-4 py-2">
+                        <dt className="shrink-0 text-xs text-ink-faint">API version</dt>
+                        <dd className="text-sm font-medium tabular-nums text-ink">v{inventory.apiVersion ?? '—'}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-4 py-2">
+                        <dt className="shrink-0 text-xs text-ink-faint">Families</dt>
+                        <dd className="text-sm font-medium tabular-nums text-ink">
+                          {summary.available} of {summary.total} available{summary.partial > 0 ? ` · ${summary.partial} partial` : ''}
+                        </dd>
+                      </div>
+                    </dl>
+                    {unavailableOptional.length > 0 ? (
+                      <p className="mt-3 border-t border-line pt-2 text-xs text-ink-faint" role="note">
+                        Not available in this org: {unavailableOptional.join(', ')}
+                      </p>
+                    ) : null}
                   </div>
-                  <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-faint">
-                    <span>Read-only metadata</span>
-                    <span aria-hidden="true">·</span>
-                    <span>No credentials in the browser</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Local-first</span>
-                  </p>
                 </div>
 
-                <div className="hero-map rounded-xl border border-line p-4 shadow-panel">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="label-xs">Inventory path</p>
-                      <p className="mt-1 text-xs text-ink-soft">Boundary to model to output</p>
-                    </div>
-                    <Icon name="graph" size={18} className="text-brand" />
+                <div className="mt-6 border-t border-line pt-5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <p className="label-xs">Inventory path</p>
+                    <p className="text-xs text-ink-soft">Boundary to model to output</p>
                   </div>
-                  <ol aria-label="Inventory path from data spaces to activation targets" className="mt-3 space-y-0">
+                  <ol aria-label="Inventory path from data spaces to activation targets" className="mt-3 grid grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:items-center lg:gap-x-2 lg:gap-y-2">
                     {flowSteps.map((step, index) => (
-                      <li key={step.label}>
-                        <div className="flow-step">
-                          <span className="flow-node-icon">
-                            <Icon name={step.icon} size={16} />
+                      <li key={step.label} className="flex min-w-0 items-center gap-2">
+                        <span className="flow-chip w-full lg:w-auto">
+                          <span className="flow-node-icon hidden lg:grid">
+                            <Icon name={step.icon} size={15} />
                           </span>
-                          <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{step.label}</span>
-                          <span className="text-sm font-semibold tabular-nums text-ink">{step.value}</span>
-                        </div>
+                          <span className="min-w-0 truncate text-xs font-medium text-ink lg:text-[13px]" title={step.label}>{step.label}</span>
+                          <span className="ml-auto shrink-0 text-xs font-semibold tabular-nums text-ink lg:text-[13px]">{step.value}</span>
+                        </span>
                         {index < flowSteps.length - 1 ? (
-                          <div aria-hidden="true" className="ml-7 h-2 border-l border-dashed border-line-strong" />
+                          <Icon name="arrowRight" size={14} className="hidden shrink-0 text-ink-faint lg:block" />
                         ) : null}
                       </li>
                     ))}
                   </ol>
-                  {unavailableOptional.length > 0 ? (
-                    <p className="mt-3 border-t border-line pt-2 text-xs text-ink-faint" role="note">
-                      Not available in this org: {unavailableOptional.join(', ')}
-                    </p>
-                  ) : null}
-                  <p className="mt-3 border-t border-line pt-2 text-xs text-ink-soft">
-                    Generated {safeDateText(inventory.generatedAt, 'time unavailable')} · API v{inventory.apiVersion ?? '—'}
-                  </p>
                 </div>
               </div>
             </section>

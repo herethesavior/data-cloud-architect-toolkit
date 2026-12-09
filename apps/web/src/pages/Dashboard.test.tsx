@@ -115,6 +115,35 @@ describe('Dashboard discovery health', () => {
     ]);
   });
 
+  it('shows snapshot facts beside the hero intro', async () => {
+    vi.spyOn(api, 'inventory').mockResolvedValue(structuredClone(demoInventory));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <InventoryActionsProvider value={{
+          context,
+          mode: 'live',
+          orgList: { status: 'idle' },
+          onGoToOrgs: vi.fn(),
+          onToggleMode: vi.fn(),
+          isTogglingMode: false,
+          refreshInventory: vi.fn(),
+          cancelRefresh: vi.fn(),
+          isRefreshingInventory: false,
+          refreshError: '',
+        }}>
+          <Dashboard context={context} mode="live" onNavigate={vi.fn()} />
+        </InventoryActionsProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Snapshot')).toBeInTheDocument();
+    expect(screen.getByText('API version')).toBeInTheDocument();
+    expect(screen.getByText('v65.0')).toBeInTheDocument();
+    expect(screen.getByText('14 of 14 available')).toBeInTheDocument();
+  });
+
   it('shows an org-check skeleton instead of the idle no-org state while discovery is running', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
