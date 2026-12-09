@@ -446,6 +446,34 @@ describe('hosted bridge relay', () => {
     expect((await status.json() as { paired: boolean }).paired).toBe(true);
   });
 
+  it('accepts the deferred-family operations and the optional opt-out field', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const paired = await postJson<{ agentToken: string }>('/api/relay/pair', {
+      code: pairing.code,
+      cli,
+    }, {}, env);
+    await postJson('/api/relay/poll', { agentToken: paired.agentToken, cli }, {}, env);
+
+    const created = await postJson<{ id: string }>('/api/relay/requests', {
+      operation: 'inventory.start',
+      alias: 'prod-org',
+      families: ['segments', 'activations', 'activation-targets', 'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets'],
+      includeOptionalFamilies: false,
+    }, session.headers, env);
+    expect(created.id).toBeTruthy();
+
+    const polled = await postJson<{ tasks: Array<{ operation: Record<string, unknown> }> }>('/api/relay/poll', {
+      agentToken: paired.agentToken,
+      cli,
+    }, {}, env);
+    expect(polled.tasks[0]?.operation).toMatchObject({
+      operation: 'inventory.start',
+      includeOptionalFamilies: false,
+    });
+  });
+
   it('rejects an oversized bridge result before it is retained', async () => {
     const env = makeEnv();
     const session = await startSession(env);

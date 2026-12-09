@@ -103,6 +103,17 @@ describe('opaque continuation handling', () => {
       .toBe('services/data/v65.0/ssot/data-lake-objects');
   });
 
+  it('resolves query-only continuations against the current endpoint', () => {
+    const continuation = extractContinuation({ nextPageUrl: '?offset=20' });
+    expect(continuation.nextPath).toBe('?offset=20');
+    expect(buildNextPath('services/data/v65.0/ssot/data-actions?dataspace=default', continuation))
+      .toBe('services/data/v65.0/ssot/data-actions?offset=20');
+    // Even a hostile query fragment stays a query on the current endpoint.
+    const hostile = extractContinuation({ nextPageUrl: '?offset=20/../../sobjects/Account' });
+    expect(buildNextPath('services/data/v65.0/ssot/data-actions', hostile))
+      .toBe('services/data/v65.0/ssot/data-actions?offset=20/../../sobjects/Account');
+  });
+
   it('steps the page size down and up a ladder, preserving offset and tokens', () => {
     const ladder = [20, 10, 5, 2, 1];
     expect(stepDownLimit('services/data/v65.0/ssot/data-streams?limit=10&offset=30', [10, 5, 2, 1]))

@@ -3,7 +3,7 @@ import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
 import { streamSearchValues } from './streamDetail.ts';
 
-export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform';
+export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target' | 'identity-resolution' | 'data-graph' | 'data-action' | 'data-action-target';
 
 export interface CommandResult {
   id: string;
@@ -84,6 +84,95 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
       icon: 'sparkles',
       raw: transform,
     })),
+    ...(inventory.calculatedInsights ?? []).map<CommandResult>((insight) => ({
+      id: `insight:${insight.apiName}`,
+      kind: 'insight',
+      typeLabel: 'Calculated Insight',
+      label: insight.label ?? insight.apiName,
+      apiName: insight.apiName,
+      dataSpace: insight.dataSpace ?? null,
+      icon: 'sparkles',
+      raw: insight,
+    })),
+    ...(inventory.segments ?? []).map<CommandResult>((segment) => ({
+      id: `segment:${segment.apiName}`,
+      kind: 'segment',
+      typeLabel: 'Segment',
+      label: segment.displayName ?? segment.apiName,
+      apiName: segment.apiName,
+      dataSpace: segment.dataSpace ?? null,
+      icon: 'layers',
+      raw: segment,
+    })),
+    ...(inventory.activations ?? []).map<CommandResult>((activation) => {
+      const apiName = activation.developerName ?? activation.name ?? activation.id ?? 'activation';
+      return {
+        id: `activation:${apiName}`,
+        kind: 'activation' as const,
+        typeLabel: 'Activation',
+        label: activation.name ?? apiName,
+        apiName,
+        dataSpace: activation.dataSpaceName ?? null,
+        icon: 'stream' as const,
+        raw: activation,
+      };
+    }),
+    ...(inventory.activationTargets ?? []).map<CommandResult>((target) => {
+      const apiName = target.name ?? target.id ?? 'activation-target';
+      return {
+        id: `activation-target:${apiName}`,
+        kind: 'activation-target' as const,
+        typeLabel: 'Activation Target',
+        label: target.name ?? apiName,
+        apiName,
+        dataSpace: target.dataSpaceName ?? null,
+        icon: 'plug' as const,
+        raw: target,
+      };
+    }),
+    ...(inventory.identityResolutions ?? []).map<CommandResult>((ruleset) => {
+      const apiName = ruleset.rulesetId ?? ruleset.id ?? ruleset.label ?? 'identity-resolution';
+      return {
+        id: `identity-resolution:${apiName}`,
+        kind: 'identity-resolution' as const,
+        typeLabel: 'Identity Resolution',
+        label: ruleset.label ?? apiName,
+        apiName,
+        dataSpace: ruleset.dataSpaceName ?? null,
+        icon: 'graph' as const,
+        raw: ruleset,
+      };
+    }),
+    ...(inventory.dataGraphs ?? []).map<CommandResult>((graph) => ({
+      id: `data-graph:${graph.developerName}`,
+      kind: 'data-graph' as const,
+      typeLabel: 'Data Graph',
+      label: graph.developerName,
+      apiName: graph.developerName,
+      dataSpace: graph.dataspaceName ?? null,
+      icon: 'graph' as const,
+      raw: graph,
+    })),
+    ...(inventory.dataActions ?? []).map<CommandResult>((action) => ({
+      id: `data-action:${action.developerName}`,
+      kind: 'data-action' as const,
+      typeLabel: 'Data Action',
+      label: action.label ?? action.developerName,
+      apiName: action.developerName,
+      dataSpace: action.dataSpace ?? null,
+      icon: 'sparkles' as const,
+      raw: action,
+    })),
+    ...(inventory.dataActionTargets ?? []).map<CommandResult>((target) => ({
+      id: `data-action-target:${target.apiName}`,
+      kind: 'data-action-target' as const,
+      typeLabel: 'Data Action Target',
+      label: target.label ?? target.apiName,
+      apiName: target.apiName,
+      dataSpace: null,
+      icon: 'plug' as const,
+      raw: target,
+    })),
   ];
 }
 
@@ -144,6 +233,92 @@ export function commandResultDetails(result: CommandResult): CommandResultDetail
     details.push({ label: 'Source object', value: text(raw.sourceObject) ?? '—' });
     details.push({ label: 'Target object', value: text(raw.targetObject) ?? '—' });
     details.push({ label: 'Field mappings', value: String(Array.isArray(raw.fieldMappings) ? raw.fieldMappings.length : 0) });
+  } else if (result.kind === 'insight') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Last run status', 'lastRunStatus'],
+      ['Sources', 'sources'],
+    ] as const) {
+      const value = raw[key];
+      const textValue = Array.isArray(value) ? value.map((entry) => text(entry)).filter(Boolean).join(', ') : text(value);
+      if (textValue) details.push({ label, value: textValue });
+    }
+  } else if (result.kind === 'segment') {
+    for (const [label, key] of [
+      ['Status', 'segmentStatus'],
+      ['Publish status', 'publishStatus'],
+      ['Built on', 'segmentOnApiName'],
+      ['Description', 'description'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+  } else if (result.kind === 'activation') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Segment', 'segmentApiName'],
+      ['Target', 'activationTargetName'],
+      ['Data Space', 'dataSpaceName'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+  } else if (result.kind === 'activation-target') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Platform', 'platformName'],
+      ['Platform type', 'platformType'],
+      ['Description', 'description'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+  } else if (result.kind === 'identity-resolution') {
+    for (const [label, key] of [
+      ['Status', 'rulesetStatus'],
+      ['Primary object', 'objectApiName'],
+      ['Secondary DMO', 'secondaryDmo'],
+      ['Data Space', 'dataSpaceName'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+    const rules = Array.isArray(raw.reconciliationRules) ? raw.reconciliationRules : [];
+    const unified = rules
+      .map((rule) => text(asRecord(rule).unifiedDmoName))
+      .filter(Boolean)
+      .join(', ');
+    if (unified) details.push({ label: 'Unified DMO', value: unified });
+  } else if (result.kind === 'data-graph') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Primary object', 'primaryObjectName'],
+      ['Member DMO', 'memberDmoName'],
+      ['Data Space', 'dataspaceName'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+  } else if (result.kind === 'data-action') {
+    for (const [label, key] of [
+      ['Status', 'dataActionStatus'],
+      ['Data Space', 'dataSpace'],
+      ['Description', 'description'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
+    const sources = Array.isArray(raw.sources) ? raw.sources : [];
+    const sourceNames = sources.map((source) => text(asRecord(source).objectName)).filter(Boolean).join(', ');
+    if (sourceNames) details.push({ label: 'Sources', value: sourceNames });
+  } else if (result.kind === 'data-action-target') {
+    for (const [label, key] of [
+      ['Status', 'status'],
+      ['Type', 'type'],
+    ] as const) {
+      const value = text(raw[key]);
+      if (value) details.push({ label, value });
+    }
   } else if (result.kind === 'transform') {
     for (const [label, key] of [
       ['Transform type', 'type'],

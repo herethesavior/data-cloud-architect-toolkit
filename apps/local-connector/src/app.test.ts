@@ -2,20 +2,36 @@ import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildFamilyPath } from '@dcat/data360-api';
+import {
+  buildActivationPath,
+  buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
+  buildDataGraphMetadataPath,
+  buildFamilyPath,
+  buildIdentityResolutionPath,
+  buildSegmentPath,
+} from '@dcat/data360-api';
 import type { ProcessRunner, RunOptions } from '@dcat/salesforce-cli';
 import {
+  activationsJson,
+  activationTargetsJson,
   calculatedInsightsJson,
   cliVersionOutput,
   connectorCatalogJson,
   connectorConnectionsJson,
+  dataActionsJson,
+  dataActionTargetsJson,
+  dataGraphsJson,
   dataSpacesJson,
   dataStreamsJson,
   dataTransformsJson,
   dlosJson,
   dmosJson,
+  identityResolutionsJson,
   mappingsJson,
   orgListJson,
+  segmentsJson,
   transformDetailJson,
   transformHistoriesJson,
   transformLiveDetailJson,
@@ -61,6 +77,18 @@ function liveCliRunner(transformBodies: { detail?: string; runHistory?: string }
       [`${base}/connections?connectorType=SalesforceDotCom`]: connectorConnectionsJson,
       [`/${buildFamilyPath('data-transforms', version)}`]: dataTransformsJson,
       [`/${buildFamilyPath('calculated-insights', version)}`]: calculatedInsightsJson,
+      [`/${buildSegmentPath(version, 'default')}`]: segmentsJson,
+      [`/${buildSegmentPath(version, 'sales_space')}`]: JSON.stringify({ segments: [], totalSize: 0, batchSize: 50, offset: 0 }),
+      [`/${buildActivationPath(version, null)}`]: activationsJson,
+      [`/${buildActivationPath(version, 'sales_space')}`]: activationsJson,
+      [`/${buildActivationTargetPath(version)}`]: activationTargetsJson,
+      [`/${buildIdentityResolutionPath(version, null)}`]: identityResolutionsJson,
+      [`/${buildIdentityResolutionPath(version, 'sales_space')}`]: identityResolutionsJson,
+      [`/${buildDataGraphMetadataPath(version, 'default')}`]: dataGraphsJson,
+      [`/${buildDataGraphMetadataPath(version, 'sales_space')}`]: JSON.stringify({ dataGraphMetadata: [] }),
+      [`/${buildDataActionPath(version, 'default')}`]: dataActionsJson,
+      [`/${buildDataActionPath(version, 'sales_space')}`]: JSON.stringify({ dataActions: [] }),
+      [`/${buildDataActionTargetPath(version)}`]: dataActionTargetsJson,
       [`${base}/data-transforms/Account_Transform`]: transformBodies.detail ?? transformDetailJson,
       [`${base}/data-transforms/Account_Transform?filterGroup=Big`]: transformBodies.detail ?? transformDetailJson,
       [`${base}/data-transforms/Account_Transform/run-history`]: transformBodies.runHistory ?? transformRunHistoryJson,
@@ -343,7 +371,7 @@ describe('local connector API', () => {
     await app.close();
   });
 
-  it('clears live discovery sessions when the mode changes directly', async () => {
+  it('suspends live discovery on a mode switch and resumes the same session on return', async () => {
     const config = testConfig('live');
     const app = await buildApp({ config, runner: liveCliRunner() });
     const headers = { ...localHeaders, 'x-dcat-token': 'phase1-test-token' };
@@ -380,8 +408,9 @@ describe('local connector API', () => {
       payload: {},
       headers,
     });
-    expect(status.statusCode).toBe(502);
-    expect(status.json().error.code).toBe('SESSION_EXPIRED');
+    // The session survived the round trip: same id, resumed progress.
+    expect(status.statusCode).toBe(200);
+    expect(status.json().sessionId).toBe(sessionId);
     await app.close();
   });
 

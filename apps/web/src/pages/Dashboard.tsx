@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ResourceFamily, RetrievalStatus } from '@dcat/core';
 import { downloadTextFile, exportCsvTable, exportInventoryJson, exportInventoryMarkdown } from '@dcat/exporters';
+import { pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
@@ -20,6 +21,7 @@ import {
   attentionItems,
   data360NotEnabled,
   discoveryStages,
+  unavailableOptionalFamilies,
   resourceStatusMessage,
   retryableFamilyCount,
   statusLabel,
@@ -80,6 +82,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
         const retryableCount = retryableFamilyCount(inventory);
         const data360Unavailable = data360NotEnabled(inventory);
         const attentionWarnings = attentionItems(inventory);
+        const unavailableOptional = unavailableOptionalFamilies(inventory);
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
           if (format === 'csv') {
@@ -120,13 +123,21 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           family: ResourceFamily,
           loaded: number,
         ): string => snapshotCountLabel(inventory, family, loaded);
-        const metrics: { label: string; value: string; page: Page; icon: IconName }[] = [
+        const metrics: { label: string; value: string; page: Page; icon: IconName; tab?: string }[] = [
           { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), page: 'data-spaces', icon: 'layers' },
           { label: 'DLOs', value: familyCount('dlos', inventory.dlos.length), page: 'dlos', icon: 'database' },
           { label: 'DMOs', value: familyCount('dmos', inventory.dmos.length), page: 'dmos', icon: 'cube' },
           { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), page: 'mappings', icon: 'route' },
           { label: 'Streams', value: familyCount('data-streams', inventory.dataStreams.length), page: 'data-streams', icon: 'stream' },
           { label: 'Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), page: 'data-transforms', icon: 'sparkles' },
+          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), page: 'audiences', icon: 'layers', tab: 'segments' },
+          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), page: 'audiences', icon: 'stream', tab: 'activations' },
+          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), page: 'audiences', icon: 'plug', tab: 'targets' },
+          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), page: 'audiences', icon: 'graph', tab: 'identity' },
+          { label: 'Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), page: 'audiences', icon: 'graph', tab: 'graphs' },
+          { label: 'Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), page: 'audiences', icon: 'sparkles', tab: 'actions' },
+          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), page: 'audiences', icon: 'plug', tab: 'action-targets' },
+          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), page: 'audiences', icon: 'sparkles', tab: 'insights' },
         ];
         const flowSteps: { label: string; value: string; icon: IconName }[] = [
           { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), icon: 'layers' },
@@ -135,6 +146,14 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), icon: 'route' },
           { label: 'Data Model Objects', value: familyCount('dmos', inventory.dmos.length), icon: 'cube' },
           { label: 'Data Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), icon: 'sparkles' },
+          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), icon: 'graph' },
+          { label: 'Data Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), icon: 'graph' },
+          { label: 'Data Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), icon: 'sparkles' },
+          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), icon: 'plug' },
+          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), icon: 'sparkles' },
+          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), icon: 'layers' },
+          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), icon: 'stream' },
+          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), icon: 'plug' },
         ];
         const quickLinks: { label: string; description: string; page: Page; icon: IconName }[] = [
           { label: 'Data Spaces', description: 'Boundaries and ownership', page: 'data-spaces', icon: 'layers' },
@@ -143,6 +162,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           { label: 'Mapping Explorer', description: 'Source-to-target lineage', page: 'mappings', icon: 'route' },
           { label: 'Data Stream Explorer', description: 'Ingestion streams and cadence', page: 'data-streams', icon: 'stream' },
           { label: 'Data Transform Explorer', description: 'Batch and streaming transforms', page: 'data-transforms', icon: 'sparkles' },
+          { label: 'Audiences & Profiles', description: 'Segments, activations, identity, graphs, actions', page: 'audiences', icon: 'layers' },
           { label: 'ERD Explorer', description: 'Relationships and certainty', page: 'erd', icon: 'graph' },
           { label: 'Data Lineage Explorer', description: 'End-to-end grounded flow', page: 'lineage', icon: 'route' },
           { label: 'Data Dictionary', description: 'Fields and exports', page: 'dictionary', icon: 'book' },
@@ -198,7 +218,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                     </div>
                     <Icon name="graph" size={18} className="text-brand" />
                   </div>
-                  <ol aria-label="Inventory path from data spaces to transforms" className="mt-3 space-y-0">
+                  <ol aria-label="Inventory path from data spaces to activation targets" className="mt-3 space-y-0">
                     {flowSteps.map((step, index) => (
                       <li key={step.label}>
                         <div className="flow-step">
@@ -214,6 +234,11 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                       </li>
                     ))}
                   </ol>
+                  {unavailableOptional.length > 0 ? (
+                    <p className="mt-3 border-t border-line pt-2 text-xs text-ink-faint" role="note">
+                      Not available in this org: {unavailableOptional.join(', ')}
+                    </p>
+                  ) : null}
                   <p className="mt-3 border-t border-line pt-2 text-xs text-ink-soft">
                     Generated {safeDateText(inventory.generatedAt, 'time unavailable')} · API v{inventory.apiVersion ?? '—'}
                   </p>
@@ -227,8 +252,29 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 title="Inventory at a glance"
                 description="Select a metric to open the matching explorer."
               />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                {metrics.map((metric) => (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7">
+                {metrics.map((metric) => metric.tab ? (
+                  <a
+                    key={metric.label}
+                    href={`${pagePath(metric.page)}?tab=${metric.tab}`}
+                    onClick={(event) => {
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                      event.preventDefault();
+                      onNavigate(metric.page);
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('tab', metric.tab!);
+                      // Replace (not push) so Back returns to the Dashboard in
+                      // one step instead of landing on the default tab first.
+                      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                    }}
+                    className="metric-card"
+                  >
+                    <Icon name={metric.icon} size={18} className="text-brand" />
+                    <span className="mt-3 text-2xl font-semibold tabular-nums text-ink">{metric.value}</span>
+                    <span className="text-xs text-ink-soft">{metric.label}</span>
+                  </a>
+                ) : (
                   <button
                     key={metric.label}
                     type="button"
@@ -276,7 +322,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 <SectionHeading
                   title="Discovery health"
                   description={`${summary.available} of ${summary.total} families available · ${summary.partial} partial${
-                    summary.unsupported > 0 ? ` · ${summary.unsupported} not enabled` : ''
+                    summary.scoredUnsupported > 0 ? ` · ${summary.scoredUnsupported} not enabled` : ''
                   }`}
                   action={<Badge tone={summary.issues > 0 ? 'warning' : data360Unavailable ? 'neutral' : 'success'} dot className="shrink-0">
                     {summary.label} · {summary.score}%

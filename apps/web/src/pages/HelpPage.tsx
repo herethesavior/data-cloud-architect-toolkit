@@ -302,8 +302,13 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
   },
   {
     title: 'Typed operations only',
-    body: 'The relay accepts only cli.status, org.list, org.connect, inventory.get, inventory.start, inventory.status, transform.get, mode.set, and bridge.update. Metadata reads are GET-only, with no arbitrary command, URL proxy, shell, or SOQL.',
+    body: 'The relay accepts only cli.status, org.list, org.connect, inventory.get, inventory.start, inventory.status, transform.get, mode.set, compatibility.set, and bridge.update. Metadata reads are GET-only, with no arbitrary command, URL proxy, shell, or SOQL.',
     icon: 'route',
+  },
+  {
+    title: 'Definitions only',
+    body: 'DCAT reads definitions only. It never reads segment members, activation data, profiles, graph data, action trigger conditions, or the endpoint settings of an action target.',
+    icon: 'shield',
   },
   {
     title: 'Output is redacted',
@@ -345,6 +350,34 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
       {
         term: 'Calculated Insight',
         definition: 'A computed metric over one or more Data Model Objects. DCAT stores only its name, status, run state, and source objects — never the SQL expression — and shows a source that is missing from the snapshot as a Missing reference.',
+      },
+      {
+        term: 'Segment',
+        definition: 'An audience definition built on a Data Model Object. DCAT stores only its name, status, publish state, and the object it is built on — never who is in it — and shows a missing source object as a Missing reference.',
+      },
+      {
+        term: 'Activation',
+        definition: 'A published use of a Segment: it sends segment members to a target. DCAT stores only the segment and target names — never the members or the data that was sent.',
+      },
+      {
+        term: 'Activation Target',
+        definition: 'A destination an Activation sends a Segment to, such as an email platform. DCAT stores only its name, platform, and status — never its connection settings.',
+      },
+      {
+        term: 'Identity Resolution',
+        definition: 'Rules that match records from source objects into one unified profile (the unified DMO), sometimes through a link DMO. DCAT stores the rules and object names only — never profile counts or the profiles themselves.',
+      },
+      {
+        term: 'Data Graph',
+        definition: 'A graph of related objects anchored on a primary object, used to traverse relationships. DCAT stores only the participating object names — never the graph data, field lists, or filter criteria.',
+      },
+      {
+        term: 'Data Action',
+        definition: 'An automation that reacts when records in a source object or data graph change, then sends something to a target. DCAT stores only the source, graph, and target names — never the trigger conditions or the data that was sent.',
+      },
+      {
+        term: 'Data Action Target',
+        definition: 'A destination a Data Action sends to, such as a webhook or another system. DCAT stores only its name, type, and status — never its endpoint settings.',
       },
       {
         term: 'Cardinality',

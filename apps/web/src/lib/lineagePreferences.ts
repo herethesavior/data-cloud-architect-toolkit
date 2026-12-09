@@ -13,6 +13,8 @@ export interface LineageViewport {
 
 export interface LineageViewState {
   kinds: LineageNodeKind[];
+  /** 'auto' derives visible kinds from the graph size; 'custom' stores the user's toggles. */
+  kindsMode: 'auto' | 'custom';
   confidences: LineageConfidence[];
   dataSpace: string | null;
   direction: LineageLayoutDirection;
@@ -31,6 +33,7 @@ const CONFIDENCES = new Set<string>(ALL_LINEAGE_CONFIDENCES);
 export function defaultLineageViewState(): LineageViewState {
   return {
     kinds: [...ALL_LINEAGE_NODE_KINDS],
+    kindsMode: 'auto',
     confidences: [...ALL_LINEAGE_CONFIDENCES],
     dataSpace: null,
     direction: 'LR',
@@ -55,15 +58,30 @@ const LEGACY_NODE_KINDS: readonly LineageNodeKind[] = [
   'connector', 'stream', 'dlo', 'transform', 'dmo', 'external',
 ];
 
+/** The full kind set before the deferred families joined: a save holding exactly it was the default, not a custom choice. */
+const PREVIOUS_DEFAULT_NODE_KINDS: readonly LineageNodeKind[] = [
+  'connector', 'stream', 'dlo', 'transform', 'dmo', 'insight', 'external',
+];
+
+function sameKindSet(kinds: readonly LineageNodeKind[], expected: readonly LineageNodeKind[]): boolean {
+  return kinds.length === expected.length && expected.every((kind) => kinds.includes(kind));
+}
+
+function readKindsMode(value: unknown, kinds: readonly LineageNodeKind[]): LineageViewState['kindsMode'] {
+  if (value === 'custom' || value === 'auto') return value;
+  // Saves written before kindsMode existed: an upgraded full set means the
+  // user never customised kinds; anything narrower was deliberate.
+  return sameKindSet(kinds, ALL_LINEAGE_NODE_KINDS) ? 'auto' : 'custom';
+}
+
 function readKinds(value: unknown): LineageNodeKind[] {
   if (!Array.isArray(value)) return [...ALL_LINEAGE_NODE_KINDS];
   const kinds = value.filter((entry): entry is LineageNodeKind => typeof entry === 'string' && NODE_KINDS.has(entry));
   const unique = [...new Set(kinds)];
   if (unique.length === 0) return [...ALL_LINEAGE_NODE_KINDS];
-  // A pre-insights save holding exactly the old default set gains the new
-  // kind rather than hiding it forever; deliberate custom subsets round-trip.
-  const isLegacyDefault = unique.length === LEGACY_NODE_KINDS.length
-    && LEGACY_NODE_KINDS.every((kind) => unique.includes(kind));
+  // A save holding exactly an old default set gains the new kinds rather
+  // than hiding them forever; deliberate custom subsets round-trip.
+  const isLegacyDefault = sameKindSet(unique, LEGACY_NODE_KINDS) || sameKindSet(unique, PREVIOUS_DEFAULT_NODE_KINDS);
   return isLegacyDefault ? [...ALL_LINEAGE_NODE_KINDS] : unique;
 }
 
@@ -106,8 +124,10 @@ export function loadLineageViewState(contextId: string): LineageViewState {
     if (!isRecord(parsed)) return fallback;
     const direction = parsed.direction;
     const traceMode = parsed.traceMode;
+    const kinds = readKinds(parsed.kinds);
     return {
-      kinds: readKinds(parsed.kinds),
+      kinds,
+      kindsMode: readKindsMode(parsed.kindsMode, kinds),
       confidences: readConfidences(parsed.confidences),
       dataSpace: typeof parsed.dataSpace === 'string' && parsed.dataSpace.trim() ? parsed.dataSpace : null,
       direction: direction === 'LR' || direction === 'TB' ? direction : fallback.direction,

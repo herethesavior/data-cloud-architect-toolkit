@@ -157,7 +157,7 @@ async function openDemo(page: Page) {
   await page.goto('/');
 }
 
-const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v2';
+const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v3';
 
 async function readPersistedCache(page: Page): Promise<string | null> {
   return page.evaluate((key) => new Promise<string | null>((resolve, reject) => {
@@ -612,7 +612,7 @@ test('switching live to demo clears live org setup state and disables live contr
   await expect(page.locator('header').getByText('DEMO DATA', { exact: true })).toBeVisible();
   await expect(page.getByText(/Demo mode runs on labelled sample data/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect org' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Re-check CLI' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Refresh status' })).toBeDisabled();
   await expect(alias).toHaveValue('my-data360-org');
   await expect(page.getByText('live-org-alias')).toHaveCount(0);
   await expect(page.getByText(/Finish setup to view live inventory/)).toHaveCount(0);
@@ -620,6 +620,8 @@ test('switching live to demo clears live org setup state and disables live contr
 
 test('settings re-check CLI applies the refreshed status over a stale health read', async ({ page }) => {
   const state = createConnectorState();
+  state.mode = 'live';
+  await seedLiveMode(page);
   await mockConnector(page, state);
   const refreshed = { installed: true, version: '2.117.0', error: null };
   // The passive health read keeps reporting the previous CLI, as an in-flight
@@ -631,8 +633,8 @@ test('settings re-check CLI applies the refreshed status over a stale health rea
   await page.goto('/');
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
 
-  expect(await page.getByText('v2.116.6', { exact: true }).isVisible()).toBe(true);
-  await page.getByRole('button', { name: 'Re-check CLI' }).click();
+  await expect(page.getByText('v2.116.6', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh status' }).click();
 
   await expect(page.getByText('v2.117.0', { exact: true })).toBeVisible();
 });
@@ -655,7 +657,7 @@ test('re-check CLI stays connected while a live inventory is loading', async ({ 
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Re-check CLI' }).click();
+  await page.getByRole('button', { name: 'Refresh status' }).click();
 
   await expect(page.getByText('v2.117.0', { exact: true })).toBeVisible();
   await expect(page.getByText('Not detected')).toHaveCount(0);
@@ -1154,7 +1156,7 @@ test('live export surfaces the metadata sharing notice', async ({ page }) => {
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('34 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('51 steps', { exact: true })).toBeVisible();
   await expect(page.getByText(notice)).toBeVisible();
 });
 
@@ -1478,17 +1480,45 @@ test('navigating pages does not restart a fully loaded live inventory with gappe
   expect(sessionCalls).toBe(1);
 });
 
+test('Audiences & Profiles lists deferred families, opens drawers, and links to Lineage', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Audiences & Profiles' }).click();
+  await expect(page.locator('h1')).toHaveText('Audiences & Profiles');
+
+  const segments = page.getByRole('table', { name: 'Segments results' });
+  await expect(segments.getByText('Engaged Accounts')).toBeVisible();
+  await segments.getByText('Engaged Accounts').click();
+  await expect(page.getByRole('dialog').getByText('Account_DMO__dlm')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'Profiles & insights' }).click();
+  await page.getByRole('tab', { name: 'Data Graphs' }).click();
+  await expect(page.getByRole('table', { name: 'Data Graphs results' }).getByText('Account_Engagement_Graph')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Data actions' }).click();
+  await page.getByRole('tab', { name: 'Data Actions' }).click();
+  await page.getByLabel('Search data actions').fill('order alert');
+  await expect(page.getByRole('table', { name: 'Data Actions results' }).getByText('Order Alert Action')).toBeVisible();
+
+  // The drawer links back into Lineage with the node selected.
+  await page.getByRole('table', { name: 'Data Actions results' }).getByText('Order Alert Action').click();
+  await page.getByRole('dialog').getByText('Open in Lineage').click();
+  await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
+  await expect(page.locator('.react-flow__node-lineageStep').getByText('Order Alert Action', { exact: true })).toBeVisible();
+});
+
 test('Data Lineage Explorer joins all metadata families and persists grounded filters', async ({ page }) => {
   await openDemo(page);
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
 
   await expect(page.locator('h1')).toHaveText('Data Lineage Explorer');
-  await expect(page.getByText('34 steps', { exact: true })).toBeVisible();
-  await expect(page.getByText('49 visible links', { exact: true })).toBeVisible();
-  await expect(page.getByText('1 gap', { exact: true })).toBeVisible();
+  await expect(page.getByText('51 steps', { exact: true })).toBeVisible();
+  await expect(page.getByText('69 visible links', { exact: true })).toBeVisible();
+  // 5 missing references + 1 unconnected target, all deliberate demo gaps.
+  await expect(page.getByText('6 gaps', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Data lineage canvas' })).toBeVisible();
-  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(34);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(49);
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(51);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(69);
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Account Engagement Score', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Credit Limit Risk', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__node-lineageStep').getByText('Normalize Contacts', { exact: true })).toBeVisible();
@@ -1501,15 +1531,15 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
   await page.getByRole('button', { name: 'Named in metadata', exact: true }).click();
-  await expect(page.getByText('42 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(42);
+  await expect(page.getByText('58 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(58);
   await expect(page.getByRole('button', { name: 'Derived by DCAT', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   await page.reload();
   await page.locator('.react-flow__node-lineageStep').first().waitFor();
   await expect(page.getByRole('button', { name: 'Named in metadata', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('42 visible links', { exact: true })).toBeVisible();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(42);
+  await expect(page.getByText('58 visible links', { exact: true })).toBeVisible();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(58);
 });
 
 test('Change Impact Analyzer shows grounded impact for a deep-linked target and supports scope controls', async ({ page }) => {
@@ -1619,7 +1649,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('Data Lake Object (DLO)')).toBeVisible();
   await expect(page.getByText('Discovery Health')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Filter glossary terms' }).fill('unified model');
-  await expect(page.getByText(/Showing 1 of 18 terms/)).toBeVisible();
+  await expect(page.getByText(/Showing 1 of 25 terms/)).toBeVisible();
   await expect(page).toHaveURL(/topic=glossary/);
 
   await page.reload();
@@ -2058,6 +2088,7 @@ test('every screen fits a phone viewport', async ({ page }) => {
     'Mapping Explorer',
     'Data Stream Explorer',
     'Data Transform Explorer',
+    'Audiences & Profiles',
     'ERD Explorer',
     'Data Lineage Explorer',
     'Change Impact Analyzer',

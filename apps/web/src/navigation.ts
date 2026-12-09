@@ -7,6 +7,7 @@ export type Page =
   | 'mappings'
   | 'data-streams'
   | 'data-transforms'
+  | 'audiences'
   | 'erd'
   | 'lineage'
   | 'change-impact'
@@ -42,6 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'mappings', label: 'Mapping Explorer' },
       { id: 'data-streams', label: 'Data Stream Explorer' },
       { id: 'data-transforms', label: 'Data Transform Explorer' },
+      { id: 'audiences', label: 'Audiences & Profiles' },
       { id: 'erd', label: 'ERD Explorer' },
       { id: 'lineage', label: 'Data Lineage Explorer' },
       { id: 'change-impact', label: 'Change Impact Analyzer' },
@@ -72,6 +74,7 @@ export const PAGE_TITLES: Record<Page, string> = {
   mappings: 'Mapping Explorer',
   'data-streams': 'Data Stream Explorer',
   'data-transforms': 'Data Transform Explorer',
+  audiences: 'Audiences & Profiles',
   erd: 'ERD Explorer',
   lineage: 'Data Lineage Explorer',
   'change-impact': 'Change Impact Analyzer',

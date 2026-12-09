@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CliError } from '@dcat/salesforce-cli';
+import { relayOperationSchema, RESOURCE_FAMILIES } from '@dcat/core';
 import {
+  buildActivationPath,
+  buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
+  buildDataGraphMetadataPath,
+  buildIdentityResolutionPath,
   buildConnectorCatalogPath,
   buildConnectorConnectionsPath,
   buildDataTransformPath,
@@ -9,6 +16,7 @@ import {
   buildExpectedCountPath,
   buildFamilyPath,
   buildMappingPath,
+  buildSegmentPath,
   buildTransformDetailPath,
   CALCULATED_INSIGHT_PAGE_LADDER,
   CALCULATED_INSIGHT_PAGE_SIZE,
@@ -16,14 +24,23 @@ import {
   DATA_SPACE_PAGE_SIZE,
   DATA_STREAM_PAGE_LADDER,
   DATA_STREAM_PAGE_SIZE,
+  ACTIVATION_PAGE_LADDER,
+  ACTIVATION_PAGE_SIZE,
+  ACTIVATION_TARGET_PAGE_LADDER,
+  ACTIVATION_TARGET_PAGE_SIZE,
+  DATA_GRAPH_MAX_OUTPUT_BYTES,
   DATA_TRANSFORM_PAGE_LADDER,
   DLO_PAGE_LADDER,
   DLO_PAGE_SIZE,
   DMO_PAGE_LADDER,
   DMO_PAGE_SIZE,
+  offsetPageSizeFor,
   pageSizeForPath,
+  DATA360_ENDPOINT_REGISTRY,
   RELATIONSHIP_PAGE_LADDER,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
+  SEGMENT_PAGE_LADDER,
+  SEGMENT_PAGE_SIZE,
   buildTransformRunHistoryPath,
   buildTransformSchedulePath,
   buildTransformSubresourcePath,
@@ -52,6 +69,16 @@ describe('measured page sizes and shrink ladders (Phase A)', () => {
     expect(CALCULATED_INSIGHT_PAGE_SIZE).toBe(50);
   });
 
+  it('uses the measured deferred-family sizes, ladders, and graph output cap', () => {
+    expect(SEGMENT_PAGE_SIZE).toBe(50);
+    expect(ACTIVATION_PAGE_SIZE).toBe(50);
+    expect(ACTIVATION_TARGET_PAGE_SIZE).toBe(50);
+    expect(SEGMENT_PAGE_LADDER).toEqual([50, 25, 10, 5, 1]);
+    expect(ACTIVATION_PAGE_LADDER).toEqual([50, 25, 10, 1]);
+    expect(ACTIVATION_TARGET_PAGE_LADDER).toEqual([50, 25, 10, 1]);
+    expect(DATA_GRAPH_MAX_OUTPUT_BYTES).toBe(8_000_000);
+  });
+
   it('defines the shrink ladders from the plan table', () => {
     expect(DATA_SPACE_PAGE_LADDER).toEqual([100, 25, 5]);
     expect(DLO_PAGE_LADDER).toEqual([20, 10, 5, 2, 1]);
@@ -63,6 +90,86 @@ describe('measured page sizes and shrink ladders (Phase A)', () => {
 });
 
 describe('allowlisted transform paths', () => {
+  it('builds per-data-space segment offset paths and rejects unsafe input', () => {
+    expect(buildFamilyPath('segments', '65.0')).toBe(
+      'services/data/v65.0/ssot/segments?batchSize=50&offset=0',
+    );
+    expect(buildSegmentPath('65.0', 'default')).toBe(
+      'services/data/v65.0/ssot/segments?batchSize=50&offset=0&dataspace=default',
+    );
+    expect(buildSegmentPath('65.0', 'sales_space', 100, 25)).toBe(
+      'services/data/v65.0/ssot/segments?batchSize=25&offset=100&dataspace=sales_space',
+    );
+    expect(buildSegmentPath('65.0')).toBe('services/data/v65.0/ssot/segments?batchSize=50&offset=0');
+    expect(() => buildSegmentPath('65.0', 'bad space')).toThrow(CliError);
+    expect(() => buildSegmentPath('65.0', 'default', -1)).toThrow(CliError);
+    expect(() => buildSegmentPath('65.0', 'default', 0, 0)).toThrow(CliError);
+    expect(() => buildSegmentPath('65.0', 'default', 0, 201)).toThrow(CliError);
+    expect(() => buildSegmentPath('latest', 'default')).toThrow(CliError);
+  });
+
+  it('builds activation list paths only — never the record-data subresource', () => {
+    expect(buildFamilyPath('activations', '65.0')).toBe(
+      'services/data/v65.0/ssot/activations?batchSize=50&offset=0',
+    );
+    expect(buildActivationPath('65.0')).toBe('services/data/v65.0/ssot/activations?batchSize=50&offset=0');
+    expect(buildActivationPath('65.0', 'sales_space', 50)).toBe(
+      'services/data/v65.0/ssot/activations?batchSize=50&offset=50&dataspace=sales_space',
+    );
+    expect(buildActivationTargetPath('65.0', 50)).toBe(
+      'services/data/v65.0/ssot/activation-targets?batchSize=50&offset=50',
+    );
+    for (const path of [buildActivationPath('65.0'), buildActivationTargetPath('65.0')]) {
+      const afterSsot = path.slice(path.indexOf('/ssot/'));
+      expect(afterSsot).not.toMatch(/\/(data|members)(\?|$|\/)/);
+      expect(afterSsot.startsWith('/ssot/activations/')).toBe(false);
+    }
+    expect(() => buildActivationPath('65.0', 'bad space')).toThrow(CliError);
+    expect(() => buildActivationTargetPath('65.0', -1)).toThrow(CliError);
+    expect(() => buildActivationTargetPath('65.0', 0, 201)).toThrow(CliError);
+  });
+
+  it('builds identity resolution paths with no paging parameters', () => {
+    expect(buildFamilyPath('identity-resolutions', '65.0')).toBe(
+      'services/data/v65.0/ssot/identity-resolutions',
+    );
+    expect(buildIdentityResolutionPath('65.0', 'sales_space')).toBe(
+      'services/data/v65.0/ssot/identity-resolutions?dataspace=sales_space',
+    );
+    expect(() => buildIdentityResolutionPath('65.0', 'bad space')).toThrow(CliError);
+    expect(offsetPageSizeFor('identity-resolutions')).toBeNull();
+  });
+
+  it('builds per-space data-graph metadata paths and never a data subresource', () => {
+    expect(buildFamilyPath('data-graphs', '65.0')).toBe(
+      'services/data/v65.0/ssot/data-graphs/metadata',
+    );
+    expect(buildDataGraphMetadataPath('65.0', 'sales_space')).toBe(
+      'services/data/v65.0/ssot/data-graphs/metadata?dataspace=sales_space',
+    );
+    expect(buildDataGraphMetadataPath('65.0')).toBe(
+      'services/data/v65.0/ssot/data-graphs/metadata',
+    );
+    expect(() => buildDataGraphMetadataPath('65.0', 'bad space')).toThrow(CliError);
+  });
+
+  it('builds bare data-action list paths with no paging parameters or single-target path', () => {
+    expect(buildFamilyPath('data-actions', '65.0')).toBe('services/data/v65.0/ssot/data-actions');
+    expect(buildFamilyPath('data-action-targets', '65.0')).toBe('services/data/v65.0/ssot/data-action-targets');
+    expect(buildDataActionPath('65.0', 'sales_space')).toBe(
+      'services/data/v65.0/ssot/data-actions?dataspace=sales_space',
+    );
+    expect(buildDataActionTargetPath('65.0')).toBe('services/data/v65.0/ssot/data-action-targets');
+    for (const path of [buildDataActionPath('65.0', 'default'), buildDataActionTargetPath('65.0')]) {
+      expect(path).not.toContain('batchSize');
+      expect(path).not.toContain('offset=');
+      expect(path.slice(path.indexOf('/ssot/'))).not.toMatch(/^\/ssot\/data-action-targets\//);
+    }
+    expect(offsetPageSizeFor('data-actions')).toBeNull();
+    expect(offsetPageSizeFor('data-action-targets')).toBeNull();
+    expect(() => buildDataActionPath('65.0', 'bad space')).toThrow(CliError);
+  });
+
   it('builds the three documented GET paths from the registry', () => {
     expect(buildTransformDetailPath('Normalize_Contacts', '65.0')).toBe(`${base}/Normalize_Contacts?filterGroup=Big`);
     expect(buildTransformDetailPath('Normalize_Contacts', '65.0', true)).toBe(`${base}/Normalize_Contacts?filterGroup=Small`);
@@ -192,5 +299,80 @@ describe('allowlisted transform paths', () => {
     expect(() => buildDmoRelationshipsPath('Account_DMO__dlm', 'latest')).toThrow(CliError);
     expect(() => buildDmoRelationshipsPath('Account_DMO__dlm', '68.0', 'sales & service')).toThrow(CliError);
     expect(() => buildDmoRelationshipsPath('Account_DMO__dlm', '68.0', 'default', 501)).toThrow(CliError);
+  });
+});
+
+/**
+ * Record-data and write paths are never allowlisted: segment members,
+ * activation data, data-graph data, single action-target reads, publish/run
+ * actions, and every non-GET verb stay unreachable through the builders and
+ * the relay operation schema. Each new family extends the exact registry.
+ */
+describe('never-call allowlist', () => {
+  const EXPECTED_REGISTRY: Record<string, string> = {
+    'data-spaces': '/ssot/data-spaces',
+    dlos: '/ssot/data-lake-objects',
+    dmos: '/ssot/data-model-objects',
+    mappings: '/ssot/data-model-object-mappings',
+    'data-streams': '/ssot/data-streams',
+    'data-transforms': '/ssot/data-transforms',
+    'calculated-insights': '/ssot/calculated-insights',
+    segments: '/ssot/segments',
+    activations: '/ssot/activations',
+    'activation-targets': '/ssot/activation-targets',
+    'identity-resolutions': '/ssot/identity-resolutions',
+    'data-graphs': '/ssot/data-graphs/metadata',
+    'data-actions': '/ssot/data-actions',
+    'data-action-targets': '/ssot/data-action-targets',
+  };
+
+  it('registers exactly the definition-list endpoints, one per family', () => {
+    expect(DATA360_ENDPOINT_REGISTRY).toEqual(EXPECTED_REGISTRY);
+    expect(Object.keys(DATA360_ENDPOINT_REGISTRY).sort()).toEqual([...RESOURCE_FAMILIES].sort());
+    for (const endpoint of Object.values(DATA360_ENDPOINT_REGISTRY)) {
+      expect(endpoint).toMatch(/^\/ssot\/[a-z-]+(\/[a-z-]+)?$/);
+      expect(endpoint).not.toContain('/members');
+      expect(endpoint).not.toContain('/data/');
+    }
+  });
+
+  it('builds only list paths for every registered family', () => {
+    for (const family of RESOURCE_FAMILIES) {
+      const path = buildFamilyPath(family, '65.0');
+      expect(path.startsWith(`services/data/v65.0${DATA360_ENDPOINT_REGISTRY[family]}`)).toBe(true);
+      const afterRegistry = path.slice(`services/data/v65.0${DATA360_ENDPOINT_REGISTRY[family]}`.length);
+      expect(afterRegistry).not.toMatch(/^\/.*(members|publish|activate|run|refresh)(\?|$|\/)/);
+      expect(afterRegistry.startsWith('/data/')).toBe(false);
+    }
+  });
+
+  it('relay schema accepts the additive optional-families opt-out and its absence', () => {
+    expect(relayOperationSchema.safeParse({
+      operation: 'inventory.start',
+      alias: 'demo-uat',
+      includeOptionalFamilies: false,
+    }).success).toBe(true);
+    expect(relayOperationSchema.safeParse({
+      operation: 'inventory.start',
+      alias: 'demo-uat',
+    }).success).toBe(true);
+  });
+
+  it('relay schema rejects record, write, and unknown operations', () => {
+    for (const operation of [
+      'segments.members',
+      'activations.data',
+      'data-actions.run',
+      'data-action-targets.get',
+      'inventory.write',
+      'ssot.query',
+    ]) {
+      expect(relayOperationSchema.safeParse({ operation, alias: 'demo-uat' }).success, operation).toBe(false);
+    }
+    expect(relayOperationSchema.safeParse({
+      operation: 'inventory.start',
+      alias: 'demo-uat',
+      families: ['segments/members'],
+    }).success).toBe(false);
   });
 });

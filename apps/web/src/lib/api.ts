@@ -20,6 +20,8 @@ import type {
   SessionInfo,
   TransformBundle,
 } from '@dcat/core';
+import { withFamilyDefaults } from './inventory.ts';
+import { getLoadOptionalFamilies } from './preferences.ts';
 import { isHosted } from './hosted.ts';
 import { isFullRefresh, scopeInventorySnapshot } from './refreshScope.ts';
 
@@ -200,6 +202,8 @@ export interface InventoryRequestOptions {
   family?: ResourceFamily;
   /** Families to refresh when this is a scoped page refresh. */
   families?: readonly ResourceFamily[];
+  /** Settings opt-out for the optional families; defaults to the stored preference. */
+  includeOptionalFamilies?: boolean;
   /** Called for every partial snapshot so the UI can render rows immediately. */
   onSnapshot?: (snapshot: InventorySnapshot) => void;
 }
@@ -369,7 +373,7 @@ async function relayCall<T>(operation: RelayOperation, signal?: AbortSignal, onC
 }
 
 function snapshotWithOrg(snapshot: InventorySnapshot): InventorySnapshot {
-  return { ...snapshot, org: normalizeOrg(snapshot.org) };
+  return { ...withFamilyDefaults(snapshot), org: normalizeOrg(snapshot.org) };
 }
 
 async function startInventorySession(
@@ -383,6 +387,11 @@ async function startInventorySession(
     sessionId: options.sessionId,
     refresh: options.force,
     families: options.families ? [...options.families] : undefined,
+    // Only the opt-out is sent; absence means the bridge default (on), which
+    // also keeps older bridges that strip unknown keys fully compatible.
+    // Send explicit values (both directions): an older bridge strips the
+    // unknown key, which defaults to "on" there.
+    includeOptionalFamilies: options.includeOptionalFamilies,
   };
   if (hostedLive) {
     return relayCall<InventorySessionResult>(operation, options.signal, (chunk) => options.onSnapshot?.(chunk.snapshot));
@@ -393,6 +402,9 @@ async function startInventorySession(
       sessionId: options.sessionId,
       refresh: options.force,
       ...(options.families ? { families: [...options.families] } : {}),
+      ...(options.includeOptionalFamilies !== undefined
+        ? { includeOptionalFamilies: options.includeOptionalFamilies }
+        : {}),
     },
     signal: options.signal,
     timeoutMs: RELAY_OPERATION_TIMEOUT_MS['inventory.start'],
@@ -405,12 +417,14 @@ async function readInventorySession(
   options: InventoryRequestOptions,
   hostedLive: boolean,
 ): Promise<InventorySessionResult> {
+  const includeOptionalFamilies = options.includeOptionalFamilies;
   const operation: RelayOperation = {
     operation: 'inventory.status',
     alias,
     sessionId,
     resume: options.resume,
     family: options.family,
+    includeOptionalFamilies,
   };
   if (hostedLive) {
     return relayCall<InventorySessionResult>(operation, options.signal, (chunk) => options.onSnapshot?.(chunk.snapshot));
@@ -419,7 +433,11 @@ async function readInventorySession(
     `/api/orgs/${encodeURIComponent(alias)}/inventory/session/${encodeURIComponent(sessionId)}`,
     {
       method: 'POST',
-      body: { resume: options.resume, family: options.family },
+      body: {
+        resume: options.resume,
+        family: options.family,
+        ...(includeOptionalFamilies !== undefined ? { includeOptionalFamilies } : {}),
+      },
       signal: options.signal,
       timeoutMs: RELAY_OPERATION_TIMEOUT_MS['inventory.status'],
     },
@@ -546,12 +564,15 @@ export const api = {
     // A scoped refresh still receives a complete connector snapshot, but only
     // the requested families are allowed to replace cached rows in the UI.
     const scopeFamilies = options.families && !isFullRefresh(options.families) ? options.families : undefined;
+    const baseOptions: InventoryRequestOptions = options.includeOptionalFamilies === undefined
+      ? { ...options, includeOptionalFamilies: getLoadOptionalFamilies() }
+      : options;
     const requestOptions: InventoryRequestOptions = scopeFamilies
       ? {
-          ...options,
+          ...baseOptions,
           onSnapshot: (snapshot) => options.onSnapshot?.(scopeInventorySnapshot(snapshot, scopeFamilies)),
         }
-      : options;
+      : baseOptions;
     // Two bounded recoveries: drop a stale session id, then force a brand new
     // session. A connector that keeps reporting expiry must surface the error
     // rather than sending the caller into an endless retry loop.
@@ -646,8 +667,14 @@ export const api = {
     }
     return postJson<ApiVersionStatus>('/api/compatibility', selection);
   },
-  setMode: async (mode: 'live' | 'demo'): Promise<{ mode: 'live' | 'demo' }> => {
-    const result = await postJson<{ mode: 'live' | 'demo' }>('/api/mode', { mode });
+  setMode: async (
+    mode: 'live' | 'demo',
+    options: { erase?: boolean } = {},
+  ): Promise<{ mode: 'live' | 'demo' }> => {
+    const result = await postJson<{ mode: 'live' | 'demo' }>(
+      '/api/mode',
+      options.erase ? { mode, erase: true } : { mode },
+    );
     clearCachedSession();
     return result;
   },

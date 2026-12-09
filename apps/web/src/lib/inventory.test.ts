@@ -10,6 +10,7 @@ import {
   isInventoryStale,
   matchesQuery,
   sameName,
+  withFamilyDefaults,
 } from './inventory.ts';
 
 describe('inventory helpers', () => {
@@ -81,6 +82,13 @@ describe('inventory helpers', () => {
       ['data-streams', demoInventory.dataStreams.length],
       ['data-transforms', demoInventory.dataTransforms.length],
       ['calculated-insights', demoInventory.calculatedInsights.length],
+      ['segments', demoInventory.segments.length],
+      ['activations', demoInventory.activations.length],
+      ['activation-targets', demoInventory.activationTargets.length],
+      ['identity-resolutions', demoInventory.identityResolutions.length],
+      ['data-graphs', demoInventory.dataGraphs.length],
+      ['data-actions', demoInventory.dataActions.length],
+      ['data-action-targets', demoInventory.dataActionTargets.length],
     ]);
 
     for (const capability of demoInventory.capabilities) {
@@ -116,11 +124,11 @@ describe('inventory helpers', () => {
   it('scores the fully healthy demo inventory as complete', () => {
     const summary = discoverySummary(demoInventory);
     expect(summary).toMatchObject({
-      available: 7,
+      available: 14,
       partial: 0,
       unsupported: 0,
       issues: 0,
-      total: 7,
+      total: 14,
       score: 100,
       label: 'Complete',
     });
@@ -146,7 +154,7 @@ describe('inventory helpers', () => {
       ],
     };
 
-    expect(discoverySummary(inventory)).toMatchObject({ total: 7, issues: 0, score: 100, label: 'Complete' });
+    expect(discoverySummary(inventory)).toMatchObject({ total: 14, issues: 0, score: 100, label: 'Complete' });
   });
 
   it('counts each affected family once in discovery issues', () => {
@@ -181,9 +189,38 @@ describe('inventory helpers', () => {
     expect(discoverySummary(inventory)).toMatchObject({
       available: 0,
       partial: 0,
-      unsupported: 7,
+      unsupported: 14,
       issues: 0,
       label: 'Not enabled',
     });
+  });
+
+  it('does not penalize the health score for quiet optional families', () => {
+    const optional = [
+      'calculated-insights', 'segments', 'activations', 'activation-targets',
+      'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+    ];
+    for (const status of ['unsupported', 'forbidden', 'not-started'] as const) {
+      const inventory = structuredClone(demoInventory);
+      inventory.capabilities = inventory.capabilities.map((capability) =>
+        optional.includes(capability.family)
+          ? { ...capability, status, message: status === 'not-started' ? 'Turned off in Settings' : 'Unavailable.' }
+          : capability);
+      inventory.warnings = [];
+      const summary = discoverySummary(inventory);
+      expect(summary, status).toMatchObject({ score: 100, label: 'Complete', issues: 0 });
+    }
+
+    // Synthesis on an old-bridge live snapshot is quiet too.
+    const legacy = structuredClone(demoInventory);
+    legacy.mode = 'live';
+    legacy.capabilities = legacy.capabilities.filter((capability) =>
+      ['data-spaces', 'dlos', 'dmos', 'mappings', 'data-streams', 'data-transforms'].includes(capability.family));
+    const synthesized = withFamilyDefaults(legacy);
+    expect(synthesized.capabilities.filter((c) => c.status === 'unsupported')).toHaveLength(8);
+    expect(
+      synthesized.capabilities.find((c) => c.family === 'data-graphs')?.endpoint,
+    ).toBe('/ssot/data-graphs/metadata');
+    expect(discoverySummary(synthesized)).toMatchObject({ score: 100, label: 'Complete' });
   });
 });

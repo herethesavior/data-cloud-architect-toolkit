@@ -26,6 +26,7 @@ import type {
   ThemePalette,
   ThemePreference,
 } from '../lib/preferences.ts';
+import { getLoadOptionalFamilies, setLoadOptionalFamilies } from '../lib/preferences.ts';
 
 const themeOptions: { value: ThemePreference; label: string; icon: IconName }[] = [
   { value: 'light', label: 'Light', icon: 'sun' },
@@ -83,6 +84,7 @@ export function Settings({
   const [dataError, setDataError] = useState('');
   const [eraseOpen, setEraseOpen] = useState(false);
   const [erasing, setErasing] = useState(false);
+  const [loadOptionalFamilies, setLoadOptionalFamiliesState] = useState(() => getLoadOptionalFamilies());
 
   // Settings stays mounted across mode switches so its action results survive.
   // A diagnostic error from the previous mode must not survive with them.
@@ -92,13 +94,17 @@ export function Settings({
     setCompatibilityNotice('');
   }, [mode]);
 
+  // Demo mode never reads bridge/connector diagnostics: a live-mode status
+  // must not leak into the demo view as an alert or an "Unavailable" badge.
+  const diagnosticsEnabled = mode !== 'demo';
+
   // In hosted mode both the health badge and the bridge badge come from the
   // same relay status read; polling /api/health separately doubles KV reads and
   // lets the two indicators disagree for up to a minute.
   const healthQuery = useQuery({
     queryKey: ['health'],
     queryFn: api.health,
-    enabled: !hosted,
+    enabled: !hosted && diagnosticsEnabled,
     refetchInterval: 60_000,
   });
   const bridgeQuery = useQuery({
@@ -110,6 +116,7 @@ export function Settings({
       queryClient.getQueryData<BridgeStatus>(['bridge-status']),
       hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
     ),
+    enabled: diagnosticsEnabled,
     // The App root owns the hosted poller. Local mode has no root poller, so
     // Settings polls here with the same cadence as Org Connections.
     refetchInterval: hosted ? false : (query) => bridgeStatusPollIntervalMs(query.state.data),
@@ -135,7 +142,7 @@ export function Settings({
         void queryClient.invalidateQueries({ queryKey: ['health'] });
         return;
       }
-      // Local health drives the CLI row; apply the re-checked CLI immediately
+      // Local health drives the CLI row; apply the refreshed CLI immediately
       // instead of waiting on a poll that may have started before the click.
       queryClient.setQueryData<ConnectorHealth>(['health'], (current) => current
         ? { ...current, cli: next.cli }
@@ -157,27 +164,27 @@ export function Settings({
     },
   });
 
-  if (!hosted && healthQuery.isPending && !healthQuery.data) {
+  if (!hosted && diagnosticsEnabled && healthQuery.isPending && !healthQuery.data) {
     return <LoadingState label="Reading connector diagnostics..." />;
   }
   // A failed background poll must not replace the rest of Settings: React Query
   // keeps the last good health payload, so the panels can stay usable.
-  if (!hosted && healthQuery.isError && !healthQuery.data) {
+  if (!hosted && diagnosticsEnabled && healthQuery.isError && !healthQuery.data) {
     const described = describeError(healthQuery.error, 'diagnostics');
     return <ErrorState message={described.message} hint={described.hint} onRetry={() => void healthQuery.refetch()} />;
   }
 
-  const bridge = bridgeQuery.data;
-  if (hosted && bridgeQuery.isPending && !bridge) {
+  const bridge = diagnosticsEnabled ? bridgeQuery.data : undefined;
+  if (hosted && diagnosticsEnabled && bridgeQuery.isPending && !bridge) {
     return <LoadingState label="Reading bridge diagnostics..." />;
   }
-  if (hosted && bridgeQuery.isError && !bridge) {
+  if (hosted && diagnosticsEnabled && bridgeQuery.isError && !bridge) {
     const described = describeError(bridgeQuery.error, 'bridge');
     return <ErrorState message={described.message} hint={described.hint} onRetry={() => void bridgeQuery.refetch()} />;
   }
 
   const localHealth = healthQuery.data;
-  if (!hosted && !localHealth) return <LoadingState label="Reading connector diagnostics..." />;
+  if (!hosted && diagnosticsEnabled && !localHealth) return <LoadingState label="Reading connector diagnostics..." />;
   const health = hosted
     ? {
         status: bridge?.relay === 'unavailable' || bridge?.relay === 'stale' || (!bridge?.paired && bridge?.mode === 'live')
@@ -189,7 +196,14 @@ export function Settings({
         cli: bridge?.cli ?? { installed: false, version: null, error: null },
         compatibility: bridge?.compatibility ?? createApiVersionStatus(),
       }
-    : localHealth!;
+    : localHealth ?? {
+        status: 'ok' as const,
+        mode: 'demo' as const,
+        version: '',
+        time: new Date().toISOString(),
+        cli: { installed: false, version: null, error: null },
+        compatibility: createApiVersionStatus(),
+      };
 
   const liveCompatibility = health.compatibility ?? createApiVersionStatus();
   // Demo fixtures are deliberately fixed; a live bridge setting must never leak into them.
@@ -271,7 +285,9 @@ export function Settings({
             : hosted
               ? 'Not paired'
               : 'Unavailable';
-  const statusNotice = bridgeQuery.isError
+  const statusNotice = !diagnosticsEnabled
+    ? null
+    : bridgeQuery.isError
     ? { tone: 'warning' as const, text: hosted ? 'Bridge status is unavailable. Refresh to try again.' : 'Connector status is unavailable. Refresh to try again.' }
     : bridge?.relay === 'unavailable'
       ? { tone: 'warning' as const, text: 'Bridge status is temporarily unavailable. Refresh to try again.' }
@@ -282,28 +298,41 @@ export function Settings({
           : bridge?.paired && bridge.relay === 'waiting'
             ? { tone: 'warning' as const, text: 'Waiting for the bridge to check in. Operations will run as soon as it reconnects.' }
             : null;
-  const facts = [
-    { label: hosted ? 'Bridge status' : 'Connector status', value: <Badge tone={bridgeTone} dot>{bridgeLabel}</Badge> },
-    {
-      label: hosted ? 'Bridge version' : 'Connector version',
-      // The hosted relay has its own version; only the paired bridge knows the
-      // installed agent version. Local mode has no paired agent, so its connector
-      // version remains the source of truth and is labelled as the connector.
-      value: hosted ? bridge?.agentVersion ?? '—' : health.version,
-    },
-    {
-      label: 'Salesforce CLI version',
-      value: health.cli.installed && health.cli.version ? `v${health.cli.version}` : 'Not detected',
-    },
-    {
-      label: 'Salesforce API version',
-      value: compatibility.used ? `v${compatibility.used}` : 'Not verified',
-    },
-    {
-      label: 'API version setting',
-      value: compatibilitySettingLabel(compatibility, mode === 'demo'),
-    },
-  ];
+  // Demo mode has no bridge or connector to report on; only the fixed sample
+  // API version facts belong there.
+  const facts = diagnosticsEnabled
+    ? [
+        { label: hosted ? 'Bridge status' : 'Connector status', value: <Badge tone={bridgeTone} dot>{bridgeLabel}</Badge> },
+        {
+          label: hosted ? 'Bridge version' : 'Connector version',
+          // The hosted relay has its own version; only the paired bridge knows the
+          // installed agent version. Local mode has no paired agent, so its connector
+          // version remains the source of truth and is labelled as the connector.
+          value: hosted ? bridge?.agentVersion ?? '—' : health.version,
+        },
+        {
+          label: 'Salesforce CLI version',
+          value: health.cli.installed && health.cli.version ? `v${health.cli.version}` : 'Not detected',
+        },
+        {
+          label: 'Salesforce API version',
+          value: compatibility.used ? `v${compatibility.used}` : 'Not verified',
+        },
+        {
+          label: 'API version setting',
+          value: compatibilitySettingLabel(compatibility, !diagnosticsEnabled),
+        },
+      ]
+    : [
+        {
+          label: 'Salesforce API version',
+          value: compatibility.used ? `v${compatibility.used}` : 'Not verified',
+        },
+        {
+          label: 'API version setting',
+          value: compatibilitySettingLabel(compatibility, true),
+        },
+      ];
 
   return (
     <>
@@ -325,14 +354,15 @@ export function Settings({
               <Button
                 variant="secondary"
                 onClick={() => refreshCli.mutate()}
-                disabled={refreshCli.isPending}
+                disabled={refreshCli.isPending || !diagnosticsEnabled}
+                title={!diagnosticsEnabled ? 'Demo mode uses sample data — switch to live mode to check the bridge or connector.' : undefined}
                 icon={<Icon name="refresh" size={15} />}
               >
-                {refreshCli.isPending ? 'Checking...' : hosted ? 'Refresh status' : 'Re-check CLI'}
+                {refreshCli.isPending ? 'Checking...' : 'Refresh status'}
               </Button>
             }
           />
-          {refreshError ? (
+          {refreshError && diagnosticsEnabled ? (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-danger/20 bg-danger-soft px-4 py-2.5 text-sm text-danger" role="alert">
               <span>{refreshError}</span>
               <button
@@ -347,7 +377,7 @@ export function Settings({
               </button>
             </div>
           ) : null}
-          {healthQuery.isError ? (
+          {diagnosticsEnabled && healthQuery.isError ? (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning" role="alert">
               <Icon name="warning" size={16} />
               <span>Diagnostics refresh failed: {describeError(healthQuery.error, 'diagnostics').message} Showing the last successful check.</span>
@@ -368,9 +398,14 @@ export function Settings({
               </div>
             ))}
           </dl>
-          {health.cli.error ? (
+          {diagnosticsEnabled && health.cli.error ? (
             <p className="mt-4 rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning">
-              {sanitizeDetail(health.cli.error, "Salesforce CLI is installed, but its version check failed. Use Re-check CLI, or reinstall it if the problem continues.")}
+              {sanitizeDetail(health.cli.error, "Salesforce CLI is installed, but its version check failed. Use Refresh status, or reinstall it if the problem continues.")}
+            </p>
+          ) : null}
+          {!diagnosticsEnabled ? (
+            <p className="mt-4 text-xs text-ink-faint" role="note">
+              Demo mode uses sample data. Bridge and connector diagnostics appear in live mode.
             </p>
           ) : null}
           {statusNotice ? (
@@ -518,6 +553,32 @@ export function Settings({
             </p>
           ) : null}
           <div className="mt-4 divide-y divide-line rounded-lg border border-line">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+              <div className="min-w-0">
+                <label htmlFor="settings-optional-families" className="text-sm font-medium text-ink">
+                  Load audience and profile definitions
+                </label>
+                <p className="mt-1 text-xs text-ink-soft">
+                  Turn off to skip Calculated Insights, Segments, Activations, Targets, Identity Resolution, Data Graphs, Data Actions and Action Targets. Turning it off makes refreshes shorter. Applies on the next refresh.
+                </p>
+              </div>
+              <input
+                id="settings-optional-families"
+                type="checkbox"
+                className="min-h-6 min-w-6 accent-brand"
+                checked={loadOptionalFamilies}
+                onChange={(event) => {
+                  setLoadOptionalFamilies(event.target.checked);
+                  setLoadOptionalFamiliesState(event.target.checked);
+                  setDataNotice(
+                    event.target.checked
+                      ? 'Audience and profile definitions will load on the next refresh.'
+                      : 'Audience and profile definitions will be skipped on the next refresh.',
+                  );
+                  setDataError('');
+                }}
+              />
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-ink">Clear cached metadata</p>

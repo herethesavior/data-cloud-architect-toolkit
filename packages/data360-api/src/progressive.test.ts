@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  activationsJson,
+  activationTargetsJson,
   calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
+  dataActionsJson,
+  dataActionTargetsJson,
+  dataGraphsJson,
   dataSpacesJson,
   dataStreamsJson,
   dataTransformsJson,
@@ -10,8 +15,10 @@ import {
   dmoRelationshipsJson,
   dmosJson,
   dmosOffsetPage2Json,
+  identityResolutionsJson,
   mappingNotFoundOutput,
   mappingsJson,
+  segmentsJson,
   versionsJson,
 } from '@dcat/test-fixtures';
 import type { DiscoveryProgress } from '@dcat/core';
@@ -25,7 +32,14 @@ import {
   buildDmoRelationshipsPath,
   buildExpectedCountPath,
   buildFamilyPath,
+  buildActivationPath,
+  buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
+  buildDataGraphMetadataPath,
+  buildIdentityResolutionPath,
   buildMappingPath,
+  buildSegmentPath,
 } from './endpoints.ts';
 import {
   advanceProgressiveDiscovery,
@@ -130,6 +144,18 @@ function fakeCli(
     [buildConnectorConnectionsPath('65.0', 'SalesforceDotCom')]: connectorConnectionsJson,
     [transformPath]: dataTransformsJson,
     [`${base}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
+    [buildSegmentPath('65.0', 'default')]: segmentsJson,
+    [buildSegmentPath('65.0', 'sales_space')]: JSON.stringify({ segments: [], totalSize: 0, batchSize: 50, offset: 0 }),
+    [buildActivationPath('65.0', null)]: activationsJson,
+    [buildActivationPath('65.0', 'sales_space')]: activationsJson,
+    [buildActivationTargetPath('65.0')]: activationTargetsJson,
+    [buildIdentityResolutionPath('65.0', null)]: identityResolutionsJson,
+    [buildIdentityResolutionPath('65.0', 'sales_space')]: identityResolutionsJson,
+    [buildDataGraphMetadataPath('65.0', 'default')]: dataGraphsJson,
+    [buildDataGraphMetadataPath('65.0', 'sales_space')]: JSON.stringify({ dataGraphMetadata: [] }),
+    [buildDataActionPath('65.0', 'default')]: dataActionsJson,
+    [buildDataActionPath('65.0', 'sales_space')]: JSON.stringify({ dataActions: [] }),
+    [buildDataActionTargetPath('65.0')]: dataActionTargetsJson,
     ...countPaths,
     ...Object.fromEntries(dmoNames.map((name) => [
       buildMappingPath(name, '65.0', dmoSpaces[name]), mappingsJson,
@@ -799,9 +825,436 @@ describe('progressive discovery', () => {
     expect(insights?.message).toMatch(/bridge is too old to read Calculated Insights/i);
     expect(snapshot.calculatedInsights).toEqual([]);
     expect(snapshot.dmos.length).toBeGreaterThan(0);
+    // Optional families are quiet: unsupported on an old bridge is info.
     expect(snapshot.warnings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'warning' }),
+      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'info' }),
     ]));
+  });
+
+  it('starts optional families only after the core families settle', async () => {
+    const cli = fakeCli();
+    const state = await initializeProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await advanceProgressiveDiscovery(state);
+
+    // DLOs page through a next-token chain, so core has not settled yet and
+    // no optional request may have been issued.
+    expect(cli.calls.some((path) => path.includes('/calculated-insights'))).toBe(false);
+
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    expect(cli.calls.some((path) => path.includes('/calculated-insights'))).toBe(true);
+    expect(snapshot.calculatedInsights).toHaveLength(1);
+    expect(snapshot.progress?.state).toBe('complete');
+  });
+
+  it('reads segments once per data space and dedupes them into one family', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.filter((path) => path === buildSegmentPath('65.0', 'default'))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildSegmentPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(snapshot.segments).toHaveLength(1);
+    expect(snapshot.segments[0]).toMatchObject({
+      apiName: 'Engaged_Accounts_Segment',
+      segmentOnApiName: 'Account_DMO__dlm',
+    });
+    const segments = snapshot.capabilities.find((capability) => capability.family === 'segments');
+    expect(segments).toMatchObject({ status: 'available', itemCount: 1 });
+  });
+
+  it('reads activations unscoped plus per extra space, deduped, and targets once', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.filter((path) => path === buildActivationPath('65.0', null))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildActivationPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildActivationTargetPath('65.0'))).toHaveLength(1);
+    // The same two activations came back from both chains; dedupe keeps two.
+    expect(snapshot.activations).toHaveLength(2);
+    expect(snapshot.activations[0]).toMatchObject({
+      developerName: 'Engagement_Email_Activation',
+      segmentApiName: 'Engaged_Accounts_Segment',
+      activationTargetId: 'target-email-001',
+    });
+    expect(snapshot.activationTargets).toHaveLength(1);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'activations'))
+      .toMatchObject({ status: 'available', itemCount: 2 });
+  });
+
+  it('reads identity resolutions unscoped plus per extra space, deduped by id', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.filter((path) => path === buildIdentityResolutionPath('65.0', null))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildIdentityResolutionPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(snapshot.identityResolutions).toHaveLength(1);
+    expect(snapshot.identityResolutions[0]).toMatchObject({
+      rulesetId: 'rs-001',
+      reconciliationRules: [{ unifiedDmoName: 'UnifiedAccountContact_DMO__dlm' }],
+    });
+    expect(JSON.stringify(snapshot.identityResolutions)).not.toContain('SENTINEL');
+    expect(JSON.stringify(snapshot.identityResolutions)).not.toContain('987654');
+  });
+
+  it('reads data graphs per space with the raised output cap, and degrades oversized metadata to partial', async () => {
+    const baseCli = fakeCli();
+    const seenCaps: Array<number | undefined> = [];
+    const cli = {
+      calls: baseCli.calls,
+      restGet: async (alias: string, path: string, options?: { maxOutputBytes?: number }) => {
+        if (path.includes('/data-graphs/')) seenCaps.push(options?.maxOutputBytes);
+        return baseCli.restGet(alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dataGraphs).toHaveLength(1);
+    expect(snapshot.dataGraphs[0]).toMatchObject({
+      developerName: 'Account_Engagement_Graph',
+      memberDmoName: 'Account_DMO__dlm',
+      relatedObjectNames: ['Contact_DMO__dlm'],
+    });
+    expect(seenCaps.length).toBeGreaterThan(0);
+    expect(seenCaps.every((cap) => cap === 8_000_000)).toBe(true);
+  });
+
+  it('ends oversized data graph metadata as partial with an explicit message, no crash', async () => {
+    const cli = fakeCli({}, {}, {}, {
+      [buildDataGraphMetadataPath('65.0', 'default')]: new CliError(
+        'COMMAND_FAILED',
+        'Salesforce CLI output exceeded the safe size limit',
+      ),
+      [buildDataGraphMetadataPath('65.0', 'sales_space')]: new CliError(
+        'COMMAND_FAILED',
+        'Salesforce CLI output exceeded the safe size limit',
+      ),
+    });
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dataGraphs).toEqual([]);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'data-graphs'))
+      .toMatchObject({ status: 'partial' });
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        family: 'data-graphs',
+        code: 'OUTPUT_LIMIT',
+        message: 'Data graph metadata is larger than 8 MB; some graphs were not read.',
+      }),
+    ]));
+    expect(snapshot.progress?.state).toBe('complete');
+  });
+
+  it('reads data actions per space and targets once, storing no config or conditions', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(cli.calls.filter((path) => path === buildDataActionPath('65.0', 'default'))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildDataActionPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(cli.calls.filter((path) => path === buildDataActionTargetPath('65.0'))).toHaveLength(1);
+    expect(snapshot.dataActions).toHaveLength(1);
+    expect(snapshot.dataActions[0]).toMatchObject({
+      developerName: 'Account_Engagement_Action',
+      sources: [{ objectName: 'Account_DMO__dlm' }],
+      dataGraphNames: ['Account_Engagement_Graph'],
+      targetNames: ['Email_Send_Target'],
+    });
+    expect(snapshot.dataActionTargets).toHaveLength(1);
+    expect(snapshot.dataActionTargets[0]).toMatchObject({ apiName: 'Email_Send_Target', type: 'Email' });
+    expect('config' in snapshot.dataActionTargets[0]!).toBe(false);
+    expect(JSON.stringify(snapshot.dataActions)).not.toContain('SENTINEL');
+    expect(JSON.stringify(snapshot.dataActionTargets)).not.toContain('SENTINEL');
+  });
+
+  it('ends oversized data action metadata as partial with an explicit message, no crash', async () => {
+    const cli = fakeCli({}, {}, {}, {
+      [buildDataActionPath('65.0', 'default')]: new CliError(
+        'COMMAND_FAILED',
+        'Salesforce CLI output exceeded the safe size limit',
+      ),
+      [buildDataActionPath('65.0', 'sales_space')]: new CliError(
+        'COMMAND_FAILED',
+        'Salesforce CLI output exceeded the safe size limit',
+      ),
+    });
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.capabilities.find((capability) => capability.family === 'data-actions'))
+      .toMatchObject({ status: 'partial' });
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        family: 'data-actions',
+        code: 'OUTPUT_LIMIT',
+        message: 'Data action metadata is larger than one response can carry; some actions were not read.',
+      }),
+    ]));
+    expect(snapshot.progress?.state).toBe('complete');
+  });
+
+  it('steps the segment ladder down on OUTPUT_LIMIT and ends with every row', async () => {
+    const calls: string[] = [];
+    const cli = {
+      calls,
+      restGet: async (_alias: string, path: string) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? 50);
+        const space = url.searchParams.get('dataspace') ?? 'default';
+        if (path.includes('/segments') && batchSize > 10) {
+          throw new CliError('COMMAND_FAILED', 'Salesforce CLI output exceeded the safe size limit');
+        }
+        if (path.includes('/segments')) {
+          const total = space === 'default' ? 25 : 0;
+          const records = Array.from(
+            { length: Math.max(0, Math.min(batchSize, total - offset)) },
+            (_, index) => ({ apiName: `Seg_${offset + index}`, dataSpace: space }),
+          );
+          return JSON.stringify({ segments: records, totalSize: total, batchSize, offset });
+        }
+        return fakeCli().restGet(_alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.segments).toHaveLength(25);
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'segments', code: 'PAGE_SIZE_REDUCED', severity: 'info' }),
+    ]));
+    expect(snapshot.capabilities.find((capability) => capability.family === 'segments')?.status).toBe('available');
+  });
+
+  it('reports a one-row segment count gap as available with an info note', async () => {
+    const cli = {
+      calls: [] as string[],
+      restGet: async (_alias: string, path: string) => {
+        const url = new URL(path, 'https://dcat.local');
+        if (path.includes('/segments')) {
+          const offset = Number(url.searchParams.get('offset') ?? 0);
+          const batchSize = Number(url.searchParams.get('batchSize') ?? 50);
+          const space = url.searchParams.get('dataspace') ?? 'default';
+          if (space === 'sales_space') {
+            return JSON.stringify({ segments: [], totalSize: 0, batchSize, offset });
+          }
+          // Report 38, return 37 total rows across pages.
+          const records = Array.from(
+            { length: Math.max(0, Math.min(batchSize, 37 - offset)) },
+            (_, index) => ({ apiName: `Seg_G${offset + index}`, dataSpace: 'default' }),
+          );
+          return JSON.stringify({ segments: records, totalSize: 38, batchSize, offset });
+        }
+        return fakeCli().restGet(_alias, path);
+      },
+    };
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.segments).toHaveLength(37);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'segments')?.status).toBe('available');
+    expect(snapshot.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'segments', code: 'EXPECTED_COUNT_SMALL_GAP', severity: 'info' }),
+    ]));
+  });
+
+  it('degrades every deferred family quietly on an older bridge while core families load', async () => {
+    const segmentsPath = buildSegmentPath('65.0', 'default');
+    const activationsPath = buildActivationPath('65.0', null);
+    const targetsPath = buildActivationTargetPath('65.0');
+    const identityPath = buildIdentityResolutionPath('65.0', null);
+    const graphsPath = buildDataGraphMetadataPath('65.0', 'default');
+    const actionsPath = buildDataActionPath('65.0', 'default');
+    const actionTargetsPath = buildDataActionTargetPath('65.0');
+    const tooOld = (family: string) => new CliError('COMMAND_FAILED', `Unsupported bridge operation: ${family}`);
+    const cli = fakeCli({}, {}, {}, {
+      [segmentsPath]: tooOld('segments'),
+      [buildSegmentPath('65.0', 'sales_space')]: tooOld('segments'),
+      [activationsPath]: tooOld('activations'),
+      [buildActivationPath('65.0', 'sales_space')]: tooOld('activations'),
+      [targetsPath]: tooOld('activation-targets'),
+      [identityPath]: tooOld('identity-resolutions'),
+      [buildIdentityResolutionPath('65.0', 'sales_space')]: tooOld('identity-resolutions'),
+      [graphsPath]: tooOld('data-graphs'),
+      [buildDataGraphMetadataPath('65.0', 'sales_space')]: tooOld('data-graphs'),
+      [actionsPath]: tooOld('data-actions'),
+      [buildDataActionPath('65.0', 'sales_space')]: tooOld('data-actions'),
+      [actionTargetsPath]: tooOld('data-action-targets'),
+    });
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    // Core families still loaded.
+    expect(snapshot.dlos.length).toBeGreaterThan(0);
+    expect(snapshot.dmos.length).toBeGreaterThan(0);
+    expect(snapshot.progress?.state).toBe('complete');
+    for (const family of [
+      'segments', 'activations', 'activation-targets', 'identity-resolutions',
+      'data-graphs', 'data-actions', 'data-action-targets',
+    ] as const) {
+      const capability = snapshot.capabilities.find((entry) => entry.family === family);
+      expect(capability?.status, family).toBe('unsupported');
+      expect(capability?.message ?? '', family).toMatch(/bridge is too old/i);
+      const warnings = snapshot.warnings.filter((warning) => warning.family === family);
+      expect(warnings.length, family).toBeGreaterThan(0);
+      expect(warnings.every((warning) => warning.severity === 'info'), family).toBe(true);
+    }
+  });
+
+  it('flipping the opt-out on a settled session re-activates optional loading; flipping off mid-flight settles', async () => {
+    const { setIncludeOptionalFamilies } = await import('./progressive.ts');
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+      includeOptionalFamilies: false,
+    });
+    await drain(state);
+    expect(progressiveSnapshot(state).segments).toEqual([]);
+    expect(isProgressiveDiscoveryActive(state)).toBe(false);
+
+    setIncludeOptionalFamilies(state, true);
+    expect(isProgressiveDiscoveryActive(state)).toBe(true);
+    await drain(state);
+    expect(progressiveSnapshot(state).segments).toHaveLength(1);
+    expect(progressiveSnapshot(state).progress?.state).toBe('complete');
+  });
+
+  it('resuming a specific optional family after interruption clears its abandonment warning', async () => {
+    const state = await initializeProgressiveDiscovery({
+      cli: fakeCli(), alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await advanceProgressiveDiscovery(state);
+    interruptProgressiveDiscovery(state, 'test failure');
+    expect(state.optionalFamilies.segments.abandoned).toBe(true);
+
+    resumeProgressiveDiscovery(state, 'segments');
+    expect(state.optionalFamilies.segments.abandoned).toBe(false);
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    expect(snapshot.segments).toHaveLength(1);
+    expect(snapshot.warnings.some((warning) => warning.code === 'OPTIONAL_FAMILIES_NOT_LOADED' && warning.family === 'segments')).toBe(false);
+  });
+
+  it('mode-switch suspension pauses quietly and resumes the same progress', async () => {
+    const { suspendProgressiveDiscovery, resumeSuspendedProgressiveDiscovery } = await import('./progressive.ts');
+    const cli = fakeCli();
+    const state = await initializeProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await advanceProgressiveDiscovery(state);
+    const loadedBefore = progressiveSnapshot(state).dlos.length;
+    expect(loadedBefore).toBeGreaterThan(0);
+
+    suspendProgressiveDiscovery(state);
+    expect(isProgressiveDiscoveryActive(state)).toBe(false);
+    const suspended = progressiveSnapshot(state);
+    expect(suspended.dlos.length).toBeGreaterThanOrEqual(loadedBefore);
+    // Quiet: no error/interruption warnings are added by suspension.
+    expect(suspended.warnings.some((warning) => warning.code === 'DISCOVERY_INTERRUPTED')).toBe(false);
+    expect(suspended.warnings.some((warning) => warning.code === 'DISCOVERY_SUSPENDED')).toBe(false);
+    const callsAtSuspend = cli.calls.length;
+    await advanceProgressiveDiscovery(state);
+    expect(cli.calls.length).toBe(callsAtSuspend);
+
+    expect(resumeSuspendedProgressiveDiscovery(state)).toBe(true);
+    expect(isProgressiveDiscoveryActive(state)).toBe(true);
+    await drain(state);
+    const complete = progressiveSnapshot(state);
+    expect(complete.dlos).toHaveLength(200);
+    expect(complete.segments).toHaveLength(1);
+    expect(complete.progress?.state).toBe('complete');
+    // Stream enrichment still ran after resume (its catalog lookups happened).
+    expect(cli.calls.some((path) => path.includes('/connectors'))).toBe(true);
+  });
+
+  it('flip-off chains stay stopped across a suspension resume', async () => {
+    const { suspendProgressiveDiscovery, resumeSuspendedProgressiveDiscovery, setIncludeOptionalFamilies } =
+      await import('./progressive.ts');
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    expect(progressiveSnapshot(state).segments).toHaveLength(1);
+
+    // Turn optional families off, then suspend+resume: no new optional calls.
+    setIncludeOptionalFamilies(state, false);
+    const callsBefore = cli.calls.length;
+    suspendProgressiveDiscovery(state);
+    expect(resumeSuspendedProgressiveDiscovery(state)).toBe(true);
+    await drain(state);
+    expect(cli.calls.filter((path) => path.includes('/segments')).length)
+      .toBe(cli.calls.slice(0, callsBefore).filter((path) => path.includes('/segments')).length);
+  });
+
+  it('issues zero optional requests when optional families are turned off', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({
+      cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' },
+      includeOptionalFamilies: false,
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    for (const marker of [
+      '/calculated-insights', '/segments', '/activations', '/activation-targets',
+      '/identity-resolutions', '/data-graphs', '/data-actions', '/data-action-targets',
+    ]) {
+      expect(cli.calls.some((path) => path.includes(marker)), marker).toBe(false);
+    }
+    expect(snapshot.calculatedInsights).toEqual([]);
+    expect(snapshot.segments).toEqual([]);
+    expect(snapshot.activations).toEqual([]);
+    expect(snapshot.activationTargets).toEqual([]);
+    expect(snapshot.identityResolutions).toEqual([]);
+    expect(snapshot.dataGraphs).toEqual([]);
+    expect(snapshot.dataActions).toEqual([]);
+    expect(snapshot.dataActionTargets).toEqual([]);
+    for (const family of [
+      'calculated-insights', 'segments', 'activations', 'activation-targets',
+      'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+    ] as const) {
+      const capability = snapshot.capabilities.find((entry) => entry.family === family);
+      expect(capability, family).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    }
+    expect(snapshot.progress?.state).toBe('complete');
   });
 
   it('uses cursor completion when no trustworthy count is available', async () => {
@@ -851,6 +1304,11 @@ describe('progressive discovery', () => {
     const cli = fakeCli({}, failures);
     const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
     await advanceProgressiveDiscovery(state);
+    // Optional families may still be fetching in this batch; settle them so
+    // the failed core family is the terminal state under test.
+    for (let batch = 0; batch < 10 && isProgressiveDiscoveryActive(state); batch += 1) {
+      await advanceProgressiveDiscovery(state);
+    }
 
     expect(progressiveSnapshot(state).dlos).toHaveLength(10);
     expect(progressiveSnapshot(state).progress?.state).toBe('failed');

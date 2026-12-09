@@ -20,9 +20,25 @@ export function extractHttpStatus(message: string): number | null {
 export const OUTPUT_LIMIT_MESSAGE =
   'Salesforce CLI could not read this response because it was too large. Start a new load to use smaller pages.';
 
-/** An older hosted bridge does not know the Calculated Insights operation yet. */
-export const CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE =
-  'Your bridge is too old to read Calculated Insights. Update the bridge to enable it.';
+/** Human labels for the optional families, used in bridge-too-old guidance. */
+export const OPTIONAL_FAMILY_LABELS: Record<string, string> = {
+  'calculated-insights': 'Calculated Insights',
+  segments: 'Segments',
+  activations: 'Activations',
+  'activation-targets': 'Activation Targets',
+  'identity-resolutions': 'Identity Resolution',
+  'data-graphs': 'Data Graphs',
+  'data-actions': 'Data Actions',
+  'data-action-targets': 'Data Action Targets',
+};
+
+/** An older bridge does not know this family's read yet; say so plainly. */
+export function bridgeTooOldMessage(family: string): string {
+  const label = OPTIONAL_FAMILY_LABELS[family] ?? family;
+  return `Your bridge is too old to read ${label}. Update the bridge to enable it.`;
+}
+
+export const CALCULATED_INSIGHT_BRIDGE_TOO_OLD_MESSAGE = bridgeTooOldMessage('calculated-insights');
 
 /** True when a bridge rejected an operation it does not know yet. */
 export function isUnsupportedBridgeOperationMessage(message: string): boolean {

@@ -34,7 +34,7 @@ createRoot(root).render(
       persistOptions={{
         persister: dcatPersister,
         maxAge: PERSISTED_CACHE_MAX_AGE,
-        buster: `${import.meta.env.MODE}-v2`,
+        buster: `${import.meta.env.MODE}-v3`,
         dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
       }}
     >

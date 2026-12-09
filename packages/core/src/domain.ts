@@ -9,9 +9,40 @@ export const RESOURCE_FAMILIES = [
   'data-streams',
   'data-transforms',
   'calculated-insights',
+  'segments',
+  'activations',
+  'activation-targets',
+  'identity-resolutions',
+  'data-graphs',
+  'data-actions',
+  'data-action-targets',
 ] as const;
 
 export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
+
+/**
+ * Optional families load after the core families, never hold up the core
+ * "done" state, and stay quiet when an org cannot provide them. They can be
+ * switched off in Settings (see `dcat.optionalFamilies`).
+ */
+export const OPTIONAL_FAMILIES = [
+  'calculated-insights',
+  'segments',
+  'activations',
+  'activation-targets',
+  'identity-resolutions',
+  'data-graphs',
+  'data-actions',
+  'data-action-targets',
+] as const;
+
+export type OptionalFamily = (typeof OPTIONAL_FAMILIES)[number];
+
+const OPTIONAL_FAMILY_SET: ReadonlySet<string> = new Set<string>(OPTIONAL_FAMILIES);
+
+export function isOptionalFamily(family: string): family is OptionalFamily {
+  return OPTIONAL_FAMILY_SET.has(family);
+}
 
 export const RETRIEVAL_STATUSES = [
   'not-started',
@@ -283,6 +314,179 @@ export const calculatedInsightSchema = z.object({
 
 export type CalculatedInsight = z.infer<typeof calculatedInsightSchema>;
 
+/**
+ * A Segment's definition only. Filter logic (`includeCriteria`,
+ * `parameters`), member counts, and creator/modifier identities are
+ * deliberately absent: audience definitions are lineage, not people data.
+ */
+export const segmentSchema = z.object({
+  apiName: z.string(),
+  displayName: z.string().nullish(),
+  description: z.string().nullish(),
+  dataSpace: z.string().nullish(),
+  segmentOnApiName: z.string().nullish(),
+  segmentStatus: z.string().nullish(),
+  segmentType: z.string().nullish(),
+  publishStatus: z.string().nullish(),
+  publishInterval: z.string().nullish(),
+  lookbackPeriod: z.string().nullish(),
+  lastPublishedEndDateTime: z.string().nullish(),
+  segmentMembershipTable: z.string().nullish(),
+  marketSegmentId: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type Segment = z.infer<typeof segmentSchema>;
+
+/**
+ * An Activation's definition only: which segment it activates and which
+ * target it sends to. Member/record data (`/activations/{id}/data`) is
+ * never read, and creator/modifier identities are not stored.
+ */
+export const activationSchema = z.object({
+  id: z.string().nullish(),
+  name: z.string().nullish(),
+  developerName: z.string().nullish(),
+  status: z.string().nullish(),
+  activationType: z.string().nullish(),
+  processingType: z.string().nullish(),
+  refreshType: z.string().nullish(),
+  lastPublishStatus: z.string().nullish(),
+  dataSpaceName: z.string().nullish(),
+  segmentApiName: z.string().nullish(),
+  segmentId: z.string().nullish(),
+  marketSegmentId: z.string().nullish(),
+  activationTargetId: z.string().nullish(),
+  activationTargetName: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type Activation = z.infer<typeof activationSchema>;
+
+/** An Activation Target's definition only; endpoint configuration is never stored. */
+export const activationTargetSchema = z.object({
+  id: z.string().nullish(),
+  name: z.string().nullish(),
+  description: z.string().nullish(),
+  platformName: z.string().nullish(),
+  platformType: z.string().nullish(),
+  status: z.string().nullish(),
+  dataSpaceName: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type ActivationTarget = z.infer<typeof activationTargetSchema>;
+
+export const identityMatchCriterionSchema = z.object({
+  entityName: z.string().nullish(),
+  fieldName: z.string().nullish(),
+  matchMethodType: z.string().nullish(),
+});
+
+export const identityMatchRuleSchema = z.object({
+  label: z.string().nullish(),
+  criteria: z.array(identityMatchCriterionSchema).default([]),
+});
+
+/**
+ * Identity Resolution ruleset definitions only. Profile counts, rates, and
+ * filters are deliberately absent: unified-profile outcomes are people data.
+ */
+export const identityReconciliationRuleSchema = z.object({
+  entityName: z.string().nullish(),
+  ruleType: z.string().nullish(),
+  linkDmoName: z.string().nullish(),
+  unifiedDmoName: z.string().nullish(),
+  fieldNames: z.array(z.string()).default([]),
+  sourceNames: z.array(z.string()).default([]),
+});
+
+export const identityResolutionSchema = z.object({
+  id: z.string().nullish(),
+  rulesetId: z.string().nullish(),
+  label: z.string().nullish(),
+  dataSpaceName: z.string().nullish(),
+  objectApiName: z.string().nullish(),
+  secondaryDmo: z.string().nullish(),
+  configurationType: z.string().nullish(),
+  rulesetStatus: z.string().nullish(),
+  lastJobStatus: z.string().nullish(),
+  lastJobCompleted: z.string().nullish(),
+  doesRunAutomatically: z.boolean().nullish(),
+  isCaseSensitive: z.boolean().nullish(),
+  matchRules: z.array(identityMatchRuleSchema).default([]),
+  reconciliationRules: z.array(identityReconciliationRuleSchema).default([]),
+  provenance: resourceProvenanceSchema,
+});
+
+export type IdentityResolution = z.infer<typeof identityResolutionSchema>;
+
+/**
+ * A Data Graph's definition only: which DMOs participate and which object
+ * anchors the graph. Field lists, filter/recency criteria, and extended
+ * properties are deliberately absent — only relationship names are kept.
+ * `idDmoName`/`valuesDmoName` name generated tables and are plain text.
+ */
+export const dataGraphSchema = z.object({
+  developerName: z.string(),
+  description: z.string().nullish(),
+  dataspaceName: z.string().nullish(),
+  status: z.string().nullish(),
+  version: z.string().nullish(),
+  primaryObjectName: z.string().nullish(),
+  primaryObjectType: z.string().nullish(),
+  memberDmoName: z.string().nullish(),
+  relatedObjectNames: z.array(z.string()).default([]),
+  idDmoName: z.string().nullish(),
+  valuesDmoName: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type DataGraph = z.infer<typeof dataGraphSchema>;
+
+export const dataActionSourceSchema = z.object({
+  objectName: z.string().nullish(),
+  objectType: z.string().nullish(),
+  subscriptionModes: z.array(z.string()).default([]),
+});
+
+/**
+ * A Data Action's definition only: source objects, data graphs, and target
+ * names. Trigger conditions, subscriber keys, external record identifiers,
+ * and projected fields are deliberately absent.
+ */
+export const dataActionSchema = z.object({
+  developerName: z.string(),
+  label: z.string().nullish(),
+  description: z.string().nullish(),
+  dataActionStatus: z.string().nullish(),
+  lastActionStatusDateTime: z.string().nullish(),
+  lastActionStatusErrorCode: z.string().nullish(),
+  isRealTimeAction: z.boolean().nullish(),
+  dataSpace: z.string().nullish(),
+  sources: z.array(dataActionSourceSchema).default([]),
+  dataGraphNames: z.array(z.string()).default([]),
+  targetNames: z.array(z.string()).default([]),
+  provenance: resourceProvenanceSchema,
+});
+
+export type DataAction = z.infer<typeof dataActionSchema>;
+
+/**
+ * A Data Action Target's definition only. There is intentionally no
+ * `config` field: target configuration can hold webhook endpoints (with
+ * credentials) or org ids, which DCAT never stores.
+ */
+export const dataActionTargetSchema = z.object({
+  apiName: z.string(),
+  label: z.string().nullish(),
+  status: z.string().nullish(),
+  type: z.string().nullish(),
+  provenance: resourceProvenanceSchema,
+});
+
+export type DataActionTarget = z.infer<typeof dataActionTargetSchema>;
+
 export const transformRunSchema = z.object({
   id: z.string(),
   status: z.string().nullish(),
@@ -433,6 +637,13 @@ export const inventorySnapshotSchema = z.object({
   dataStreams: z.array(dataStreamSchema),
   dataTransforms: z.array(dataTransformSchema),
   calculatedInsights: z.array(calculatedInsightSchema).default([]),
+  segments: z.array(segmentSchema).default([]),
+  activations: z.array(activationSchema).default([]),
+  activationTargets: z.array(activationTargetSchema).default([]),
+  identityResolutions: z.array(identityResolutionSchema).default([]),
+  dataGraphs: z.array(dataGraphSchema).default([]),
+  dataActions: z.array(dataActionSchema).default([]),
+  dataActionTargets: z.array(dataActionTargetSchema).default([]),
   relationships: z.array(relationshipEdgeSchema),
   warnings: z.array(retrievalWarningSchema),
   progress: discoveryProgressSchema.optional(),

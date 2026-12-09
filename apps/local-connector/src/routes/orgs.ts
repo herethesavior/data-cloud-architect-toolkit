@@ -31,10 +31,12 @@ const discoveryStartSchema = z.object({
   sessionId: sessionIdSchema.optional(),
   refresh: z.boolean().optional(),
   families: refreshFamiliesSchema.optional(),
+  includeOptionalFamilies: z.boolean().optional(),
 });
 const discoveryStatusSchema = z.object({
   resume: z.boolean().optional(),
   family: z.enum(RESOURCE_FAMILIES).optional(),
+  includeOptionalFamilies: z.boolean().optional(),
 });
 
 export async function resolveOrgs(state: AppState, force = false): Promise<OrgSummary[]> {

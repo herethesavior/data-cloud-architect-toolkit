@@ -8,6 +8,7 @@ const THEME_PALETTE_KEY = 'dcat.themePalette';
 const FONT_SIZE_KEY = 'dcat.fontSize';
 const DENSITY_KEY = 'dcat.density';
 const SIDEBAR_KEY = 'dcat.sidebarCollapsed';
+const OPTIONAL_FAMILIES_KEY = 'dcat.optionalFamilies';
 const DRAWER_FULL_WIDTH_KEY = 'dcat.drawerFullWidth';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 const ORG_ALIAS_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
@@ -74,6 +75,18 @@ export function setHiddenOrgs(aliases: readonly string[]): void {
   const valid = [...new Set(aliases.filter((alias) => ORG_ALIAS_PATTERN.test(alias)))].slice(0, MAX_HIDDEN_ORGS);
   if (valid.length === 0) storage.removeItem(HIDDEN_ORGS_KEY);
   else storage.setItem(HIDDEN_ORGS_KEY, JSON.stringify(valid));
+}
+
+/** Audience/profile definitions load by default; this is the Settings opt-out. */
+export function getLoadOptionalFamilies(): boolean {
+  return getStorage()?.getItem(OPTIONAL_FAMILIES_KEY) !== 'false';
+}
+
+export function setLoadOptionalFamilies(enabled: boolean): void {
+  const storage = getStorage();
+  if (!storage) return;
+  if (enabled) storage.removeItem(OPTIONAL_FAMILIES_KEY);
+  else storage.setItem(OPTIONAL_FAMILIES_KEY, 'false');
 }
 
 export function getSidebarCollapsed(): boolean {

@@ -1,4 +1,12 @@
-import { RESOURCE_FAMILIES, type DataField, type InventorySnapshot } from '@dcat/core';
+import {
+  OPTIONAL_FAMILIES,
+  RESOURCE_FAMILIES,
+  isOptionalFamily,
+  type ApiCapability,
+  type DataField,
+  type InventorySnapshot,
+  type ResourceFamily,
+} from '@dcat/core';
 import { data360NotEnabled, isUnsupportedWarning } from './resourceStatus.ts';
 
 export type DictionaryObjectType = 'DLO' | 'DMO';
@@ -16,6 +24,8 @@ export interface DiscoverySummary {
   available: number;
   partial: number;
   unsupported: number;
+  /** Unsupported count within the scored set (excludes quiet optional families). */
+  scoredUnsupported: number;
   issues: number;
   total: number;
   score: number;
@@ -32,6 +42,92 @@ const statusWeights: Record<string, number> = {
 };
 
 const STALE_AFTER_MS = 15 * 60_000;
+
+/** Snapshot array field per family; exhaustive so a new family cannot be forgotten. */
+export const FAMILY_ARRAY_FIELDS = {
+  'data-spaces': 'dataSpaces',
+  dlos: 'dlos',
+  dmos: 'dmos',
+  mappings: 'mappings',
+  'data-streams': 'dataStreams',
+  'data-transforms': 'dataTransforms',
+  'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
+  activations: 'activations',
+  'activation-targets': 'activationTargets',
+  'identity-resolutions': 'identityResolutions',
+  'data-graphs': 'dataGraphs',
+  'data-actions': 'dataActions',
+  'data-action-targets': 'dataActionTargets',
+} as const satisfies Record<string, keyof InventorySnapshot>;
+
+/**
+ * Hydrated snapshots are not re-validated, and snapshots written before a
+ * family existed simply lack its array. Fill every missing family array with
+ * an empty list at the app boundary so consumers never need `?? []`.
+ * Identity-preserving when the snapshot is already complete.
+ */
+/** Display labels for the optional families in bridge-too-old guidance. */
+const OPTIONAL_FAMILY_LABELS: Record<string, string> = {
+  'calculated-insights': 'Calculated Insights',
+  segments: 'Segments',
+  activations: 'Activations',
+  'activation-targets': 'Activation Targets',
+  'identity-resolutions': 'Identity Resolution',
+  'data-graphs': 'Data Graphs',
+  'data-actions': 'Data Actions',
+  'data-action-targets': 'Data Action Targets',
+};
+
+/** Registry endpoints (mirrors DATA360_ENDPOINT_REGISTRY) for synthesized capabilities. */
+const OPTIONAL_FAMILY_ENDPOINTS: Record<string, string> = {
+  'calculated-insights': '/ssot/calculated-insights',
+  segments: '/ssot/segments',
+  activations: '/ssot/activations',
+  'activation-targets': '/ssot/activation-targets',
+  'identity-resolutions': '/ssot/identity-resolutions',
+  'data-graphs': '/ssot/data-graphs/metadata',
+  'data-actions': '/ssot/data-actions',
+  'data-action-targets': '/ssot/data-action-targets',
+};
+
+/**
+ * Optional families a live snapshot never mentions were never requested —
+ * in practice an older bridge that cannot read them. Synthesize an honest
+ * `unsupported` capability with update guidance instead of letting the UI
+ * claim "None in this org". Demo snapshots carry their own capabilities and
+ * are left untouched.
+ */
+function withMissingOptionalCapabilities(snapshot: InventorySnapshot): InventorySnapshot {
+  if (snapshot.mode !== 'live') return snapshot;
+  const present = new Set(snapshot.capabilities.map((capability) => capability.family as string));
+  const missing = OPTIONAL_FAMILIES.filter((family) => !present.has(family));
+  if (missing.length === 0) return snapshot;
+  const synthesized: ApiCapability[] = missing.map((family) => ({
+    family: family as ResourceFamily,
+    status: 'unsupported',
+    endpoint: OPTIONAL_FAMILY_ENDPOINTS[family] ?? `/ssot/${family}`,
+    apiVersion: snapshot.apiVersion ?? null,
+    message: `Your bridge is too old to read ${OPTIONAL_FAMILY_LABELS[family] ?? family}. Update the bridge to enable it.`,
+    durationMs: null,
+    itemCount: null,
+  }));
+  return { ...snapshot, capabilities: [...snapshot.capabilities, ...synthesized] };
+}
+
+export function withFamilyDefaults(snapshot: InventorySnapshot): InventorySnapshot {
+  const record = snapshot as unknown as Record<string, unknown>;
+  const missing = (Object.values(FAMILY_ARRAY_FIELDS) as string[])
+    .filter((field) => !Array.isArray(record[field]));
+  const filled = missing.length === 0
+    ? snapshot
+    : (() => {
+        const next: Record<string, unknown> = { ...record };
+        for (const field of missing) next[field] = [];
+        return next as unknown as InventorySnapshot;
+      })();
+  return withMissingOptionalCapabilities(filled);
+}
 const RESOURCE_FAMILY_NAMES: ReadonlySet<string> = new Set<string>(RESOURCE_FAMILIES);
 
 function isResourceFamily(family: string): boolean {
@@ -126,9 +222,16 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
   const available = capabilities.filter((capability) => capability.status === 'available').length;
   const partial = capabilities.filter((capability) => capability.status === 'partial').length;
   const unsupported = capabilities.filter((capability) => capability.status === 'unsupported').length;
+  // Quiet optional outcomes (unsupported/forbidden/not-started) never drag
+  // the health score or count as issues: an old bridge or the Settings
+  // opt-out must not make a healthy org look Partial.
+  const isQuietOptional = (capability: ApiCapability): boolean =>
+    isOptionalFamily(capability.family)
+    && (capability.status === 'unsupported' || capability.status === 'forbidden' || capability.status === 'not-started');
+  const scored = capabilities.filter((capability) => !isQuietOptional(capability));
   // Count each family once even when discovery emitted several warnings for it.
   const issueFamilies = new Set<string>();
-  for (const capability of capabilities) {
+  for (const capability of scored) {
     if (capability.status === 'error' || capability.status === 'forbidden') issueFamilies.add(capability.family);
   }
   for (const warning of inventory.warnings) {
@@ -136,8 +239,9 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
       issueFamilies.add(warning.family);
     }
   }
-  const total = capabilities.length;
-  const earned = capabilities.reduce((sum, capability) => sum + (statusWeights[capability.status] ?? 0), 0);
+  const total = scored.length;
+  const scoredUnsupported = scored.filter((capability) => capability.status === 'unsupported').length;
+  const earned = scored.reduce((sum, capability) => sum + (statusWeights[capability.status] ?? 0), 0);
   const score = total === 0 ? 0 : Math.round((earned / total) * 100);
 
   let label: DiscoverySummary['label'] = 'Limited';
@@ -150,6 +254,7 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
     available,
     partial,
     unsupported,
+    scoredUnsupported,
     issues: issueFamilies.size,
     total,
     score,

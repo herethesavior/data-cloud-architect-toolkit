@@ -583,7 +583,9 @@ describe('web API session handling', () => {
     const startCall = fetchMock.mock.calls.find(([path, options]) =>
       path === '/api/orgs/prod-org/inventory/session' && options?.method === 'POST');
     expect(startCall).toBeDefined();
-    expect(JSON.parse(String(startCall![1]?.body))).toEqual({ refresh: true, families: [...families] });
+    expect(JSON.parse(String(startCall![1]?.body))).toEqual({
+      refresh: true, families: [...families], includeOptionalFamilies: true,
+    });
     expect(snapshot.dlos).toEqual(demoInventory.dlos);
     expect(snapshot.dataSpaces).toEqual([]);
     expect(snapshot.dmos).toEqual([]);
@@ -808,8 +810,8 @@ describe('web API session handling', () => {
       .filter(([path]) => path === '/api/orgs/prod-org/inventory/session/session-1')
       .map(([, options]) => JSON.parse(String(options?.body ?? '{}')));
     expect(statusBodies).toEqual([
-      { resume: true, family: 'dlos' },
-      { resume: false, family: 'dlos' },
+      { resume: true, family: 'dlos', includeOptionalFamilies: true },
+      { resume: false, family: 'dlos', includeOptionalFamilies: true },
     ]);
   });
 

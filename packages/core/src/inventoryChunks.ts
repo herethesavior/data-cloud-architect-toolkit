@@ -11,7 +11,7 @@ export const MAX_CHUNK_ROWS = 5;
 /** Field maps are the bulkiest mapping rows; keep enough to explain the join. */
 const MAX_COMPACT_FIELD_MAPPINGS = 12;
 /** Identity survives every compaction pass so a trimmed row still identifies a record. */
-const IDENTITY_KEYS = new Set(['apiName', 'id', 'name', 'label', 'sourceObject', 'targetObject']);
+const IDENTITY_KEYS = new Set(['apiName', 'developerName', 'id', 'rulesetId', 'name', 'label', 'sourceObject', 'targetObject']);
 /**
  * Large orgs must not turn into thousands of relay polls. Small batches are
  * preferred, but the row size grows once that many chunks would be needed.
@@ -26,6 +26,13 @@ type ArrayField =
   | 'dataStreams'
   | 'dataTransforms'
   | 'calculatedInsights'
+  | 'segments'
+  | 'activations'
+  | 'activationTargets'
+  | 'identityResolutions'
+  | 'dataGraphs'
+  | 'dataActions'
+  | 'dataActionTargets'
   | 'relationships';
 
 const ARRAY_FIELDS: readonly ArrayField[] = [
@@ -36,6 +43,13 @@ const ARRAY_FIELDS: readonly ArrayField[] = [
   'dataStreams',
   'dataTransforms',
   'calculatedInsights',
+  'segments',
+  'activations',
+  'activationTargets',
+  'identityResolutions',
+  'dataGraphs',
+  'dataActions',
+  'dataActionTargets',
   'relationships',
 ];
 
@@ -47,8 +61,21 @@ const FAMILY_BY_FIELD: Record<ArrayField, string> = {
   dataStreams: 'data-streams',
   dataTransforms: 'data-transforms',
   calculatedInsights: 'calculated-insights',
+  segments: 'segments',
+  activations: 'activations',
+  activationTargets: 'activation-targets',
+  identityResolutions: 'identity-resolutions',
+  dataGraphs: 'data-graphs',
+  dataActions: 'data-actions',
+  dataActionTargets: 'data-action-targets',
   relationships: 'relationships',
 };
+
+/** Fields newer bridges may not know yet; an older snapshot may omit them entirely. */
+const LATE_ARRAY_FIELDS: ReadonlySet<ArrayField> = new Set<ArrayField>([
+  'calculatedInsights', 'segments', 'activations', 'activationTargets', 'identityResolutions', 'dataGraphs',
+  'dataActions', 'dataActionTargets',
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -59,13 +86,13 @@ function byteLength(value: unknown): number {
 }
 
 export function isInventorySnapshotLike(value: unknown): value is InventorySnapshot {
-  // Snapshots produced before Calculated Insights existed have no
-  // `calculatedInsights` field at all; they must still classify as inventory
-  // snapshots so older bridges keep chunking instead of failing oversized.
+  // Snapshots produced before a late family existed have no such field at
+  // all; they must still classify as inventory snapshots so older bridges
+  // keep chunking instead of failing oversized.
   return isRecord(value)
     && Array.isArray(value.capabilities)
     && Array.isArray(value.warnings)
-    && ARRAY_FIELDS.every((field) => field === 'calculatedInsights'
+    && ARRAY_FIELDS.every((field) => LATE_ARRAY_FIELDS.has(field)
       ? value[field] === undefined || Array.isArray(value[field])
       : Array.isArray(value[field]));
 }

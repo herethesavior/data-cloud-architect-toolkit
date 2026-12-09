@@ -10,6 +10,7 @@ import {
   MORE_ITEMS_AVAILABLE_WARNING,
   RESPONSE_CHUNKED_WARNING,
 } from '@dcat/core';
+import { withFamilyDefaults } from './inventory.ts';
 import { streamRowKey } from './streamDetail.ts';
 
 type MergeFamily = ResourceFamily | 'relationships';
@@ -22,6 +23,13 @@ const FAMILY_FIELDS = {
   'data-streams': 'dataStreams',
   'data-transforms': 'dataTransforms',
   'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
+  activations: 'activations',
+  'activation-targets': 'activationTargets',
+  'identity-resolutions': 'identityResolutions',
+  'data-graphs': 'dataGraphs',
+  'data-actions': 'dataActions',
+  'data-action-targets': 'dataActionTargets',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 /**
@@ -99,7 +107,10 @@ function computeRowKey(family: MergeFamily, row: unknown): string {
     return `stream|${streamRowKey(row as Parameters<typeof streamRowKey>[0])}`;
   }
   if (typeof record.apiName === 'string' && record.apiName) return `apiName|${record.apiName}`;
+  if (typeof record.developerName === 'string' && record.developerName) return `developerName|${record.developerName}`;
   if (typeof record.id === 'string' && record.id) return `id|${record.id}`;
+  if (typeof record.rulesetId === 'string' && record.rulesetId) return `rulesetId|${record.rulesetId}`;
+  // (keys stay family-namespaced by the caller, so formats need not match the bridge)
   return `raw|${fingerprint(row)}`;
 }
 
@@ -165,13 +176,26 @@ function unionRows<T>(family: MergeFamily, previous: readonly T[], incoming: rea
   return changed ? merged : previous as T[];
 }
 
+/** True when the incoming capability explicitly reports the Settings opt-out. */
+function isTurnedOff(incoming: InventorySnapshot, family: MergeFamily): boolean {
+  if (family === 'relationships') return false;
+  const capability = incoming.capabilities.find((entry) => entry.family === family);
+  return capability?.status === 'not-started'
+    && /turned off in settings/i.test(capability.message ?? '');
+}
+
 function mergeRows<T>(
   family: MergeFamily,
   previous: readonly T[] | undefined,
   incoming: readonly T[],
   progress: DiscoveryProgress | undefined,
   warnings: readonly RetrievalWarning[],
+  turnedOff = false,
 ): T[] {
+  // An explicit opt-out wins over retained rows: the user asked for these
+  // families to disappear, and the capability must not be rewritten to
+  // claim rows still exist.
+  if (turnedOff) return [...incoming];
   const old = previous ?? [];
   const preserveRich = warnings.some((warning) =>
     warning.code === ITEM_DETAILS_OMITTED_WARNING && warning.family === family);
@@ -199,6 +223,10 @@ function reconcileCapabilities(
 ): ApiCapability[] {
   return incoming.capabilities.map((capability) => {
     if (capability.family === 'api-versions') return capability;
+    // An explicit opt-out is authoritative: never rewrite it to claim the
+    // retained rows are available.
+    if (capability.status === 'not-started'
+      && /turned off in settings/i.test(capability.message ?? '')) return capability;
     const visible = visibleCounts.get(capability.family) ?? 0;
     if (visible === 0) return capability;
     if (capability.status !== 'not-started' && (capability.itemCount ?? 0) >= visible) return capability;
@@ -232,7 +260,10 @@ function reconcileCapabilities(
  * newest capability would contradict rows the browser is still displaying.
  */
 export function mergeInventorySnapshot(previous: InventorySnapshot | undefined, incoming: InventorySnapshot): InventorySnapshot {
-  if (!previous) return incoming;
+  const filledIncoming = withFamilyDefaults(incoming);
+  if (!previous) return filledIncoming;
+  previous = withFamilyDefaults(previous);
+  incoming = filledIncoming;
   const warnings = incoming.warnings ?? [];
   const merged: Record<string, unknown> = { ...incoming };
   const visibleCounts = new Map<ResourceFamily, number>();
@@ -245,6 +276,7 @@ export function mergeInventorySnapshot(previous: InventorySnapshot | undefined, 
       incoming[field] as readonly unknown[],
       incoming.progress,
       warnings,
+      isTurnedOff(incoming, family),
     );
     merged[field] = rows;
     visibleCounts.set(family, rows.length);

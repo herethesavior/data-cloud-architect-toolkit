@@ -20,7 +20,9 @@ import type {
 export type ImpactTargetKind = 'object' | 'field' | 'relationship';
 export type ImpactDirection = 'downstream' | 'upstream' | 'both';
 export type ImpactDepth = 'direct' | 'all';
-export type ImpactGroup = 'mappings' | 'transforms' | 'objects' | 'streams' | 'relationships' | 'insights' | 'gaps';
+export type ImpactGroup =
+  | 'mappings' | 'transforms' | 'objects' | 'streams' | 'relationships' | 'insights'
+  | 'audiences' | 'profiles' | 'actions' | 'gaps';
 export type ImpactExplorer =
   | 'dlos'
   | 'dmos'
@@ -29,6 +31,7 @@ export type ImpactExplorer =
   | 'mappings'
   | 'erd'
   | 'lineage'
+  | 'audiences'
   | 'dictionary';
 
 export interface ImpactTarget {
@@ -116,6 +119,9 @@ const GROUP_LABELS: Record<ImpactGroup, string> = {
   streams: 'Streams & sources',
   relationships: 'Relationships to review',
   insights: 'Insights to review',
+  audiences: 'Audiences to review',
+  profiles: 'Profiles and graphs to review',
+  actions: 'Actions to review',
   gaps: 'Integrity gaps',
 };
 
@@ -247,6 +253,9 @@ function explorerForNode(node: LineageNode | undefined): ImpactExplorer {
   if (node.kind === 'dmo') return 'dmos';
   if (node.kind === 'stream' || node.kind === 'connector') return 'data-streams';
   if (node.kind === 'transform') return 'data-transforms';
+  if (node.kind === 'segment' || node.kind === 'activation' || node.kind === 'target'
+    || node.kind === 'identity' || node.kind === 'graph'
+    || node.kind === 'dataaction' || node.kind === 'actiontarget') return 'audiences';
   return 'lineage';
 }
 
@@ -255,6 +264,9 @@ function groupForEdge(edge: LineageEdge): ImpactGroup {
   if (edge.kind === 'transform-input' || edge.kind === 'transform-output') return 'transforms';
   if (edge.kind === 'relationship') return 'relationships';
   if (edge.kind === 'insight-input') return 'insights';
+  if (edge.kind === 'segment-source' || edge.kind === 'activation-segment' || edge.kind === 'activation-target') return 'audiences';
+  if (edge.kind === 'identity-input' || edge.kind === 'identity-output' || edge.kind === 'graph-input') return 'profiles';
+  if (edge.kind === 'action-source' || edge.kind === 'action-graph' || edge.kind === 'action-target') return 'actions';
   return 'streams';
 }
 
@@ -263,6 +275,9 @@ function groupForNode(node: LineageNode | undefined): ImpactGroup {
   if (node.kind === 'dlo' || node.kind === 'dmo') return 'objects';
   if (node.kind === 'transform') return 'transforms';
   if (node.kind === 'insight') return 'insights';
+  if (node.kind === 'segment' || node.kind === 'activation' || node.kind === 'target') return 'audiences';
+  if (node.kind === 'identity' || node.kind === 'graph') return 'profiles';
+  if (node.kind === 'dataaction' || node.kind === 'actiontarget') return 'actions';
   return 'streams';
 }
 
@@ -272,6 +287,14 @@ function edgeItemLabel(edge: LineageEdge, next: LineageNode | undefined): string
   if (edge.kind === 'transform-input') return `Input · ${nodeLabel(next, edge.target)}`;
   if (edge.kind === 'transform-output') return `Output · ${nodeLabel(next, edge.target)}`;
   if (edge.kind === 'insight-input') return `Insight · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'segment-source') return `Segment · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'activation-segment') return `Activation · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'activation-target') return `Activation target · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'identity-input') return `Identity input · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'identity-output') return `Unified profile · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'graph-input') return `Data graph · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'action-source' || edge.kind === 'action-graph') return `Data action · ${nodeLabel(next, edge.target)}`;
+  if (edge.kind === 'action-target') return `Action target · ${nodeLabel(next, edge.target)}`;
   return `${text(edge.label, 'Ingestion')} · ${nodeLabel(next, edge.target)}`;
 }
 
@@ -324,9 +347,11 @@ export function analyzeImpact(
         ? 'mappings'
         : group === 'transforms'
           ? 'data-transforms'
-          : group === 'insights'
-            ? 'lineage'
-            : 'data-streams';
+          : group === 'audiences' || group === 'profiles' || group === 'actions'
+            ? 'audiences'
+            : group === 'insights'
+              ? 'lineage'
+              : 'data-streams';
     addItem({
       id: edge.id,
       kind: edge.kind === 'relationship' ? 'relationship' : (next?.kind ?? 'external'),
@@ -507,7 +532,10 @@ export function analyzeImpact(
     objects: 3,
     relationships: 4,
     insights: 5,
-    gaps: 6,
+    audiences: 6,
+    profiles: 7,
+    actions: 8,
+    gaps: 9,
   };
   items.sort((left, right) =>
     order[left.group] - order[right.group]

@@ -951,6 +951,22 @@ html[data-theme='dark'] .dcat-mark {
     border-left: 3px solid var(--color-brand);
   }
 
+  .lineage-node-segment,
+  .lineage-node-graph {
+    border-left: 3px solid var(--color-success);
+  }
+
+  .lineage-node-identity {
+    border-left: 3px solid var(--color-brand);
+  }
+
+  .lineage-node-activation,
+  .lineage-node-target,
+  .lineage-node-dataaction,
+  .lineage-node-actiontarget {
+    border-left: 3px solid var(--color-warning);
+  }
+
   .lineage-node-external {
     border-color: var(--color-danger);
     border-left: 3px solid var(--color-danger);

@@ -511,7 +511,7 @@ describe('OrgConnections connect wizard', () => {
     expect(await screen.findByText('No authenticated orgs yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh org list' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Connect org' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Re-check CLI' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refresh status' })).toBeDisabled();
     expect(screen.getByLabelText('Org alias')).toBeDisabled();
     expect(screen.getByLabelText(/Sandbox instance URL/)).toBeDisabled();
     expect(screen.getByText(/Demo mode runs on labelled sample data/)).toBeInTheDocument();

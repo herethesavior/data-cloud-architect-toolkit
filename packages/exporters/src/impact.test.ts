@@ -53,6 +53,34 @@ describe('change impact analysis', () => {
     expect(result.items.every((item) => item.hop === 1 || item.group === 'gaps')).toBe(true);
   });
 
+  it('traces audiences, profiles/graphs, and actions downstream of a DMO', () => {
+    const result = analyzeImpact(demoInventory, target('dmo:Account_DMO__dlm'), {
+      direction: 'downstream',
+      depth: 'all',
+    });
+    const kinds = new Set(result.items.map((item) => item.kind));
+    expect(kinds.has('segment')).toBe(true);
+    expect(kinds.has('activation')).toBe(true);
+    expect(kinds.has('graph')).toBe(true);
+    expect(kinds.has('dataaction')).toBe(true);
+    expect(kinds.has('actiontarget')).toBe(true);
+    const groups = new Set(result.items.map((item) => item.group));
+    expect(groups.has('audiences')).toBe(true);
+    expect(groups.has('profiles')).toBe(true);
+    expect(groups.has('actions')).toBe(true);
+    // New-family flow items point at the audiences explorer, never carry
+    // cardinality, and identity inputs show up upstream of the unified path.
+    const audienceItems = result.items.filter((item) => item.explorer === 'audiences');
+    expect(audienceItems.length).toBeGreaterThan(0);
+    expect(audienceItems.every((item) => item.cardinality === null)).toBe(true);
+
+    const fromDlo = analyzeImpact(demoInventory, target('dlo:Account_DLO__dll'), {
+      direction: 'downstream',
+      depth: 'all',
+    });
+    expect(fromDlo.items.some((item) => item.kind === 'identity' && item.group === 'profiles')).toBe(true);
+  });
+
   it('only claims an exact field dependency when the snapshot names that field', () => {
     const mapped = analyzeImpact(demoInventory, target('field:dlo:Account_DLO__dll:Industry'), {
       direction: 'downstream',

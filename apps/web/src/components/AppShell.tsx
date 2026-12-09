@@ -27,6 +27,7 @@ const pageIcons: Record<Page, IconName> = {
   mappings: 'route',
   'data-streams': 'stream',
   'data-transforms': 'sparkles',
+  audiences: 'layers',
   erd: 'graph',
   lineage: 'route',
   'change-impact': 'shield',
@@ -251,7 +252,11 @@ export function AppShell({
 
   const selectSearchResult = (result: CommandResult) => {
     setPaletteOpen(false);
-    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform' || result.kind === 'mapping') {
+    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform'
+      || result.kind === 'mapping' || result.kind === 'insight' || result.kind === 'segment'
+      || result.kind === 'activation' || result.kind === 'activation-target'
+      || result.kind === 'identity-resolution' || result.kind === 'data-graph'
+      || result.kind === 'data-action' || result.kind === 'data-action-target') {
       onSelectSearchResult(result);
     } else {
       setMetadataResult(result);

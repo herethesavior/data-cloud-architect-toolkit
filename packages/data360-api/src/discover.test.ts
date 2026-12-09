@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CliError } from '@dcat/salesforce-cli';
 import {
+  activationsJson,
+  activationTargetsJson,
   calculatedInsightsJson,
   connectorCatalogJson,
   connectorConnectionsJson,
@@ -12,12 +14,17 @@ import {
   dmoRelationshipsJson,
   dmosJson,
   dmosOffsetPage2Json,
+  dataActionsJson,
+  dataActionTargetsJson,
+  dataGraphsJson,
   forbiddenRestOutput,
+  identityResolutionsJson,
   malformedApiJson,
   mappingNotFoundOutput,
   mappingsJson,
   paginatedDlosPage1Json,
   paginatedDlosPage2Json,
+  segmentsJson,
   unsupportedRestOutput,
   versionsJson,
 } from '@dcat/test-fixtures';
@@ -30,12 +37,20 @@ import {
   buildDataTransformPath,
   buildDmoRelationshipsPath,
   buildFamilyPath,
+  buildIdentityResolutionPath,
+  buildActivationPath,
+  buildActivationTargetPath,
+  buildDataActionPath,
+  buildDataActionTargetPath,
+  buildDataGraphMetadataPath,
   buildMappingPath,
+  buildSegmentPath,
   DATA_SPACE_PAGE_SIZE,
   DATA_STREAM_PAGE_SIZE,
   DLO_PAGE_SIZE,
   DMO_PAGE_SIZE,
   RELATIONSHIP_REQUEST_PAGE_SIZE,
+  SEGMENT_PAGE_SIZE,
 } from './endpoints.ts';
 
 const org = demoOrgs[0]!;
@@ -71,6 +86,18 @@ function fakeCliAtVersion(
     ])),
     [`${versionBase}/data-streams?limit=10`]: dataStreamsJson,
     [`${versionBase}/calculated-insights?batchSize=50&offset=0`]: calculatedInsightsJson,
+    [buildSegmentPath(version, 'default')]: segmentsJson,
+    [buildSegmentPath(version, 'sales_space')]: JSON.stringify({ segments: [], totalSize: 0, batchSize: 50, offset: 0 }),
+    [buildActivationPath(version, null)]: activationsJson,
+    [buildActivationPath(version, 'sales_space')]: activationsJson,
+    [buildActivationTargetPath(version)]: activationTargetsJson,
+    [buildIdentityResolutionPath(version, null)]: identityResolutionsJson,
+    [buildIdentityResolutionPath(version, 'sales_space')]: identityResolutionsJson,
+    [buildDataGraphMetadataPath(version, 'default')]: dataGraphsJson,
+    [buildDataGraphMetadataPath(version, 'sales_space')]: JSON.stringify({ dataGraphMetadata: [] }),
+    [buildDataActionPath(version, 'default')]: dataActionsJson,
+    [buildDataActionPath(version, 'sales_space')]: JSON.stringify({ dataActions: [] }),
+    [buildDataActionTargetPath(version)]: dataActionTargetsJson,
     [buildConnectorCatalogPath(version)]: connectorCatalogJson,
     [buildConnectorConnectionsPath(version, 'SalesforceDotCom')]: connectorConnectionsJson,
     [buildFamilyPath('data-transforms', version)]: dataTransformsJson,
@@ -146,7 +173,35 @@ describe('live Data 360 discovery', () => {
     expect(inventory.dataTransforms).toHaveLength(1);
     expect(inventory.calculatedInsights).toHaveLength(1);
     expect(inventory.calculatedInsights[0]?.sources).toEqual(['Account_DMO__dlm', 'Contact_DMO__dlm']);
-    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(8).fill('available'));
+    expect(inventory.segments).toHaveLength(1);
+    expect(inventory.segments[0]).toMatchObject({ apiName: 'Engaged_Accounts_Segment', segmentOnApiName: 'Account_DMO__dlm' });
+    expect(inventory.activations).toHaveLength(2);
+    expect(inventory.activationTargets).toHaveLength(1);
+    expect(inventory.identityResolutions).toHaveLength(1);
+    expect(inventory.identityResolutions[0]).toMatchObject({
+      rulesetId: 'rs-001',
+      objectApiName: 'Account_DLO__dll',
+      reconciliationRules: [{ unifiedDmoName: 'UnifiedAccountContact_DMO__dlm' }],
+    });
+    expect(inventory.dataGraphs).toHaveLength(1);
+    expect(inventory.dataGraphs[0]).toMatchObject({
+      developerName: 'Account_Engagement_Graph',
+      memberDmoName: 'Account_DMO__dlm',
+      relatedObjectNames: ['Contact_DMO__dlm'],
+    });
+    expect(inventory.dataActions).toHaveLength(1);
+    expect(inventory.dataActions[0]).toMatchObject({
+      developerName: 'Account_Engagement_Action',
+      sources: [{ objectName: 'Account_DMO__dlm' }],
+      targetNames: ['Email_Send_Target'],
+      dataGraphNames: ['Account_Engagement_Graph'],
+    });
+    expect(inventory.dataActionTargets).toHaveLength(1);
+    expect(inventory.dataActionTargets[0]).toMatchObject({ apiName: 'Email_Send_Target', type: 'Email' });
+    expect('config' in inventory.dataActionTargets[0]!).toBe(false);
+    expect(JSON.stringify(inventory.dataActions)).not.toContain('SENTINEL');
+    expect(JSON.stringify(inventory.dataActionTargets)).not.toContain('SENTINEL');
+    expect(inventory.capabilities.map((capability) => capability.status)).toEqual(Array(15).fill('available'));
     expect(inventory.warnings).toHaveLength(0);
     expect(pathCalls(cli, `${base}/data-model-object-mappings`)).toBe(0);
     for (const path of mappingPaths) expect(pathCalls(cli, path)).toBe(1);
@@ -453,7 +508,7 @@ describe('live Data 360 discovery', () => {
       sourceConnectorLabel: null,
       sourceConnectionLabel: null,
     });
-    expect(inventory.capabilities).toHaveLength(8);
+    expect(inventory.capabilities).toHaveLength(15);
     expect(inventory.warnings.filter((warning) => warning.family === 'stream-enrichment')).toHaveLength(2);
   });
 
@@ -485,12 +540,21 @@ describe('live Data 360 discovery', () => {
       [`${base}/data-streams?limit=10`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [buildFamilyPath('data-transforms', '65.0')]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
       [`${base}/calculated-insights?batchSize=50&offset=0`]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      // Data Spaces failed too, so segments falls back to one unscoped chain.
+      [buildSegmentPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildActivationPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildActivationTargetPath('65.0')]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildIdentityResolutionPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildDataGraphMetadataPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildDataActionPath('65.0', null)]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
+      [buildDataActionTargetPath('65.0')]: new CliError('COMMAND_FAILED', `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`),
     });
     const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
 
     expect(inventory.capabilities.slice(1).every((capability) => capability.status === 'unsupported')).toBe(true);
     expect(inventory.capabilities[1]?.message).toMatch(/Data 360 is not enabled for this user or org/);
-    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(7);
+    // 6 core families + insights + segment/activation/identity/graph/action unscoped chains + both target lists.
+    expect(inventory.warnings.filter((warning) => warning.code === 'UNSUPPORTED')).toHaveLength(14);
     expect(inventory.warnings.every((warning) => warning.severity !== 'error')).toBe(true);
     expect(pathCalls(cli, `${base}/data-spaces?limit=100`)).toBe(1);
   });
@@ -511,9 +575,42 @@ describe('live Data 360 discovery', () => {
     // Every other family still loads.
     expect(inventory.dmos.length).toBeGreaterThan(0);
     expect(inventory.dataTransforms.length).toBeGreaterThan(0);
+    // Optional families are quiet: unsupported on an old bridge is info.
     expect(inventory.warnings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'warning' }),
+      expect.objectContaining({ family: 'calculated-insights', code: 'UNSUPPORTED', severity: 'info' }),
     ]));
+  });
+
+  it('issues zero optional requests when optional families are turned off', async () => {
+    const cli = fakeCli();
+    const inventory = await discoverInventory({
+      cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' },
+      includeOptionalFamilies: false,
+    });
+
+    const calls = vi.mocked(cli.restGet).mock.calls.map(([, path]) => path as string);
+    for (const marker of [
+      '/calculated-insights', '/segments', '/activations', '/activation-targets',
+      '/identity-resolutions', '/data-graphs', '/data-actions', '/data-action-targets',
+    ]) {
+      expect(calls.some((path) => path.includes(marker)), marker).toBe(false);
+    }
+    expect(inventory.calculatedInsights).toEqual([]);
+    expect(inventory.segments).toEqual([]);
+    expect(inventory.activations).toEqual([]);
+    expect(inventory.activationTargets).toEqual([]);
+    expect(inventory.identityResolutions).toEqual([]);
+    expect(inventory.dataGraphs).toEqual([]);
+    expect(inventory.dataActions).toEqual([]);
+    expect(inventory.dataActionTargets).toEqual([]);
+    for (const family of [
+      'calculated-insights', 'segments', 'activations', 'activation-targets',
+      'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+    ] as const) {
+      const capability = inventory.capabilities.find((entry) => entry.family === family);
+      expect(capability, family).toMatchObject({ status: 'not-started', message: 'Turned off in Settings' });
+    }
+    expect(inventory.dmos.length).toBeGreaterThan(0);
   });
 
   it('reports malformed responses as errors instead of inventing empty results', async () => {
@@ -730,6 +827,211 @@ describe('measured page sizes: request-count table (Phase A6.1)', () => {
     expect(fetched.entries).toHaveLength(total);
     expect(cli.calls).toHaveLength(Math.max(1, Math.ceil(total / RELATIONSHIP_REQUEST_PAGE_SIZE)));
     expect(fetched.warnings).toEqual([]);
+  });
+
+  function syntheticSegmentCli(rowsBySpace: Record<string, number>): { calls: string[]; restGet: RestClient['restGet'] } {
+    const calls: string[] = [];
+    return {
+      calls,
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const space = url.searchParams.get('dataspace') ?? 'default';
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? SEGMENT_PAGE_SIZE);
+        const total = rowsBySpace[space] ?? 0;
+        const records = Array.from(
+          { length: Math.max(0, Math.min(batchSize, total - offset)) },
+          (_, index) => ({ apiName: `Segment_${space}_${offset + index}`, dataSpace: space }),
+        );
+        return JSON.stringify({ segments: records, totalSize: total, batchSize, offset });
+      },
+    };
+  }
+
+  it.each([0, 10, 50, 100, 500, 1000, 10000])('segments: %i rows in one space uses max(1, ceil(N/50)) requests', async (total) => {
+    const cli = syntheticSegmentCli({ default: total });
+    const fetched = await fetchCollection(
+      cli, org.alias, buildSegmentPath('65.0', 'default'), 'segments', 1000, SEGMENT_PAGE_SIZE,
+    );
+    expect(fetched.entries).toHaveLength(total);
+    expect(cli.calls).toHaveLength(Math.max(1, Math.ceil(total / SEGMENT_PAGE_SIZE)));
+    expect(fetched.warnings).toEqual([]);
+  });
+
+  function syntheticOffsetCli(total: number, envelopeKey: string): { calls: string[]; restGet: RestClient['restGet'] } {
+    const calls: string[] = [];
+    return {
+      calls,
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? 50);
+        const records = Array.from(
+          { length: Math.max(0, Math.min(batchSize, total - offset)) },
+          (_, index) => ({ id: `row-${offset + index}`, name: `Row ${offset + index}` }),
+        );
+        return JSON.stringify({ [envelopeKey]: records, batchSize, offset });
+      },
+    };
+  }
+
+  it.each([0, 10, 50, 100, 500, 1000, 10000])('activations/targets: %i rows uses floor(N/50)+1 requests (no total)', async (total) => {
+    const activations = syntheticOffsetCli(total, 'activations');
+    const fetchedActivations = await fetchCollection(
+      activations, org.alias, buildActivationPath('65.0', null), 'activations', 1000, 50,
+    );
+    expect(fetchedActivations.entries).toHaveLength(total);
+    expect(activations.calls).toHaveLength(Math.floor(total / 50) + 1);
+
+    const targets = syntheticOffsetCli(total, 'activationTargets');
+    const fetchedTargets = await fetchCollection(
+      targets, org.alias, buildActivationTargetPath('65.0'), 'activation-targets', 1000, 50,
+    );
+    expect(fetchedTargets.entries).toHaveLength(total);
+    expect(targets.calls).toHaveLength(Math.floor(total / 50) + 1);
+  });
+
+  it('segments: OUTPUT_LIMIT above 10 rows steps the ladder down, retries the same offset, and loses no rows', async () => {
+    const total = 38;
+    const calls: string[] = [];
+    const cli: RestClient = {
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? SEGMENT_PAGE_SIZE);
+        if (batchSize > 10) {
+          throw new CliError('COMMAND_FAILED', 'Salesforce CLI output exceeded the safe size limit');
+        }
+        const records = Array.from(
+          { length: Math.max(0, Math.min(batchSize, total - offset)) },
+          (_, index) => ({ apiName: `Segment_L${offset + index}`, dataSpace: 'default' }),
+        );
+        return JSON.stringify({ segments: records, totalSize: total, batchSize, offset });
+      },
+    };
+
+    const fetched = await fetchCollection(
+      cli, org.alias, buildSegmentPath('65.0', 'default'), 'segments', 1000, SEGMENT_PAGE_SIZE,
+    );
+    expect(fetched.entries).toHaveLength(total);
+    expect(new Set(fetched.entries.map((entry) => (entry as { apiName: string }).apiName)).size).toBe(total);
+    // Exactly one reduction notice for the whole family.
+    expect(fetched.warnings).toEqual([
+      'Page size was reduced after a response was too large or timed out; loading continues with smaller pages.',
+    ]);
+    // 50 and 25 overflowed at offset 0; 10 succeeded there and beyond.
+    const sizes = calls.map((path) => new URL(path, 'https://dcat.local').searchParams.get('batchSize'));
+    const offsets = calls.map((path) => new URL(path, 'https://dcat.local').searchParams.get('offset'));
+    expect(sizes.slice(0, 3)).toEqual(['50', '25', '10']);
+    expect(offsets.slice(0, 3)).toEqual(['0', '0', '0']);
+  });
+
+  it('segments: reports 38 but returns 37 rows across pages (count-gap scenario)', async () => {
+    const cli: RestClient = {
+      restGet: async (_alias, path) => {
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const batchSize = Number(url.searchParams.get('batchSize') ?? SEGMENT_PAGE_SIZE);
+        // 37 records exist; the envelope reports 38.
+        const records = Array.from(
+          { length: Math.max(0, Math.min(batchSize, 37 - offset)) },
+          (_, index) => ({ apiName: `Seg_G${offset + index}`, dataSpace: 'default' }),
+        );
+        return JSON.stringify({ segments: records, totalSize: 38, batchSize, offset });
+      },
+    };
+    const fetched = await fetchCollection(
+      cli, org.alias, buildSegmentPath('65.0', 'default'), 'segments', 1000, SEGMENT_PAGE_SIZE,
+    );
+    expect(fetched.entries).toHaveLength(37);
+  });
+
+  it('segments: a three-space org walks every space exactly once', async () => {
+    const cli = syntheticSegmentCli({ default: 10, sales_space: 60, support_space: 5 });
+    const merged: unknown[] = [];
+    for (const space of ['default', 'sales_space', 'support_space']) {
+      const fetched = await fetchCollection(
+        cli, org.alias, buildSegmentPath('65.0', space), 'segments', 1000, SEGMENT_PAGE_SIZE,
+      );
+      merged.push(...fetched.entries);
+    }
+    expect(merged).toHaveLength(75);
+    // 10 -> 1 page, 60 -> 2 pages, 5 -> 1 page.
+    expect(cli.calls).toHaveLength(4);
+  });
+
+  it('segments: a two-space org walks each space once and merges every row', async () => {
+    const cli = syntheticSegmentCli({ default: 30, sales_space: 70 });
+    const merged: unknown[] = [];
+    for (const space of ['default', 'sales_space']) {
+      const fetched = await fetchCollection(
+        cli, org.alias, buildSegmentPath('65.0', space), 'segments', 1000, SEGMENT_PAGE_SIZE,
+      );
+      merged.push(...fetched.entries);
+    }
+    expect(merged).toHaveLength(100);
+    // 30 rows fit one page; 70 rows need two. No chain is replayed.
+    expect(cli.calls).toHaveLength(3);
+  });
+
+  function syntheticActionCli(total: number, serverPageSize: number | null): { calls: string[]; restGet: RestClient['restGet'] } {
+    const calls: string[] = [];
+    return {
+      calls,
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        const url = new URL(path, 'https://dcat.local');
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        const take = serverPageSize === null ? total : Math.min(serverPageSize, Math.max(0, total - offset));
+        const rows = Array.from(
+          { length: Math.max(0, take) },
+          (_, index) => ({ developerName: `Action_${offset + index}`, dataActionStatus: 'Active' }),
+        );
+        const hasMore = serverPageSize !== null && offset + rows.length < total;
+        return JSON.stringify({
+          dataActions: rows,
+          currentPageUrl: path,
+          ...(hasMore
+            ? { nextPageUrl: `/services/data/v65.0/ssot/data-actions?offset=${offset + rows.length}` }
+            : {}),
+        });
+      },
+    };
+  }
+
+  it.each([0, 10, 50, 100, 500, 1000])('data actions (non-paging server): %i rows uses exactly 1 request', async (total) => {
+    const cli = syntheticActionCli(total, null);
+    const fetched = await fetchCollection(cli, org.alias, buildDataActionPath('65.0', null), 'data-actions', 1000);
+    expect(fetched.entries).toHaveLength(total);
+    expect(cli.calls).toHaveLength(1);
+    expect(fetched.warnings).toEqual([]);
+  });
+
+  it.each([0, 10, 50, 100, 500, 1000])('data actions (server paging at 20): %i rows uses ceil(N/20) requests', async (total) => {
+    const cli = syntheticActionCli(total, 20);
+    const fetched = await fetchCollection(cli, org.alias, buildDataActionPath('65.0', null), 'data-actions', 1000);
+    expect(fetched.entries).toHaveLength(total);
+    expect(cli.calls).toHaveLength(Math.max(1, Math.ceil(total / 20)));
+  });
+
+  it('data actions: an empty first response carrying nextPageUrl stops after one request', async () => {
+    const calls: string[] = [];
+    const cli: RestClient = {
+      restGet: async (_alias, path) => {
+        calls.push(path);
+        return JSON.stringify({
+          dataActions: [],
+          nextPageUrl: '/services/data/v65.0/ssot/data-actions?offset=20',
+        });
+      },
+    };
+    const fetched = await fetchCollection(cli, org.alias, buildDataActionPath('65.0', null), 'data-actions', 1000);
+    expect(fetched.entries).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    expect(fetched.warnings.some((warning) => warning.startsWith('Salesforce returned an empty page'))).toBe(true);
   });
 
   it('completes a 10,000-row family past the old 1,000-page cap when the page size shrank', async () => {

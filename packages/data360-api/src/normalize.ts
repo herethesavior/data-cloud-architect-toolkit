@@ -1,8 +1,15 @@
 import type {
+  Activation,
+  ActivationTarget,
   CalculatedInsight,
+  DataAction,
+  DataActionTarget,
+  DataGraph,
+  Segment,
   DataField,
   DataLakeObject,
   DataMapping,
+  IdentityResolution,
   DataModelObject,
   DataSpace,
   DataStream,
@@ -44,7 +51,7 @@ export function parseJsonResponse(raw: string, label: string): unknown {
   }
 }
 
-const ENVELOPE_KEYS = ['records', 'items', 'results', 'entities', 'values', 'dataSpaces', 'spaces', 'dlos', 'dataLakeObjects', 'dmos', 'dataModelObject', 'dataModelObjects', 'relationships', 'mappings', 'dataModelObjectMappings', 'objectSourceTargetMaps', 'dataStreams', 'streams', 'dataTransforms', 'transforms', 'runs', 'runHistory', 'transformRuns', 'executions', 'connectorInfoList', 'connections'];
+const ENVELOPE_KEYS = ['records', 'items', 'results', 'entities', 'values', 'dataSpaces', 'spaces', 'dlos', 'dataLakeObjects', 'dmos', 'dataModelObject', 'dataModelObjects', 'relationships', 'mappings', 'dataModelObjectMappings', 'objectSourceTargetMaps', 'dataStreams', 'streams', 'dataTransforms', 'transforms', 'runs', 'runHistory', 'transformRuns', 'executions', 'segments', 'activations', 'activationTargets', 'identityResolutions', 'dataGraphMetadata', 'dataActions', 'dataActionTargets', 'connectorInfoList', 'connections'];
 const CONTAINER_KEYS = ['result', 'data', 'response', 'payload', 'collection'];
 
 /**
@@ -654,6 +661,415 @@ export function normalizeCalculatedInsights(
       lastRunStatus: firstString(entry, ['lastRunStatus', 'lastRunState']),
       lastRunAt: firstString(entry, ['lastRunDateTime', 'lastRunAt']),
       sources: insightSources(entry),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/**
+ * Segment definitions only, projected field by field: filter logic
+ * (`includeCriteria`, `parameters`), member counts, and creator/modifier
+ * identities are never copied into an inventory row.
+ */
+export function normalizeSegments(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<Segment> {
+  const entries = extractCollection(raw, 'Segments');
+  const items: Segment[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const apiName = firstString(entry, ['apiName', 'name', 'developerName']);
+    if (!apiName) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      apiName,
+      displayName: firstString(entry, ['displayName', 'label']),
+      description: firstString(entry, ['description', 'desc']),
+      dataSpace: firstString(entry, ['dataSpace', 'dataSpaceName']),
+      segmentOnApiName: firstString(entry, ['segmentOnApiName', 'segmentOn']),
+      segmentStatus: firstString(entry, ['segmentStatus', 'status']),
+      segmentType: firstString(entry, ['segmentType', 'type']),
+      publishStatus: firstString(entry, ['publishStatus']),
+      publishInterval: firstString(entry, ['publishInterval']),
+      lookbackPeriod: firstString(entry, ['lookbackPeriod']),
+      lastPublishedEndDateTime: firstString(entry, ['lastPublishedEndDateTime']),
+      segmentMembershipTable: firstString(entry, ['segmentMembershipTable']),
+      marketSegmentId: firstString(entry, ['marketSegmentId']),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/**
+ * Activation definitions only: the segment it activates and the target it
+ * sends to, by name/id. Creator/modifier identities are never copied, and
+ * record data is never requested.
+ */
+export function normalizeActivations(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<Activation> {
+  const entries = extractCollection(raw, 'Activations');
+  const items: Activation[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = firstString(entry, ['id', 'Id']);
+    const developerName = firstString(entry, ['developerName', 'apiName']);
+    const name = firstString(entry, ['name', 'label']);
+    if (!id && !developerName && !name) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      id,
+      name,
+      developerName,
+      status: firstString(entry, ['status', 'activationStatus']),
+      activationType: firstString(entry, ['activationType', 'type']),
+      processingType: firstString(entry, ['processingType']),
+      refreshType: firstString(entry, ['refreshType']),
+      lastPublishStatus: firstString(entry, ['lastPublishStatus']),
+      dataSpaceName: firstString(entry, ['dataSpaceName', 'dataSpace']),
+      segmentApiName: firstString(entry, ['segmentApiName']),
+      segmentId: firstString(entry, ['segmentId']),
+      marketSegmentId: firstString(entry, ['marketSegmentId']),
+      activationTargetId: firstString(entry, ['activationTargetId'])
+        ?? nestedString(entry, ['activationTarget', 'id']),
+      activationTargetName: firstString(entry, ['activationTargetName'])
+        ?? nestedString(entry, ['activationTarget', 'name']),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/** Activation Target definitions only; platform endpoint settings are never stored. */
+export function normalizeActivationTargets(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<ActivationTarget> {
+  const entries = extractCollection(raw, 'Activation Targets');
+  const items: ActivationTarget[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = firstString(entry, ['id', 'Id']);
+    const name = firstString(entry, ['name', 'label', 'apiName']);
+    if (!id && !name) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      id,
+      name,
+      description: firstString(entry, ['description', 'desc']),
+      platformName: firstString(entry, ['platformName']),
+      platformType: firstString(entry, ['platformType', 'type']),
+      status: firstString(entry, ['status']),
+      dataSpaceName: firstString(entry, ['dataSpaceName', 'dataSpace']),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+function namesFromRows(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const names: string[] = [];
+  for (const entry of value) {
+    const name = isRecord(entry)
+      ? firstString(entry, ['name', 'fieldName', 'apiName', 'developerName'])
+      : asString(entry);
+    if (name) names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Identity Resolution rulesets only: source objects, match criteria names,
+ * and reconciliation targets. Profile counts, consolidation rates, and
+ * filters are never copied into an inventory row.
+ */
+export function normalizeIdentityResolutions(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<IdentityResolution> {
+  const entries = extractCollection(raw, 'Identity Resolutions');
+  const items: IdentityResolution[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = firstString(entry, ['id', 'Id']);
+    const rulesetId = firstString(entry, ['rulesetId']);
+    const label = firstString(entry, ['label', 'name']);
+    if (!id && !rulesetId && !label) {
+      skipped += 1;
+      continue;
+    }
+
+    const matchRules: IdentityResolution['matchRules'] = [];
+    if (Array.isArray(entry.matchRules)) {
+      for (const rule of entry.matchRules) {
+        if (!isRecord(rule)) continue;
+        const criteria: IdentityResolution['matchRules'][number]['criteria'] = [];
+        if (Array.isArray(rule.criteria)) {
+          for (const criterion of rule.criteria) {
+            if (!isRecord(criterion)) continue;
+            const entityName = firstString(criterion, ['entityName']);
+            const fieldName = firstString(criterion, ['fieldName']);
+            if (!entityName && !fieldName) continue;
+            criteria.push({
+              entityName,
+              fieldName,
+              matchMethodType: firstString(criterion, ['matchMethodType', 'matchMethod']),
+            });
+          }
+        }
+        matchRules.push({ label: firstString(rule, ['label', 'name']), criteria });
+      }
+    }
+
+    const reconciliationRules: IdentityResolution['reconciliationRules'] = [];
+    if (Array.isArray(entry.reconciliationRules)) {
+      for (const rule of entry.reconciliationRules) {
+        if (!isRecord(rule)) continue;
+        reconciliationRules.push({
+          entityName: firstString(rule, ['entityName']),
+          ruleType: firstString(rule, ['ruleType', 'type']),
+          linkDmoName: firstString(rule, ['linkDmoName']),
+          unifiedDmoName: firstString(rule, ['unifiedDmoName']),
+          fieldNames: namesFromRows(rule.fields ?? rule.fieldNames),
+          sourceNames: namesFromRows(rule.sources ?? rule.sourceNames),
+        });
+      }
+    }
+
+    items.push({
+      id,
+      rulesetId,
+      label,
+      dataSpaceName: firstString(entry, ['dataSpaceName', 'dataSpace']),
+      objectApiName: firstString(entry, ['objectApiName']),
+      secondaryDmo: firstString(entry, ['secondaryDmo', 'secondaryDmoApiName']),
+      configurationType: firstString(entry, ['configurationType']),
+      rulesetStatus: firstString(entry, ['rulesetStatus', 'status']),
+      lastJobStatus: firstString(entry, ['lastJobStatus']),
+      lastJobCompleted: firstString(entry, ['lastJobCompleted', 'lastJobCompletedDateTime']),
+      doesRunAutomatically: firstBoolean(entry, ['doesRunAutomatically', 'runAutomatically']),
+      isCaseSensitive: firstBoolean(entry, ['isCaseSensitive', 'caseSensitive']),
+      matchRules,
+      reconciliationRules,
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/**
+ * Data Graph definitions only. The bulky `fields[]`, criteria, and extended
+ * properties are discarded immediately; only participating object names
+ * survive. `relatedObjects[]` shape is unverified, so names are read
+ * defensively from the documented name keys and everything else ignored.
+ */
+export function normalizeDataGraphs(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<DataGraph> {
+  const entries = extractCollection(raw, 'Data Graphs');
+  const items: DataGraph[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const developerName = firstString(entry, ['developerName', 'apiName', 'name']);
+    if (!developerName) {
+      skipped += 1;
+      continue;
+    }
+    const dgObject = isRecord(entry.dgObject) ? entry.dgObject : null;
+    const relatedObjectNames: string[] = [];
+    const seenRelated = new Set<string>();
+    const related = dgObject?.relatedObjects;
+    if (Array.isArray(related)) {
+      for (const item of related) {
+        const name = isRecord(item)
+          ? firstString(item, ['developerName', 'name', 'objectName', 'memberDmoName'])
+          : asString(item);
+        if (!name || seenRelated.has(name)) continue;
+        seenRelated.add(name);
+        relatedObjectNames.push(name);
+      }
+    }
+    items.push({
+      developerName,
+      description: firstString(entry, ['description', 'desc']),
+      dataspaceName: firstString(entry, ['dataspaceName', 'dataSpaceName', 'dataSpace']),
+      status: firstString(entry, ['status']),
+      version: firstString(entry, ['version']),
+      primaryObjectName: firstString(entry, ['primaryObjectName']),
+      primaryObjectType: firstString(entry, ['primaryObjectType']),
+      memberDmoName: (dgObject ? firstString(dgObject, ['memberDmoName']) : null)
+        ?? firstString(entry, ['memberDmoName']),
+      relatedObjectNames,
+      idDmoName: firstString(entry, ['idDmoName'])
+        ?? (dgObject ? firstString(dgObject, ['idDmoName']) : null),
+      valuesDmoName: firstString(entry, ['valuesDmoName'])
+        ?? (dgObject ? firstString(dgObject, ['valuesDmoName']) : null),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+function uniqueNames(values: readonly (string | null | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const value of values) {
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    names.push(value);
+  }
+  return names;
+}
+
+/**
+ * Data Action definitions only: source objects/types, data graph names, and
+ * target names. Conditions (expressions and values), subscriber keys,
+ * external record identifiers, and projected fields are never copied.
+ */
+export function normalizeDataActions(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<DataAction> {
+  const entries = extractCollection(raw, 'Data Actions');
+  const items: DataAction[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const developerName = firstString(entry, ['developerName', 'apiName', 'name']);
+    if (!developerName) {
+      skipped += 1;
+      continue;
+    }
+
+    const sources: DataAction['sources'] = [];
+    if (Array.isArray(entry.dataActionSources)) {
+      for (const source of entry.dataActionSources) {
+        if (!isRecord(source)) continue;
+        const objectName = firstString(source, ['objectName', 'objectDevName']);
+        if (!objectName) continue;
+        sources.push({
+          objectName,
+          objectType: firstString(source, ['objectType', 'type']),
+          subscriptionModes: namesFromRows(source.subscriptionModes),
+        });
+      }
+    }
+
+    const dataGraphNames: (string | null)[] = [];
+    if (Array.isArray(entry.dataActionEnrichmentProperties)) {
+      for (const enrichment of entry.dataActionEnrichmentProperties) {
+        if (isRecord(enrichment)) dataGraphNames.push(firstString(enrichment, ['dataGraphApiName', 'dataGraphName']));
+      }
+    }
+    if (Array.isArray(entry.actionConditions)) {
+      for (const condition of entry.actionConditions) {
+        if (isRecord(condition)) dataGraphNames.push(firstString(condition, ['dataGraphName', 'dataGraphApiName']));
+      }
+    }
+
+    const targetNames: (string | null)[] = [];
+    if (Array.isArray(entry.dataActionTargets)) {
+      for (const target of entry.dataActionTargets) {
+        targetNames.push(isRecord(target)
+          ? firstString(target, ['apiName', 'developerName', 'name'])
+          : asString(target));
+      }
+    }
+
+    items.push({
+      developerName,
+      label: firstString(entry, ['masterLabel', 'label']),
+      description: firstString(entry, ['description', 'desc']),
+      dataActionStatus: firstString(entry, ['dataActionStatus', 'status']),
+      lastActionStatusDateTime: firstString(entry, ['lastActionStatusDateTime']),
+      lastActionStatusErrorCode: firstString(entry, ['lastActionStatusErrorCode']),
+      isRealTimeAction: firstBoolean(entry, ['isRealTimeAction', 'realTimeAction']),
+      dataSpace: firstString(entry, ['dataSpaceDevName', 'dataSpace', 'dataSpaceName']),
+      sources,
+      dataGraphNames: uniqueNames(dataGraphNames),
+      targetNames: uniqueNames(targetNames),
+      provenance: makeProvenance(context),
+    });
+  }
+
+  return { items, skipped };
+}
+
+/**
+ * Data Action Target definitions only (apiName/label/status/type). The
+ * `config` object — webhook endpoints, credentials, org ids — is never
+ * stored; the schema has no field for it.
+ */
+export function normalizeDataActionTargets(
+  raw: unknown,
+  context: NormalizeContext,
+): NormalizedCollection<DataActionTarget> {
+  const entries = extractCollection(raw, 'Data Action Targets');
+  const items: DataActionTarget[] = [];
+  let skipped = 0;
+
+  for (const entry of entries) {
+    if (!isRecord(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const apiName = firstString(entry, ['apiName', 'developerName', 'name']);
+    if (!apiName) {
+      skipped += 1;
+      continue;
+    }
+    items.push({
+      apiName,
+      label: firstString(entry, ['label', 'masterLabel']),
+      status: firstString(entry, ['status']),
+      type: firstString(entry, ['type']),
       provenance: makeProvenance(context),
     });
   }

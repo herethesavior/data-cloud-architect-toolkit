@@ -73,6 +73,13 @@ const FAMILY_FIELDS = {
   'data-streams': 'dataStreams',
   'data-transforms': 'dataTransforms',
   'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
+  activations: 'activations',
+  'activation-targets': 'activationTargets',
+  'identity-resolutions': 'identityResolutions',
+  'data-graphs': 'dataGraphs',
+  'data-actions': 'dataActions',
+  'data-action-targets': 'dataActionTargets',
 } as const satisfies Record<ResourceFamily, keyof InventorySnapshot>;
 
 function liveInventory(org: OrgSummary, label: string): InventorySnapshot {
@@ -272,6 +279,30 @@ function bridgeStatus(state: HostedState, origin: string) {
   };
 }
 
+/** Bridges before the deferred families strip them from served snapshots entirely. */
+const OLD_BRIDGE_OPTIONAL_FAMILIES: readonly string[] = [
+  'calculated-insights', 'segments', 'activations', 'activation-targets',
+  'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+];
+
+function stripOptionalFamiliesForOldBridge(snapshot: InventorySnapshot, agentVersion: string | null): InventorySnapshot {
+  if (agentVersion && compareVersions(agentVersion, '0.4.0') >= 0) return snapshot;
+  const older = structuredClone(snapshot);
+  for (const field of OLD_BRIDGE_OPTIONAL_FAMILIES.map((family) => FAMILY_FIELDS[family as keyof typeof FAMILY_FIELDS])) {
+    (older[field] as unknown[]) = [];
+  }
+  older.capabilities = older.capabilities.filter((capability) =>
+    !OLD_BRIDGE_OPTIONAL_FAMILIES.includes(capability.family));
+  if (older.progress) {
+    older.progress = {
+      ...older.progress,
+      families: older.progress.families.filter((family) =>
+        !OLD_BRIDGE_OPTIONAL_FAMILIES.includes(family.family)),
+    };
+  }
+  return older;
+}
+
 function resultFor(state: HostedState, operation: RelayOperation): unknown {
   switch (operation.operation) {
     case 'cli.status':
@@ -298,11 +329,16 @@ function resultFor(state: HostedState, operation: RelayOperation): unknown {
       if (!state.orgs.some((entry) => entry.alias === org.alias)) state.orgs = [...state.orgs, org];
       return org;
     }
-    case 'inventory.get':
-      return state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
+    case 'inventory.get': {
+      const snapshot = state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
+      return stripOptionalFamiliesForOldBridge(snapshot, state.agentVersion);
+    }
     case 'inventory.start': {
       const scripted = state.inventorySequence?.[0];
-      const snapshot = scripted ?? state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
+      const snapshot = stripOptionalFamiliesForOldBridge(
+        scripted ?? state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO'),
+        state.agentVersion,
+      );
       state.inventories[operation.alias] = snapshot;
       return {
         sessionId: scripted?.progress?.sessionId ?? `e2e-${operation.alias}`,
@@ -313,7 +349,10 @@ function resultFor(state: HostedState, operation: RelayOperation): unknown {
       const lastIndex = (state.inventorySequence?.length ?? 1) - 1;
       state.inventoryStep = Math.min(state.inventoryStep + 1, lastIndex);
       const scripted = state.inventorySequence?.[state.inventoryStep];
-      const snapshot = scripted ?? state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
+      const snapshot = stripOptionalFamiliesForOldBridge(
+        scripted ?? state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO'),
+        state.agentVersion,
+      );
       state.inventories[operation.alias] = snapshot;
       return {
         sessionId: operation.sessionId ?? snapshot.progress?.sessionId ?? `e2e-${operation.alias}`,
@@ -578,35 +617,42 @@ async function startFakeBridge(page: Page, pairingCode: string): Promise<void> {
 
     const loop = async () => {
       while (!bridge.__dcatBridgeStop) {
-        const poll = await fetch('/api/relay/poll', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            agentToken: token,
-            version: '0.1.4',
-            cli: { installed: true, version: '2.116.6', error: null },
-          }),
-        });
-        if (!poll.ok) {
-          bridge.__dcatBridgeStopped = true;
-          return;
-        }
-        const payload = (await poll.json()) as { tasks?: Array<{ id: string; operation?: RelayOperation }> };
-        for (const task of payload.tasks ?? []) {
-          while (bridge.__dcatBridgeHold) {
-            await new Promise((resolve) => window.setTimeout(resolve, 50));
-          }
-          const result = task.operation?.operation === 'bridge.update'
-            ? { updated: true, restarting: true, message: 'Bridge updated and restarting.' }
-            : {};
-          await fetch('/api/relay/respond', {
+        try {
+          const poll = await fetch('/api/relay/poll', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
               agentToken: token,
-              response: { id: task.id, ok: true, result },
+              version: '0.1.4',
+              cli: { installed: true, version: '2.116.6', error: null },
             }),
           });
+          if (!poll.ok) {
+            if (poll.status === 401) break; // pairing reset: the real agent stops
+            // Like the real agent, back off and keep polling instead of dying on
+            // one transient failure.
+            await new Promise((resolve) => window.setTimeout(resolve, 250));
+            continue;
+          }
+          const payload = (await poll.json()) as { tasks?: Array<{ id: string; operation?: RelayOperation }> };
+          for (const task of payload.tasks ?? []) {
+            while (bridge.__dcatBridgeHold) {
+              await new Promise((resolve) => window.setTimeout(resolve, 50));
+            }
+            const result = task.operation?.operation === 'bridge.update'
+              ? { updated: true, restarting: true, message: 'Bridge updated and restarting.' }
+              : {};
+            await fetch('/api/relay/respond', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                agentToken: token,
+                response: { id: task.id, ok: true, result },
+              }),
+            });
+          }
+        } catch {
+          // Transient fetch failures must not kill the stand-in agent.
         }
         await new Promise((resolve) => window.setTimeout(resolve, 100));
       }
@@ -617,6 +663,8 @@ async function startFakeBridge(page: Page, pairingCode: string): Promise<void> {
 }
 
 test('hosted bridge pairs, connects an org, waits for every inventory family, and ends cleanly', async ({ page }) => {
+  // Fourteen progressive steps at the poll cadence exceed the default 30 s.
+  test.setTimeout(120_000);
   const state = createState('live');
   state.inventorySequence = progressiveInventorySnapshots(prodOrgFixture(), 'Production Account');
   const pageErrors = watchPageErrors(page);
@@ -646,7 +694,7 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Dashboard' }).click();
   await expect(page.getByText('Live org metadata')).toBeVisible();
   await expect(page.getByTestId('inventory-progress')).toContainText('Loading inventory in batches');
-  await expect(page.getByTestId('inventory-progress')).toContainText('Inventory complete', { timeout: 20_000 });
+  await expect(page.getByTestId('inventory-progress')).toContainText('Inventory complete', { timeout: 45_000 });
   await expect(page.getByRole('img', { name: 'Inventory still loading' })).toHaveCount(0);
   await expect(page.getByTestId('inventory-progress')).not.toContainText('more to load');
   await expect(page.getByTestId('inventory-progress')).not.toContainText('stopped');
@@ -659,7 +707,9 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
     expect.arrayContaining(['org.list', 'org.connect', 'inventory.start']),
   );
   expect(state.operationBodies).toContainEqual({ operation: 'org.connect', alias: 'prod-org' });
-  expect(state.operationBodies).toContainEqual({ operation: 'inventory.start', alias: 'prod-org' });
+  expect(state.operationBodies).toContainEqual({
+    operation: 'inventory.start', alias: 'prod-org', includeOptionalFamilies: true,
+  });
 
   // Connecting must feed the selection directly; a fresh `org.list` must not
   // become a blocking step before the dashboard can start its inventory load.
@@ -684,9 +734,15 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
     alias: 'prod-org',
     sessionId: 'e2e-prod-org',
     resume: false,
+    includeOptionalFamilies: true,
   });
   expect(state.request?.status).toBe('completed');
   expect(state.request?.error).toBeNull();
+  // The banner may settle on core completion while optional polls finish;
+  // wait until the mock has served the final snapshot.
+  await expect.poll(() => state.inventoryStep, { timeout: 30_000 }).toBe(
+    (state.inventorySequence?.length ?? 1) - 1,
+  );
   const finalResult = state.request?.result as { sessionId?: string; snapshot?: InventorySnapshot } | null | undefined;
   expect(finalResult?.sessionId).toBe('e2e-prod-org');
   expect(finalResult?.snapshot?.org.alias).toBe('prod-org');
@@ -701,6 +757,44 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 
+  await page.evaluate(() => {
+    (window as Window & { __dcatBridgeStop?: boolean }).__dcatBridgeStop = true;
+  });
+});
+
+test('hosted older bridge still loads core families and keeps optional families quiet', async ({ page }) => {
+  const state = createState('live');
+  state.agentVersion = '0.2.0';
+  state.latestVersion = '0.4.0';
+  const pageErrors = watchPageErrors(page);
+  await seedPreference(page, 'live');
+  await mockHostedWorker(page, state);
+  await page.goto('/');
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Org Connections' }).click();
+  await page.getByRole('button', { name: 'Create pairing code' }).click();
+  await startFakeBridge(page, 'PAIR12345678');
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await page.getByLabel('Org alias').fill('prod-org');
+  await page.getByRole('button', { name: 'Connect org' }).click();
+
+  await expect(page.locator('h1')).toHaveText('Dashboard');
+  // The update prompt still shows for the older bridge.
+  await expect(page.getByText(/update available|Update/i).first()).toBeVisible();
+  // Core families loaded from the snapshot despite the old bridge.
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'DLO Explorer' }).click();
+  await expect(page.getByRole('table', { name: 'DLO Explorer results' })).toBeVisible();
+
+  // The audiences page explains the older bridge instead of claiming empty families.
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Audiences & Profiles' }).click();
+  await expect(page.getByText('Segments are not available yet').first()).toBeVisible();
+  await expect(page.getByText(/bridge is too old/i).first()).toBeVisible();
+  await expect(page.getByText('None in this org')).toHaveCount(0);
+
+  state.request = null;
+  await expect.poll(() => state.request?.status ?? 'completed').not.toBe('running');
+  expect(pageErrors).toEqual([]);
   await page.evaluate(() => {
     (window as Window & { __dcatBridgeStop?: boolean }).__dcatBridgeStop = true;
   });
@@ -1108,7 +1202,7 @@ test('hosted demo stays fixture-backed, labelled, and gap-free', async ({ page }
   await page.goto('/orgs');
   await expect(page.getByText(/Demo mode runs on labelled sample data/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect org' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Re-check CLI' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Refresh status' })).toBeDisabled();
   await expect(page.getByText('SF CLI missing')).toHaveCount(0);
   await expect(page.getByText('Complete step 1 first')).toHaveCount(0);
   expect(state.pairCalls).toBe(0);

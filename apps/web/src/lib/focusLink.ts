@@ -16,9 +16,43 @@ const FOCUS_KINDS: FocusKind[] = [
   'transform',
   'mapping',
   'relationship',
+  'insight',
+  'segment',
+  'activation',
+  'activation-target',
+  'identity-resolution',
+  'data-graph',
+  'data-action',
+  'data-action-target',
   'lineage-node',
   'lineage-edge',
 ];
+
+/** Node-kind prefix in a lineage node id -> focus kind for the owning record. */
+const NODE_KIND_BY_PREFIX: Record<string, FocusKind> = {
+  segment: 'segment',
+  activation: 'activation',
+  target: 'activation-target',
+  identity: 'identity-resolution',
+  graph: 'data-graph',
+  dataaction: 'data-action',
+  actiontarget: 'data-action-target',
+  insight: 'insight',
+};
+
+/** Edge-id prefix -> focus kind of the record that owns the edge. */
+const EDGE_OWNER_BY_PREFIX: Record<string, FocusKind> = {
+  'segment-source': 'segment',
+  'activation-segment': 'activation',
+  'activation-target': 'activation',
+  'identity-input': 'identity-resolution',
+  'identity-output': 'identity-resolution',
+  'graph-input': 'data-graph',
+  'action-source': 'data-action',
+  'action-graph': 'data-action',
+  'action-target': 'data-action',
+  'insight-input': 'insight',
+};
 
 const FOCUS_KIND_SET = new Set<string>(FOCUS_KINDS);
 
@@ -35,6 +69,10 @@ export function pageForFocus(focus: FocusObject): Page {
   if (focus.kind === 'transform') return 'data-transforms';
   if (focus.kind === 'mapping') return 'mappings';
   if (focus.kind === 'relationship') return 'erd';
+  if (focus.kind === 'insight' || focus.kind === 'segment' || focus.kind === 'activation'
+    || focus.kind === 'activation-target' || focus.kind === 'identity-resolution'
+    || focus.kind === 'data-graph' || focus.kind === 'data-action'
+    || focus.kind === 'data-action-target') return 'audiences';
   return 'lineage';
 }
 
@@ -63,8 +101,16 @@ export function focusHref(page: Page, focus: FocusObject): string {
   return `${pagePath(page)}?${params.toString()}`;
 }
 
-const NODE_PREFIXES = ['connector:', 'stream:', 'dlo:', 'transform:', 'dmo:', 'external:'];
-const EDGE_PREFIXES = ['ingest:', 'mapping:', 'transform-input:', 'transform-output:', 'relationship:'];
+const NODE_PREFIXES = [
+  'connector:', 'stream:', 'dlo:', 'transform:', 'dmo:', 'external:',
+  'segment:', 'activation:', 'target:', 'identity:', 'graph:', 'dataaction:', 'actiontarget:', 'insight:',
+];
+const EDGE_PREFIXES = [
+  'ingest:', 'mapping:', 'transform-input:', 'transform-output:', 'relationship:',
+  'segment-source:', 'activation-segment:', 'activation-target:',
+  'identity-input:', 'identity-output:', 'graph-input:',
+  'action-source:', 'action-graph:', 'action-target:', 'insight-input:',
+];
 
 function startsWithAny(value: string, prefixes: string[]): boolean {
   return prefixes.some((prefix) => value.startsWith(prefix));
@@ -75,6 +121,17 @@ export function focusForLineageNode(node: LineageNode): FocusObject | null {
   if (node.kind === 'dlo' || node.kind === 'dmo') return { kind: node.kind, apiName: node.apiName };
   if (node.kind === 'stream') return { kind: 'stream', apiName: node.apiName };
   if (node.kind === 'transform') return { kind: 'transform', apiName: node.apiName };
+  const mapped = NODE_KIND_BY_PREFIX[node.kind];
+  return mapped ? { kind: mapped, apiName: node.apiName } : null;
+}
+
+/** Parse an owner record focus from a lineage/impact edge id, when unambiguous. */
+function focusForEdgeId(edgeId: string): FocusObject | null {
+  for (const [prefix, kind] of Object.entries(EDGE_OWNER_BY_PREFIX)) {
+    if (!edgeId.startsWith(`${prefix}:`)) continue;
+    const owner = edgeId.slice(prefix.length + 1).split(':')[0];
+    return owner ? { kind, apiName: owner } : null;
+  }
   return null;
 }
 
@@ -87,7 +144,8 @@ export function focusForLineageEdge(edge: LineageEdge): FocusObject | null {
     return stream ? { kind: 'stream', apiName: stream } : null;
   }
   const transform = /^transform-(?:input|output):([^:]+):/.exec(edge.id);
-  return transform?.[1] ? { kind: 'transform', apiName: transform[1] } : null;
+  if (transform?.[1]) return { kind: 'transform', apiName: transform[1] };
+  return focusForEdgeId(edge.id);
 }
 
 /** Focus the lineage node or edge that explains an impact result. */
@@ -130,6 +188,12 @@ export function focusForImpactItem(item: ImpactItem): FocusObject | null {
   }
   if (item.explorer === 'mappings') return { kind: 'mapping', apiName: item.id.replace(/^mapping:/, '') };
   if (item.explorer === 'erd') return { kind: 'relationship', apiName: item.id.replace(/^relationship:/, '') };
+  if (item.explorer === 'audiences') {
+    for (const [prefix, kind] of Object.entries(NODE_KIND_BY_PREFIX)) {
+      if (item.id.startsWith(`${prefix}:`)) return { kind, apiName: item.id.slice(prefix.length + 1) };
+    }
+    return focusForEdgeId(item.id);
+  }
   return null;
 }
 
@@ -144,9 +208,23 @@ export function familiesForFocusKind(kind: FocusKind): readonly ResourceFamily[]
   if (kind === 'stream') return ['data-streams'];
   if (kind === 'transform') return ['data-transforms'];
   if (kind === 'mapping') return ['mappings'];
-  // Relationships are derived from DMOs; lineage steps can come from any family.
+  if (kind === 'insight') return ['calculated-insights'];
+  if (kind === 'segment') return ['segments'];
+  if (kind === 'activation') return ['activations'];
+  if (kind === 'activation-target') return ['activation-targets'];
+  if (kind === 'identity-resolution') return ['identity-resolutions'];
+  if (kind === 'data-graph') return ['data-graphs'];
+  if (kind === 'data-action') return ['data-actions'];
+  if (kind === 'data-action-target') return ['data-action-targets'];
+  // Relationships are derived from DMOs; lineage steps can come from any family,
+  // and optional families only start after the core settles — a lineage focus
+  // must stay pending until they have had their chance to arrive.
   if (kind === 'relationship' || kind === 'dmo') return ['dmos'];
-  return ['dlos', 'dmos', 'mappings', 'data-streams', 'data-transforms'];
+  return [
+    'dlos', 'dmos', 'mappings', 'data-streams', 'data-transforms',
+    'calculated-insights', 'segments', 'activations', 'activation-targets',
+    'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets',
+  ];
 }
 
 /**

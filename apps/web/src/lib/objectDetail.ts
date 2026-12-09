@@ -15,6 +15,14 @@ export type FocusKind =
   | 'transform'
   | 'mapping'
   | 'relationship'
+  | 'insight'
+  | 'segment'
+  | 'activation'
+  | 'activation-target'
+  | 'identity-resolution'
+  | 'data-graph'
+  | 'data-action'
+  | 'data-action-target'
   | 'lineage-node'
   | 'lineage-edge';
 

@@ -191,6 +191,9 @@ export function OrgConnections({
       queryClient.getQueryData<BridgeStatus>(['bridge-status']),
       hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
     ),
+    // Demo mode never reads bridge status; a live-mode cache entry must not
+    // leak into the demo view or fire needless checks.
+    enabled: !demo,
     // In hosted live mode the App root is the single poller. A second observer
     // here would add overlapping liveness checks and could overwrite an explicit
     // Refresh status with a result that started before the click.
@@ -339,7 +342,7 @@ export function OrgConnections({
   // describe the previous mode after a switch.
   const liveMode = hosted && mode === 'live';
   // Hosted refresh reads the relay snapshot; local refresh re-runs the installed CLI.
-  const statusRefreshLabel = !demo && hosted ? 'Refresh status' : 'Re-check CLI';
+  const statusRefreshLabel = 'Refresh status';
   // The shared cache can briefly contain fixtures from a prior mode switch.
   const candidateOrgs = (orgsQuery.data ?? []).filter(
     (org) => !liveMode || org.source !== 'demo-fixture',
@@ -620,7 +623,7 @@ export function OrgConnections({
 
           {!demo && status && !hosted && !status.cli.installed ? (
             <div className="rounded-lg border border-line bg-surface-alt p-4 text-sm text-ink-soft">
-              <p>Install Salesforce CLI, then re-check.</p>
+              <p>Install Salesforce CLI, then refresh status.</p>
               <a className="mt-2 inline-flex items-center gap-1 font-medium text-brand underline underline-offset-2" href="https://developer.salesforce.com/docs/platform/salesforce-cli/guide/setup.html" target="_blank" rel="noopener noreferrer">
                 Installation guide <Icon name="arrowRight" size={14} />
               </a>
@@ -629,7 +632,7 @@ export function OrgConnections({
 
           {!demo && status?.cli.error ? (
             <p className="mt-3 text-sm text-warning">
-              {sanitizeDetail(status.cli.error, "Salesforce CLI is installed, but its version check failed. Re-check, or reinstall it if the problem continues.")}
+              {sanitizeDetail(status.cli.error, "Salesforce CLI is installed, but its version check failed. Refresh status, or reinstall it if the problem continues.")}
             </p>
           ) : null}
           {!demo && setupError ? <p className="mt-3 text-sm text-danger" role="alert">{setupError}</p> : null}

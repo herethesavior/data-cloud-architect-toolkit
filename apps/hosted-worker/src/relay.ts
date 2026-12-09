@@ -381,6 +381,33 @@ async function recoverUnpairedSession(env: Env, session: SessionRecord): Promise
   resetSessionRelay(session);
 }
 
+/**
+ * Tell the bridge about a workspace mode change so it can suspend (live →
+ * demo) or resume (demo → live) discovery instead of discarding progress.
+ * Fire-and-forget like cancellation: the mode already flipped server-side,
+ * and an unreachable bridge simply keeps its previous behavior.
+ */
+export async function queueModeChange(
+  env: Env,
+  session: SessionRecord,
+  mode: 'live' | 'demo',
+): Promise<void> {
+  const agentToken = session.relay.agentToken;
+  if (!agentToken) return;
+  try {
+    await relayFetch(env, agentToken, '/queue', {
+      agentToken,
+      sessionId: session.id,
+      requestId: `mode-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      operation: { operation: 'mode.set', mode },
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60_000,
+    });
+  } catch {
+    // Best-effort: the browser session already reflects the new mode.
+  }
+}
+
 /** Browser-owned cancellation used by both unpair and workspace mode changes. */
 export async function clearRelayRequest(env: Env, session: SessionRecord): Promise<void> {
   const agentToken = session.relay.agentToken;

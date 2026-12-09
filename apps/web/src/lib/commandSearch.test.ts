@@ -17,7 +17,15 @@ describe('global command search', () => {
       + demoInventory.dmos.length
       + demoInventory.dataStreams.length
       + demoInventory.mappings.length
-      + demoInventory.dataTransforms.length,
+      + demoInventory.dataTransforms.length
+      + demoInventory.calculatedInsights.length
+      + demoInventory.segments.length
+      + demoInventory.activations.length
+      + demoInventory.activationTargets.length
+      + demoInventory.identityResolutions.length
+      + demoInventory.dataGraphs.length
+      + demoInventory.dataActions.length
+      + demoInventory.dataActionTargets.length,
     );
     expect([...new Set(results.map((result) => result.kind))]).toEqual([
       'data-space',
@@ -26,6 +34,14 @@ describe('global command search', () => {
       'stream',
       'mapping',
       'transform',
+      'insight',
+      'segment',
+      'activation',
+      'activation-target',
+      'identity-resolution',
+      'data-graph',
+      'data-action',
+      'data-action-target',
     ]);
 
     const account = results.find((result) => result.apiName === 'Account_DLO__dll');

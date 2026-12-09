@@ -4,6 +4,8 @@ import { demoInventory } from '@dcat/test-fixtures';
 import {
   buildLineageGraph,
   buildLineageSvgLayout,
+  defaultVisibleKinds,
+  LINEAGE_NODE_SOFT_LIMIT,
   exportLineageJson,
   exportLineageMarkdown,
   exportLineageMermaid,
@@ -32,14 +34,22 @@ function cloneDemo(): InventorySnapshot {
 }
 
 describe('lineage graph model', () => {
-  it('joins all seven demo metadata families into one grounded graph', () => {
+  it('joins all demo metadata families into one grounded graph', () => {
     const graph = buildLineageGraph(demoInventory);
     expect(graph.org.alias).toBe('demo-uat');
     expect(graph.org.mode).toBe('demo');
-    expect(graph.nodes).toHaveLength(34);
-    expect(graph.edges).toHaveLength(49);
-    // One deliberate demo gap: Credit_Limit_Risk names a missing source.
-    expect(graph.gaps).toHaveLength(1);
+    // 34 pre-existing steps + 14 new-family steps + 3 new missing references.
+    expect(graph.nodes).toHaveLength(51);
+    // 49 pre-existing edges + 20 new-family edges (hand-counted per kind below).
+    expect(graph.edges).toHaveLength(69);
+    // Missing references: insight source, legacy segment source, missing
+    // activation segment, unified DMO, and missing action target. Plus the
+    // deliberately unreferenced Webhook_Target orphan.
+    expect(graph.gaps).toHaveLength(6);
+    expect(graph.gaps.filter((gap) => gap.severity === 'warning')).toHaveLength(5);
+    expect(graph.gaps).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'orphan', label: expect.stringContaining('Webhook Relay') }),
+    ]));
     expect(graph.dataSpaces).toEqual(['default', 'sales_space']);
 
     const byKind = (kind: string) => graph.nodes.filter((node) => node.kind === kind).length;
@@ -47,9 +57,16 @@ describe('lineage graph model', () => {
     expect(byKind('stream')).toBe(6);
     expect(byKind('dlo')).toBe(9);
     expect(byKind('transform')).toBe(5);
+    expect(byKind('identity')).toBe(1);
     expect(byKind('dmo')).toBe(8);
+    expect(byKind('graph')).toBe(1);
+    expect(byKind('dataaction')).toBe(2);
+    expect(byKind('actiontarget')).toBe(2);
     expect(byKind('insight')).toBe(2);
-    expect(byKind('external')).toBe(1);
+    expect(byKind('segment')).toBe(3);
+    expect(byKind('activation')).toBe(3);
+    expect(byKind('target')).toBe(2);
+    expect(byKind('external')).toBe(4);
 
     const edgeKinds = (kind: string) => graph.edges.filter((edge) => edge.kind === kind).length;
     expect(edgeKinds('ingestion')).toBe(12);
@@ -59,7 +76,64 @@ describe('lineage graph model', () => {
     expect(edgeKinds('relationship')).toBe(10);
     // Two sources on Account_Engagement_Score plus the missing Credit_Limit_Risk source.
     expect(edgeKinds('insight-input')).toBe(3);
-    expect(graph.nodes.every((node) => node.degree > 0)).toBe(true);
+    expect(edgeKinds('segment-source')).toBe(3);
+    expect(edgeKinds('activation-segment')).toBe(3);
+    expect(edgeKinds('activation-target')).toBe(3);
+    expect(edgeKinds('identity-input')).toBe(3);
+    expect(edgeKinds('identity-output')).toBe(1);
+    expect(edgeKinds('graph-input')).toBe(2);
+    expect(edgeKinds('action-source')).toBe(2);
+    expect(edgeKinds('action-graph')).toBe(1);
+    expect(edgeKinds('action-target')).toBe(2);
+    // Every node except the deliberate Webhook_Target orphan is referenced.
+    expect(graph.nodes.filter((node) => node.degree === 0).map((node) => node.apiName)).toEqual(['Webhook_Target']);
+    // Flow edges never carry cardinality; only relationship edges may.
+    expect(graph.edges.filter((edge) => edge.kind !== 'relationship')
+      .every((edge) => edge.cardinality === null)).toBe(true);
+  });
+
+  it('connects segments, activations, identity, graphs, and data actions with gaps for missing names', () => {
+    const graph = buildLineageGraph(demoInventory);
+    const edge = (kind: string, idPart: string) =>
+      graph.edges.find((candidate) => candidate.kind === kind && candidate.id.includes(idPart));
+
+    expect(edge('segment-source', 'Engaged_Accounts_Segment')).toMatchObject({
+      source: 'dmo:Account_DMO__dlm', target: 'segment:Engaged_Accounts_Segment', confidence: 'source',
+    });
+    expect(edge('segment-source', 'Legacy_Consent_Segment')).toMatchObject({ confidence: 'missing' });
+    expect(edge('activation-segment', 'Engagement_Email_Activation')).toMatchObject({
+      source: 'segment:Engaged_Accounts_Segment', confidence: 'source',
+    });
+    expect(edge('activation-segment', 'Legacy_Consent_Activation')).toMatchObject({ confidence: 'missing' });
+    expect(edge('activation-target', 'Engagement_Email_Activation')).toMatchObject({
+      source: 'activation:Engagement_Email_Activation', target: 'target:target-email-001', confidence: 'source',
+    });
+    expect(edge('identity-input', 'rs-001')).toMatchObject({
+      target: 'identity:rs-001', confidence: 'source',
+    });
+    expect(edge('identity-output', 'UnifiedAccountContact_DMO__dlm')).toMatchObject({
+      source: 'identity:rs-001', confidence: 'missing',
+    });
+    expect(graph.gaps).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: 'Unresolved OBJECT: UnifiedAccountContact_DMO__dlm' }),
+      expect.objectContaining({ label: 'Unresolved OBJECT: Missing_Segment' }),
+      expect.objectContaining({ label: 'Unresolved OBJECT: Missing_Target' }),
+    ]));
+    expect(edge('graph-input', 'Account_Engagement_Graph')).toMatchObject({
+      source: 'dmo:Account_DMO__dlm', target: 'graph:Account_Engagement_Graph', confidence: 'source',
+    });
+    // Generated id/values table names are plain text, never graph edges.
+    expect(graph.edges.some((candidate) => candidate.id.includes('_Ids__dll') || candidate.id.includes('_Values__dll'))).toBe(false);
+    expect(edge('action-source', 'Account_Engagement_Action')).toMatchObject({
+      source: 'dmo:Account_DMO__dlm', confidence: 'source',
+    });
+    expect(edge('action-graph', 'Account_Engagement_Action')).toMatchObject({
+      source: 'graph:Account_Engagement_Graph', confidence: 'source',
+    });
+    expect(edge('action-target', 'Order_Alert_Action')).toMatchObject({ confidence: 'missing' });
+    expect(edge('action-target', 'Account_Engagement_Action')).toMatchObject({
+      target: 'actiontarget:Email_Send_Target', confidence: 'source',
+    });
   });
 
   it('keeps field-level mapping detail and marks Derived by DCAT links', () => {
@@ -278,12 +352,19 @@ describe('lineage exports', () => {
       'Data Streams',
       'Data Lake Objects',
       'Data Transforms',
+      'Identity Resolution',
       'Data Model Objects',
+      'Data Graphs',
+      'Data Actions',
+      'Data Action Targets',
       'Calculated Insights',
+      'Segments',
+      'Activations',
+      'Activation Targets',
       'Missing references',
     ]);
-    expect(leftToRight.nodes).toHaveLength(34);
-    expect(leftToRight.edges).toHaveLength(49);
+    expect(leftToRight.nodes).toHaveLength(51);
+    expect(leftToRight.edges).toHaveLength(69);
     expect(leftToRight.nodes[0]?.x).toBe(again.nodes[0]?.x);
     expect(buildLineageSvgLayout(graph, 'TB').columns[1]!.offset).toBeGreaterThan(
       buildLineageSvgLayout(graph, 'TB').columns[0]!.offset,
@@ -354,9 +435,65 @@ describe('lineage exports', () => {
     };
     expect(graph.org).toMatchObject({ alias: 'demo-uat', mode: 'demo' });
     expect(graph.stages[0]).toEqual({ kind: 'connector', label: 'Source systems' });
-    expect(graph.nodes).toHaveLength(34);
+    expect(graph.nodes).toHaveLength(51);
     expect(graph.nodes[0]).not.toHaveProperty('entity');
-    expect(graph.edges).toHaveLength(49);
-    expect(graph.gaps).toHaveLength(1);
+    expect(graph.edges).toHaveLength(69);
+    expect(graph.gaps).toHaveLength(6);
+  });
+
+  it('density guard: nothing hidden at or under the soft limit, optional kinds hidden in order above it', () => {
+    expect(LINEAGE_NODE_SOFT_LIMIT).toBe(200);
+    const small = buildLineageGraph(demoInventory);
+    expect(defaultVisibleKinds(small)).toHaveLength(14);
+
+    const makeGraph = (counts: Record<string, number>) => {
+      const inventory = structuredClone(demoInventory);
+      inventory.dlos = Array.from(
+        { length: counts.dlo ?? 0 },
+        (_, index) => ({ ...demoInventory.dlos[0]!, apiName: `Bulk_DLO_${index}__dll`, label: `Bulk ${index}` }),
+      );
+      inventory.segments = Array.from(
+        { length: counts.segment ?? 0 },
+        (_, index) => ({ ...demoInventory.segments[0]!, apiName: `Bulk_Segment_${index}`, segmentOnApiName: null }),
+      );
+      inventory.dataActions = Array.from(
+        { length: counts.dataaction ?? 0 },
+        (_, index) => ({ ...demoInventory.dataActions[0]!, developerName: `Bulk_Action_${index}`, sources: [], dataGraphNames: [], targetNames: [] }),
+      );
+      inventory.dataActionTargets = Array.from(
+        { length: counts.actiontarget ?? 0 },
+        (_, index) => ({ ...demoInventory.dataActionTargets[0]!, apiName: `Bulk_Target_${index}` }),
+      );
+      inventory.activations = [];
+      inventory.activationTargets = [];
+      inventory.identityResolutions = [];
+      inventory.dataGraphs = [];
+      inventory.calculatedInsights = [];
+      inventory.dataStreams = [];
+      inventory.dataTransforms = [];
+      inventory.mappings = [];
+      inventory.dmos = [];
+      inventory.relationships = [];
+      return buildLineageGraph(inventory);
+    };
+
+    // 190 DLOs + 30 segments + 20 actions + 10 targets = 250 steps. The hide
+    // order (actiontarget, dataaction, activation, target, segment) fits the
+    // visible count under 200 exactly by hiding segments last.
+    const big = makeGraph({ dlo: 190, segment: 30, dataaction: 20, actiontarget: 10 });
+    expect(big.nodes).toHaveLength(250);
+    expect(big.nodes.length).toBeGreaterThan(200);
+    const visible = defaultVisibleKinds(big);
+    expect(visible).not.toContain('actiontarget');
+    expect(visible).not.toContain('dataaction');
+    expect(visible).not.toContain('segment');
+    expect(visible).toContain('dlo');
+    const visibleCount = big.nodes.filter((node) => visible.includes(node.kind)).length;
+    expect(visibleCount).toBeLessThanOrEqual(200);
+
+    // A focused node protects its whole kind from hiding.
+    const focused = big.nodes.find((node) => node.kind === 'segment')!;
+    const withFocus = defaultVisibleKinds(big, new Set([focused.id]));
+    expect(withFocus).toContain('segment');
   });
 });

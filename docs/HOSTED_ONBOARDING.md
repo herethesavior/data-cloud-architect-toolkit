@@ -22,7 +22,7 @@ No Salesforce app registration, callback URL, consumer key/secret, `SF_CLIENT_ID
 ## User flow
 
 1. The user opens the site; the Worker creates or resumes a browser session (`GET /api/session`) with an HttpOnly, Secure, SameSite cookie and a CSRF token.
-2. Demo mode uses labelled Worker fixtures and bypasses the relay: all seven capabilities are available, warnings are `[]`, and transform detail/lineage/run/schedule fixtures are complete.
+2. Demo mode uses labelled Worker fixtures and bypasses the relay: all fourteen capabilities are available, warnings are `[]`, and transform detail/lineage/run/schedule fixtures are complete.
 3. For Live mode, the user opens **Connect an org**:
    - **Step 1 — Set up SF CLI.** The site shows a one-time pairing code and command. On the machine that will talk to Salesforce, run:
 

@@ -85,6 +85,11 @@ const DONE_KEYS = ['done', 'isLast', 'last', 'isLastPage'];
 function normalizeNextPath(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
+  // A query-only continuation (`?offset=20`) carries no endpoint of its own:
+  // it must not be mistaken for a token cursor. Surface it as a nextPath
+  // fragment the caller can only follow through `buildNextPath`'s
+  // same-endpoint check against the current request path.
+  if (trimmed.startsWith('?')) return trimmed;
   let path = trimmed;
   if (/^https?:\/\//i.test(trimmed)) {
     try {
@@ -402,6 +407,11 @@ function endpointOf(path: string): string {
  */
 export function buildNextPath(path: string, continuation: Continuation): string {
   if (continuation.nextPath) {
+    // Query-only continuations (`?offset=20`) apply to the current endpoint.
+    if (continuation.nextPath.startsWith('?')) {
+      const base = path.split('?')[0] ?? path;
+      return `${base}${continuation.nextPath}`;
+    }
     return endpointOf(continuation.nextPath) === endpointOf(path) ? continuation.nextPath : path;
   }
   if (!continuation.cursor) return path;

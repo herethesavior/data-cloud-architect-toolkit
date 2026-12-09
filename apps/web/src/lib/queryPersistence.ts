@@ -2,13 +2,14 @@ import type { Query } from '@tanstack/react-query';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import type { InventorySnapshot } from '@dcat/core';
 import { del, get, set } from 'idb-keyval';
+import { withFamilyDefaults } from './inventory.ts';
 import type { WorkspaceMode } from './workspace.ts';
 import { isWorkspaceContextId } from './workspace.ts';
 
 /** Persisted snapshots expire after a week; the UI's stale threshold is much shorter. */
 export const PERSISTED_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
-// v2: snapshots gained the calculatedInsights family (Phase 9); old caches are schema-stale.
-export const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v2';
+// v3: snapshots gained the segments family; old caches are schema-stale.
+export const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v3';
 
 /** Options for the two data sets that are allowed to survive a reload. */
 export const persistedQueryOptions = {
@@ -45,12 +46,35 @@ export function createPersistedCacheStorage(): StringStorage {
   };
 }
 
+/**
+ * Snapshots restored from IndexedDB are not re-validated; fill any family
+ * array a snapshot predates before it reaches the app.
+ */
+type PersistedClientData = Awaited<ReturnType<NonNullable<Parameters<typeof createAsyncStoragePersister>[0]['deserialize']>>>;
+
+function deserializePersistedClient(serialized: string): PersistedClientData {
+  const parsed = JSON.parse(serialized) as {
+    clientState?: { queries?: Array<{ state?: { data?: unknown } }> };
+  };
+  const queries = parsed.clientState?.queries;
+  if (Array.isArray(queries)) {
+    for (const query of queries) {
+      const data = query.state?.data;
+      if (data && typeof data === 'object' && Array.isArray((data as { capabilities?: unknown }).capabilities)) {
+        query.state!.data = withFamilyDefaults(data as InventorySnapshot);
+      }
+    }
+  }
+  return parsed as PersistedClientData;
+}
+
 /** Shared with the app root so Settings can remove the same IndexedDB entry. */
 export const dcatPersister = createAsyncStoragePersister({
   key: PERSISTED_CACHE_KEY,
   storage: createPersistedCacheStorage(),
   // Keep the window where a fresh reload could miss the latest snapshot small.
   throttleTime: 100,
+  deserialize: deserializePersistedClient,
 });
 
 export async function clearPersistedCache(): Promise<void> {

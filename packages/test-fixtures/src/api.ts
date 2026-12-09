@@ -178,6 +178,211 @@ export const calculatedInsightsJson = JSON.stringify({
   },
 });
 
+// Live-shaped Segments page. Forbidden fields are included on purpose: the
+// normalizer must project them away (see projection.test.ts).
+export const segmentsJson = JSON.stringify({
+  segments: [
+    {
+      apiName: 'Engaged_Accounts_Segment',
+      displayName: 'Engaged Accounts',
+      description: 'Accounts with recent engagement',
+      dataSpace: 'default',
+      segmentOnApiName: 'Account_DMO__dlm',
+      segmentStatus: 'Active',
+      segmentType: 'Calculated',
+      publishStatus: 'Published',
+      publishInterval: 'DAILY',
+      lookbackPeriod: '90 days',
+      lastPublishedEndDateTime: '2026-11-17T02:00:00.000Z',
+      segmentMembershipTable: 'Engaged_Accounts_Segment__dll',
+      marketSegmentId: 'ms-001',
+      includeCriteria: { combinator: 'AND', conditions: [{ field: 'Id' }] },
+      parameters: { limit: 100 },
+      createdBy: { id: '005DEMO000000001AAA' },
+      lastModifiedBy: { id: '005DEMO000000002AAA' },
+      lastSegmentMemberCount: 12345,
+    },
+  ],
+  totalSize: 1,
+  batchSize: 50,
+  offset: 0,
+});
+
+// Live-shaped Activations page (no total). Forbidden identity fields are
+// included on purpose: the normalizer must project them away.
+export const activationsJson = JSON.stringify({
+  activations: [
+    {
+      id: 'act-001',
+      name: 'Engagement Email Activation',
+      developerName: 'Engagement_Email_Activation',
+      status: 'Active',
+      activationType: 'Segment',
+      processingType: 'Batch',
+      refreshType: 'Daily',
+      lastPublishStatus: 'Succeeded',
+      dataSpaceName: 'default',
+      segmentApiName: 'Engaged_Accounts_Segment',
+      segmentId: 'seg-001',
+      marketSegmentId: 'ms-001',
+      activationTargetId: 'target-email-001',
+      activationTargetName: 'Email Marketing Target',
+      createdBy: { id: 'SENTINEL_USER' },
+      lastModifiedBy: { id: 'SENTINEL_MODIFIER' },
+    },
+    {
+      id: 'act-002',
+      name: 'Survey Export Activation',
+      developerName: 'Survey_Export_Activation',
+      status: 'Paused',
+      dataSpaceName: 'sales_space',
+      segmentApiName: 'Repeat_Order_Buyers_Segment',
+      activationTarget: { id: 'target-ads-002', name: 'Ads Platform Target' },
+    },
+  ],
+  batchSize: 50,
+  offset: 0,
+});
+
+export const activationTargetsJson = JSON.stringify({
+  activationTargets: [
+    {
+      id: 'target-email-001',
+      name: 'Email Marketing Target',
+      description: 'Marketing email platform',
+      platformName: 'Marketing Cloud',
+      platformType: 'Email',
+      status: 'Active',
+      dataSpaceName: 'default',
+    },
+  ],
+  batchSize: 50,
+  offset: 0,
+});
+
+// Live-shaped Identity Resolution response (everything in one reply).
+// Profile counts and filters are included on purpose: they must be dropped.
+export const identityResolutionsJson = JSON.stringify({
+  identityResolutions: [
+    {
+      id: 'ir-001',
+      rulesetId: 'rs-001',
+      label: 'Account Contact Matching',
+      dataSpaceName: 'default',
+      objectApiName: 'Account_DLO__dll',
+      secondaryDmo: 'Contact_DMO__dlm',
+      configurationType: 'Deterministic',
+      rulesetStatus: 'Active',
+      lastJobStatus: 'Succeeded',
+      lastJobCompleted: '2026-11-17T03:00:00.000Z',
+      doesRunAutomatically: true,
+      isCaseSensitive: false,
+      totalUnifiedProfiles: 987654,
+      matchedSourceProfiles: 876543,
+      knownUnifiedProfiles: 765432,
+      anonymousUnifiedProfiles: 654321,
+      consolidationRate: 42,
+      sourceProfiles: 'SENTINEL_PROFILES',
+      filters: 'SENTINEL_FILTERS',
+      matchRules: [
+        {
+          label: 'Exact email',
+          criteria: [
+            { entityName: 'Contact_DLO__dll', fieldName: 'Email', matchMethodType: 'Exact' },
+          ],
+        },
+      ],
+      reconciliationRules: [
+        {
+          entityName: 'Account_DLO__dll',
+          ruleType: 'Merge',
+          linkDmoName: 'AccountContact_Link_DMO__dlm',
+          unifiedDmoName: 'UnifiedAccountContact_DMO__dlm',
+          fields: ['Id', 'Name'],
+          sources: [{ name: 'Account_DLO__dll' }, { name: 'Contact_DLO__dll' }],
+        },
+      ],
+    },
+  ],
+});
+
+// Live-shaped Data Graph metadata (no paging). Bulky field lists and
+// criteria are included on purpose: the normalizer must discard them.
+export const dataGraphsJson = JSON.stringify({
+  dataGraphMetadata: [
+    {
+      developerName: 'Account_Engagement_Graph',
+      description: 'Accounts with their contacts and orders',
+      dataspaceName: 'default',
+      status: 'Active',
+      version: '1',
+      primaryObjectName: 'Account_DMO__dlm',
+      primaryObjectType: 'DataModelObject',
+      idDmoName: 'Account_Engagement_Graph_Ids__dll',
+      valuesDmoName: 'Account_Engagement_Graph_Values__dll',
+      filterCriteria: 'SENTINEL_FILTER',
+      recencyCriteria: 'SENTINEL_RECENCY',
+      extendedProperties: { note: 'SENTINEL_EXTENDED' },
+      dgObject: {
+        memberDmoName: 'Account_DMO__dlm',
+        relatedObjects: [{ developerName: 'Contact_DMO__dlm' }],
+        fields: [{ name: 'SENTINEL_FIELD' }],
+      },
+      idsDmo: { fields: [{ name: 'SENTINEL_ID_FIELD' }] },
+      valuesDmo: { fields: [{ name: 'SENTINEL_VALUE_FIELD' }] },
+    },
+  ],
+});
+
+// Live-shaped Data Actions page (server paging ignored by DCAT; forbidden
+// trigger/identity fields included on purpose to prove projection).
+export const dataActionsJson = JSON.stringify({
+  dataActions: [
+    {
+      developerName: 'Account_Engagement_Action',
+      masterLabel: 'Account Engagement Action',
+      description: 'React to engagement changes',
+      dataActionStatus: 'Active',
+      lastActionStatusDateTime: '2026-11-17T03:00:00.000Z',
+      lastActionStatusErrorCode: null,
+      isRealTimeAction: false,
+      dataSpaceDevName: 'default',
+      subscriberKey: 'SENTINEL_KEY',
+      externalRecordIdentifier: 'SENTINEL_ID',
+      actionConditionExpression: 'SENTINEL_EXPR',
+      eventTriggerCondition: 'SENTINEL_TRIGGER',
+      dataActionProjectedFields: ['SENTINEL_FIELD'],
+      dataActionSources: [
+        { objectName: 'Account_DMO__dlm', objectType: 'DataModelObject', subscriptionModes: ['Batch'] },
+      ],
+      dataActionEnrichmentProperties: [
+        { dataGraphApiName: 'Account_Engagement_Graph', dataActionRelationshipEdges: ['SENTINEL_EDGE'] },
+      ],
+      actionConditions: [
+        { dataGraphName: 'Account_Engagement_Graph', fieldName: 'f', value: 'SENTINEL_VALUE' },
+      ],
+      dataActionTargets: ['Email_Send_Target'],
+      objectId: 'SENTINEL_OBJECT_ID',
+      objectLinkedUiRecordId: 'SENTINEL_UI_ID',
+      objectLinkedUiRecordName: 'SENTINEL_UI_NAME',
+    },
+  ],
+  currentPageUrl: '/services/data/v65.0/ssot/data-actions?dataspace=default',
+});
+
+export const dataActionTargetsJson = JSON.stringify({
+  dataActionTargets: [
+    {
+      apiName: 'Email_Send_Target',
+      label: 'Email Send Target',
+      status: 'Active',
+      type: 'Email',
+      config: { targetEndpoint: 'https://SENTINEL.invalid/hook?token=SENTINEL_TOKEN', orgId: 'SENTINEL_ORG' },
+    },
+  ],
+  currentPageUrl: '/services/data/v65.0/ssot/data-action-targets',
+});
+
 export const transformDetailJson = JSON.stringify({
   result: {
     id: '0TfTEST000000001AAA',

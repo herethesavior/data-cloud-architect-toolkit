@@ -11,6 +11,9 @@ import {
   progressiveSnapshot,
   restartProgressiveDiscovery,
   resumeProgressiveDiscovery,
+  resumeSuspendedProgressiveDiscovery,
+  setIncludeOptionalFamilies,
+  suspendProgressiveDiscovery,
 } from '@dcat/data360-api';
 import { recordApiVersionResolution } from './state.ts';
 import type { AppState, DiscoverySessionRecord } from './state.ts';
@@ -94,6 +97,8 @@ export interface DiscoverySessionOptions {
   family?: ResourceFamily;
   /** Families to re-run inside an existing session; omitted means all of them. */
   families?: readonly ResourceFamily[];
+  /** Settings opt-out for the optional families; default loads them. */
+  includeOptionalFamilies?: boolean;
   /** Request cancellation, including the version probe before a session exists. */
   signal?: AbortSignal;
 }
@@ -225,6 +230,8 @@ async function startDiscoverySessionNow(
     const active = activeId ? state.discoverySessions.get(activeId) : undefined;
     if (active && active.alias === org.alias && !isExpired(active)
       && !active.controller.signal.aborted && active.state.apiVersion) {
+      setIncludeOptionalFamilies(active.state, options.includeOptionalFamilies);
+      resumeSuspendedProgressiveDiscovery(active.state);
       restartProgressiveDiscovery(active.state, scopedFamilies);
       active.generation = active.state.generation;
       publish(state, active);
@@ -240,6 +247,11 @@ async function startDiscoverySessionNow(
   if (reusedId && !options.refresh) {
     const existing = state.discoverySessions.get(reusedId);
     if (existing && existing.alias === org.alias && !isExpired(existing)) {
+      setIncludeOptionalFamilies(existing.state, options.includeOptionalFamilies);
+      // Returning from demo after a suspension resumes the paused load.
+      resumeSuspendedProgressiveDiscovery(existing.state);
+      publish(state, existing);
+      ensureRunner(state, existing);
       return resultOf(existing);
     }
   }
@@ -279,6 +291,7 @@ async function startDiscoverySessionNow(
       sessionId,
       generation,
       signal: controller.signal,
+      includeOptionalFamilies: options.includeOptionalFamilies,
       apiVersionSelection: state.compatibility.selection,
       onApiVersionResolved: recordApiVersionResolution(state),
     });
@@ -323,10 +336,14 @@ export async function getDiscoverySession(
     throw new CliError('SESSION_EXPIRED', 'This discovery session expired. Starting a fresh inventory load.');
   }
 
+  setIncludeOptionalFamilies(record.state, options.includeOptionalFamilies);
   if (options.resume) {
     resumeProgressiveDiscovery(record.state, options.family);
-    publish(state, record);
   }
+  resumeSuspendedProgressiveDiscovery(record.state);
+  // Always republish so an opt-out flip is reflected in this response even
+  // when the caller did not ask to resume.
+  publish(state, record);
   ensureRunner(state, record);
   return resultOf(record);
 }
@@ -334,4 +351,21 @@ export async function getDiscoverySession(
 /** Mode changes and workspace resets must abort every in-flight CLI batch. */
 export function clearDiscoverySessions(state: AppState): void {
   for (const record of [...state.discoverySessions.values()]) stopSession(state, record);
+}
+
+/**
+ * A live → demo switch pauses discovery instead of discarding it: rows and
+ * cursors stay in memory, the runner stops, and returning to live resumes
+ * the same session where it left off. Sessions are keyed by alias, so a
+ * suspended record is only ever resumed for its own org.
+ */
+export function suspendDiscoverySessions(state: AppState): void {
+  for (const record of [...state.discoverySessions.values()]) {
+    if (record.controller.signal.aborted) continue;
+    suspendProgressiveDiscovery(record.state);
+    publish(state, record);
+    // A suspended snapshot can compute as "complete" while rows are missing;
+    // never let the legacy cache serve it as a finished inventory.
+    if (state.inventoryCache?.alias === record.alias) state.inventoryCache.partial = true;
+  }
 }
