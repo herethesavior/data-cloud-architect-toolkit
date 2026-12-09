@@ -35,10 +35,11 @@ createRoot(root).render(
       persistOptions={{
         persister: dcatPersister,
         maxAge: PERSISTED_CACHE_MAX_AGE,
-        // The suffix records which behaviour the bundle was built with, so
-        // scripts/ensure-local-web.mjs can prove a bundle is local-mode
-        // (production + not hosted) rather than guessing from MODE alone.
-        buster: `${import.meta.env.MODE}-${PERSISTED_CACHE_VERSION}-${__DCAT_BUILD_KIND__}`,
+        // The suffix records which behaviour the bundle was built with (the
+        // same VITE_HOSTED signal isHosted() reads, inlined here so the
+        // bundler folds it to a literal), so scripts/ensure-local-web.mjs
+        // can prove a bundle is local-mode rather than guessing from MODE.
+        buster: `${import.meta.env.MODE}-${PERSISTED_CACHE_VERSION}-${import.meta.env.VITE_HOSTED === 'true' ? 'hosted' : 'local'}`,
         dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
       }}
     >

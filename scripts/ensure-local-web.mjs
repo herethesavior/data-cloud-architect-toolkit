@@ -104,6 +104,14 @@ function acquireBuildLock(lockDir) {
       return;
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
+      // A lock older than any plausible build belongs to a killed process;
+      // steal it instead of blocking every later start.
+      try {
+        if (Date.now() - statSync(lockDir).mtimeMs > 120_000) {
+          rmSync(lockDir, { recursive: true, force: true });
+          continue;
+        }
+      } catch { /* Holder released it meanwhile; retry the mkdir. */ }
       sleepSync(250);
     }
   }

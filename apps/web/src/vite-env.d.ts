@@ -8,5 +8,3 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
-/** Build-time sentinel from vite.config: which behaviour this bundle carries. */
-declare const __DCAT_BUILD_KIND__: 'hosted' | 'local';
