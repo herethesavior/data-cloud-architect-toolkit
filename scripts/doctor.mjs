@@ -23,7 +23,7 @@ function atLeast(version, [major, minor, patch]) {
 // Mirrors "engines" in the root package.json (^22.22.2 || ^24.15.0 || >=26.0.0).
 function satisfiesEngines({ major, minor, patch }) {
   if (major === 22) return minor > 22 || (minor === 22 && patch >= 2);
-  if (major === 24) return minor > 15 || (minor === 15 && patch >= 0);
+  if (major === 24) return minor >= 15;
   return major >= 26;
 }
 

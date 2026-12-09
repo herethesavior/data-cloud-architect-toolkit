@@ -72,6 +72,23 @@ jobs:
           npm test
           npm run build:local
 
+      # The bundle must actually boot: this catches packaging errors (ESM/CJS
+      # interop, missing assets) that a build alone cannot.
+      - name: Smoke-test packaged app
+        run: |
+          DCAT_PORT=3999 node packages/dcat/bin/dcat.mjs > /tmp/dcat-local.log 2>&1 &
+          trap 'kill %1 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3999/api/health > /dev/null; then
+              curl -fsS http://127.0.0.1:3999/ > /dev/null
+              echo "Packaged app healthy on port 3999."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/dcat-local.log
+          exit 1
+
       - name: Stage package for maintainer approval
         working-directory: packages/dcat
         run: |

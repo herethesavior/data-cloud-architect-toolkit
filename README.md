@@ -36,17 +36,7 @@ Developing from a source checkout instead? `npm install`, then `npm run build &&
 
 ### Connect a real org locally
 
-Install [Salesforce CLI](https://developer.salesforce.com/docs/platform/salesforce-cli/guide/setup.html) first. It is not an npm dependency of this project.
-
-```bash
-sf org login web --alias my-data360-org --set-default
-
-# Sandbox example
-sf org login web --alias dcat-uat --set-default \
-  --instance-url https://mydomain--uat.sandbox.my.salesforce.com
-```
-
-Then use the header control to switch from **Use demo** to **Use live**. The header always states the active context:
+Inside the app: click **Use live** in the header, open **Org Connections**, and follow its steps — Step 1 checks for Salesforce CLI (with a copyable install command if it's missing), Step 2 starts Salesforce CLI's browser login from the page (alias plus optional sandbox URL; credentials are entered in that browser window, never in DCAT), and Step 3 lists your orgs to select. Orgs you already signed in to with Salesforce CLI appear automatically. The header always states the active context:
 
 - `DEMO DATA`
 - `LIVE · SANDBOX`

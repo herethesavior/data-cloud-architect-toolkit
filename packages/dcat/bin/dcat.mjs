@@ -19,9 +19,9 @@ Options (environment variables):
   DCAT_PORT   Port to listen on (default 3847).
   DCAT_DEMO   Set to true to start in demo mode.
 
-Needs Node.js 22.12 or newer. For a real Salesforce org, also install
-Salesforce CLI (https://developer.salesforce.com/docs/platform/salesforce-cli/guide/setup.html)
-and sign in with: sf org login web --alias my-org --set-default`);
+Needs Node.js 22.12 or newer. To connect a real Salesforce org, open the app
+and use Org Connections (it checks for Salesforce CLI and walks you through
+the browser login). Demo mode needs no org at all.`);
   process.exit(0);
 }
 

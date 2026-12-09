@@ -23,6 +23,7 @@ import type { DataTableColumn } from '../components/ui/index.ts';
 
 const aliasPattern = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
 const manualUpdateCommand = 'npm install -g @dcat-toolkit/bridge@latest';
+const cliInstallCommand = 'npm install -g @salesforce/cli';
 const bridgeStartCommand = 'npx -y @dcat-toolkit/bridge@latest start';
 
 function validateInstanceUrl(value: string): string | null {
@@ -623,10 +624,20 @@ export function OrgConnections({
 
           {!demo && status && !hosted && !status.cli.installed ? (
             <div className="rounded-lg border border-line bg-surface-alt p-4 text-sm text-ink-soft">
-              <p>Install Salesforce CLI, then refresh status.</p>
-              <a className="mt-2 inline-flex items-center gap-1 font-medium text-brand underline underline-offset-2" href="https://developer.salesforce.com/docs/platform/salesforce-cli/guide/setup.html" target="_blank" rel="noopener noreferrer">
-                Installation guide <Icon name="arrowRight" size={14} />
-              </a>
+              <p className="font-medium text-ink">One-time setup: install Salesforce CLI</p>
+              <p className="mt-1">Run this command in any terminal, then click <span className="font-medium text-ink">Refresh status</span> above:</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <code className="mono min-w-0 flex-1 overflow-x-auto rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
+                  {cliInstallCommand}
+                </code>
+                <CopyButton value={cliInstallCommand} label="Copy" />
+              </div>
+              <p className="mt-2 text-xs">
+                Prefer the official installer?{' '}
+                <a className="inline-flex items-center gap-1 font-medium text-brand underline underline-offset-2" href="https://developer.salesforce.com/docs/platform/salesforce-cli/guide/setup.html" target="_blank" rel="noopener noreferrer">
+                  Installation guide <Icon name="arrowRight" size={14} />
+                </a>
+              </p>
             </div>
           ) : null}
 
@@ -723,7 +734,7 @@ export function OrgConnections({
             <div className="mt-3 rounded-lg border border-line bg-surface-alt px-4 py-3 text-sm text-ink-soft" role="status">
               <p>Salesforce CLI is opening a browser window on this computer. Complete the login there; DCAT receives only the org alias.</p>
               <p className="mt-1 text-xs">
-                Keep the DCAT Bridge terminal running. If no login window appears within a few seconds, copy the command below and run it in a terminal.
+                Keep the terminal running DCAT open. If no login window appears within a few seconds, copy the command below and run it in a terminal.
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <code className="mono min-w-0 flex-1 overflow-x-auto text-xs text-ink">{loginCommand}</code>
