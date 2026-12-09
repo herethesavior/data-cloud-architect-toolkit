@@ -44,7 +44,7 @@
     "@tanstack/react-query-persist-client": "^5.108.0",
     "@xyflow/react": "^13.0.2",
     "fastify": "^5.12.8",
-    "hono": "^4.13.19",
+    "hono": "^4.13.23",
     "idb-keyval": "^6.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
