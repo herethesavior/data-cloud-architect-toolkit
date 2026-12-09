@@ -24,6 +24,13 @@ interface DataTableProps<T> {
   emptyMessage?: string;
   /** Opt-in client-side paging for large inventories. */
   pageSize?: number;
+  /**
+   * Extra identity for the visible row set. Changing it returns to page 1.
+   * When omitted, a signature of the row count and boundary keys is used, so
+   * filtering (which changes the set) resets the page for callers that pass
+   * freshly filtered rows.
+   */
+  resetSignal?: unknown;
 }
 
 const hiddenClasses: Record<NonNullable<DataTableColumn<unknown>['hideBelow']>, string> = {
@@ -59,6 +66,7 @@ export function DataTable<T>({
   ariaLabel,
   emptyMessage = 'No matching records.',
   pageSize,
+  resetSignal,
 }: DataTableProps<T>) {
   const [sort, setSort] = useState<SortState | null>(null);
   const sortColumn = sort ? columns.find((column) => column.key === sort.key) : undefined;
@@ -69,10 +77,11 @@ export function DataTable<T>({
         sort.direction,
       ))
     : rows;
+  const rowsSignature = `${rows.length}:${rows[0] ? getRowKey(rows[0]) : ''}:${rows[rows.length - 1] ? getRowKey(rows[rows.length - 1]) : ''}`;
   const { page, totalPages, goPrevious, goNext } = usePagination(
     orderedRows.length,
     pageSize,
-    sort ? `${sort.key}:${sort.direction}` : null,
+    `${sort ? `${sort.key}:${sort.direction}` : ''}|${String(resetSignal ?? rowsSignature)}`,
   );
 
   if (rows.length === 0) {

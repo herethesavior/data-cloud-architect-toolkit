@@ -139,8 +139,8 @@ export function CommandPalette({
           <kbd className="hidden shrink-0 rounded border border-line px-1.5 py-0.5 text-[11px] text-ink-faint sm:block">Esc</kbd>
         </div>
 
-        <div id={resultsId} role="listbox" aria-label="Search results" className="min-h-0 flex-1 overflow-y-auto p-2">
-          {visible.length === 0 ? (
+        {visible.length === 0 ? (
+          <div id={resultsId} className="min-h-0 flex-1 overflow-y-auto p-2">
             <div className="px-4 py-10 text-center" aria-labelledby={emptyTitleId}>
               <span className="mx-auto mb-3 grid size-10 place-items-center rounded-full bg-surface-alt text-ink-faint">
                 <Icon name="search" size={18} />
@@ -168,13 +168,16 @@ export function CommandPalette({
                 )}
               </div>
             </div>
-          ) : (
-            visible.map((result, index) => (
+          </div>
+        ) : (
+          <div id={resultsId} role="listbox" aria-label="Search results" className="min-h-0 flex-1 overflow-y-auto p-2">
+            {visible.map((result, index) => (
               <button
                 key={result.id}
                 id={`${baseId}-option-${index}`}
                 ref={(element) => { optionRefs.current[index] = element; }}
                 type="button"
+                tabIndex={-1}
                 role="option"
                 aria-selected={index === activeIndex}
                 onMouseMove={() => setActiveIndex(index)}
@@ -197,14 +200,14 @@ export function CommandPalette({
                 </span>
                 <Icon name="arrowRight" size={15} className="text-ink-faint" />
               </button>
-            ))
-          )}
-        </div>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-alt px-4 py-2 text-xs text-ink-faint">
           <span className="truncate">{contextLabel} · current inventory</span>
           <span className="hidden sm:inline">Up/Down navigate · Enter open · Esc close</span>
-          <span className="sm:hidden">Snapshots not available yet</span>
+          <span className="sm:hidden">Tap a result to open</span>
         </div>
       </div>
     </div>

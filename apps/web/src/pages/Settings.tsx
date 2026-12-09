@@ -251,6 +251,9 @@ export function Settings({
     try {
       await onEraseLocalData();
       setEraseOpen(false);
+      // Storage was just cleared while this page stayed mounted; re-read the
+      // preference so the toggle reflects the defaults erase restored.
+      setLoadOptionalFamiliesState(getLoadOptionalFamilies());
       setDataNotice('All local data erased. Preferences are back to defaults.');
     } catch {
       setDataError("Couldn't erase local data. Try again in a moment.");

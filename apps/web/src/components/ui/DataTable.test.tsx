@@ -136,6 +136,23 @@ describe('DataTable', () => {
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
   });
 
+  it('returns to the first page when filters change the row set', async () => {
+    const manyRows = Array.from({ length: 250 }, (_, index) => ({ name: `Row ${index}`, count: index }));
+    const { rerender } = render(
+      <DataTable columns={columns} rows={manyRows} getRowKey={(row) => row.name} ariaLabel="Filtered pages" pageSize={100} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('Page 2 of 3')).toBeInTheDocument();
+
+    // A search narrowing 250 rows to 150 (still more than one page) must not
+    // strand the reader past the first page of the new result set.
+    rerender(
+      <DataTable columns={columns} rows={manyRows.slice(0, 150)} getRowKey={(row) => row.name} ariaLabel="Filtered pages" pageSize={100} />,
+    );
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Row 0' })).toBeInTheDocument();
+  });
+
   it('keeps missing values last when sorting in either direction', async () => {
     interface NullableRow { name: string; count: number | null }
     const nullableColumns = [

@@ -60,6 +60,9 @@ export function CompatibilityEditor({
   };
 
   function collapse() {
+    // Cancel discards the draft; reopening must show the saved selection,
+    // not choices the user already walked away from.
+    setDraft(status.selection);
     setExpanded(false);
     // Cancel is inside the collapsing panel; hand focus back to its trigger.
     triggerRef.current?.focus();
@@ -123,7 +126,10 @@ export function CompatibilityEditor({
                   name="api-version-choice"
                   className="mt-1"
                   checked={draft.mode === 'specific'}
-                  onChange={() => setDraft({ mode: 'specific', version: RECOMMENDED_API_VERSION })}
+                  onChange={() => setDraft({
+                    mode: 'specific',
+                    version: draft.mode === 'specific' ? draft.version : RECOMMENDED_API_VERSION,
+                  })}
                 />
                 <span className="min-w-0 flex-1">
                   <span className="font-medium text-ink">Specific version</span>
@@ -133,9 +139,10 @@ export function CompatibilityEditor({
                     className="input mt-2 min-h-9 py-1.5 sm:w-36"
                     value={specificVersion}
                     onChange={(event) => {
-                      if (draft.mode === 'specific') {
-                        setDraft({ mode: 'specific', version: event.target.value as CuratedApiVersion });
-                      }
+                      // Picking a version is choosing Specific mode with it;
+                      // ignoring the pick until the radio is clicked first
+                      // made the dropdown appear broken.
+                      setDraft({ mode: 'specific', version: event.target.value as CuratedApiVersion });
                     }}
                   >
                     {CURATED_API_VERSIONS.map((version) => <option key={version} value={version}>v{version}</option>)}

@@ -28,6 +28,7 @@ interface AppHeaderProps {
   onSelectOrg: (alias: string) => void;
   theme: ThemeController;
   onOpenNavigation: () => void;
+  navOpen?: boolean;
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   onOpenPalette: () => void;
@@ -82,6 +83,7 @@ export function AppHeader({
   onSelectOrg,
   theme,
   onOpenNavigation,
+  navOpen = false,
   sidebarCollapsed,
   onToggleSidebar,
   onOpenPalette,
@@ -104,6 +106,8 @@ export function AppHeader({
             type="button"
             onClick={onOpenNavigation}
             aria-label="Open navigation"
+            aria-expanded={navOpen}
+            aria-controls="mobile-navigation"
             className="grid size-9 shrink-0 place-items-center rounded-lg border border-line-strong text-ink-soft hover:bg-surface-alt hover:text-ink lg:hidden"
           >
             <Icon name="menu" />
@@ -184,16 +188,21 @@ export function AppHeader({
         </div>
 
         <div className="app-header-utilities" role="group" aria-label="Utilities">
-          <Button
-            variant="quiet"
-            onClick={() => onNavigate('help')}
+          <a
+            href="/help"
+            onClick={(event) => {
+              if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              onNavigate('help');
+            }}
             aria-label="Help"
+            aria-current={page === 'help' ? 'page' : undefined}
             title="Help and documentation"
-            className="shrink-0 px-2"
+            className="btn-quiet shrink-0 px-2"
           >
             <Icon name="info" size={17} />
             <span className="hidden xl:inline">Help</span>
-          </Button>
+          </a>
           <Button
             variant="quiet"
             onClick={theme.toggle}

@@ -309,11 +309,13 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
         {working ? 'Last batch' : 'Updated'} {formatUpdatedAt(inventory.generatedAt)}
       </span>
       {stale ? (
-        <span
-          aria-label="Cached snapshot"
-          title="Cached snapshot"
-          className="size-1.5 shrink-0 rounded-full bg-warning"
-        />
+        <span role="img" aria-label="Cached snapshot older than 15 minutes">
+          <span
+            title="Cached snapshot older than 15 minutes"
+            className="block size-1.5 shrink-0 rounded-full bg-warning"
+          />
+          <span className="sr-only">(cached snapshot, may be stale)</span>
+        </span>
       ) : null}
       {actions && actions.isRefreshingInventory ? (
         <button

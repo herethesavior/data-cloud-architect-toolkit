@@ -136,13 +136,18 @@ export function App() {
   const go = useCallback((nextPage: Page, focus: FocusObject | null) => {
     const changingPage = nextPage !== pageRef.current;
     const url = new URL(window.location.href);
-    if (changingPage) {
-      // Help tabs and change-impact scope belong to their own page. Carrying
-      // them into another view makes a later return reopen stale state.
-      url.searchParams.delete('topic');
-      // The audiences tab belongs to its own page, like Help's topic.
-      url.searchParams.delete('tab');
-      if (pageRef.current === 'change-impact') {
+    // Page-owned params (Help topic, Audiences tab, Change Impact scope) are
+    // only meaningful on their own page. Drop foreign ones on any page
+    // change; params belonging to the destination survive because several
+    // flows (Dictionary/field "Analyze impact", Dashboard step chips) write
+    // them into the URL just before navigating. On a same-page cross-link,
+    // drop them too: the receiving view re-derives its own state from the
+    // focus (Audiences re-syncs its tab), so a stale value from before the
+    // link would otherwise fight the selection it opens.
+    if (changingPage || focus) {
+      if (nextPage !== 'help') url.searchParams.delete('topic');
+      if (nextPage !== 'audiences' || focus) url.searchParams.delete('tab');
+      if (nextPage !== 'change-impact') {
         url.searchParams.delete('target');
         url.searchParams.delete('direction');
         url.searchParams.delete('depth');
@@ -157,6 +162,9 @@ export function App() {
     if (next !== current) window.history.pushState(null, '', next);
     setPage(nextPage);
     setFocusObject(focus);
+    // A new page starts at the top; retaining the previous view's scroll
+    // position (clamped) hides the heading and first controls of the new one.
+    if (changingPage) window.scrollTo(0, 0);
   }, []);
   const navigate = useCallback((nextPage: Page) => go(nextPage, null), [go]);
 
@@ -171,6 +179,19 @@ export function App() {
     url.searchParams.delete(FOCUS_QUERY_PARAM);
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
   };
+
+  /**
+   * Explorers call this once a deep-link focus has settled (opened or ruled
+   * out). The selection now lives in page state, so drop the URL param in
+   * place: leaving it would replay the stale drawer on reload and after the
+   * user picks a different item by hand.
+   */
+  const handleFocusHandled = useCallback(() => {
+    setFocusObject(null);
+    clearFocusParamFromUrl();
+    // clearFocusParamFromUrl reads window.location directly; it is stable to
+    // call from this handler for the component's lifetime.
+  }, []);
 
   usePageMetadata(page);
 
@@ -568,25 +589,51 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [modeNotice]);
 
-  // The URL is the source of truth for deep links and browser history. Skip
-  // links stay fragment-only so assistive navigation never changes the view.
+  // The URL is the source of truth for deep links and browser history.
   useEffect(() => {
     const syncPageFromUrl = () => {
       const hash = window.location.hash;
-      if (hash.replace(/^#/, '').toLowerCase() === 'main-content') return;
-      const nextPage = pageFromLocation(window.location);
+      const focus = readFocus(window.location.search);
+      let nextPage = pageFromLocation(window.location);
+      // A focus target names its owning page. A link pasted onto the wrong
+      // path (or left over from another view) should land where the item
+      // lives instead of being silently ignored there.
+      if (focus && pageForFocus(focus) !== nextPage) nextPage = pageForFocus(focus);
       setPage(nextPage);
-      setFocusObject(readFocus(window.location.search));
+      setFocusObject(focus);
       const needsCanonicalUrl =
         window.location.pathname !== pagePath(nextPage) || (Boolean(hash) && isLegacyPageHash(hash));
-      if (needsCanonicalUrl) writePagePath(nextPage, 'replace');
+      if (needsCanonicalUrl) {
+        // Canonicalizing a mistyped or legacy path must not carry another
+        // page's params along: /bogus?target=… would otherwise preload
+        // Change Impact the next time its link is clicked.
+        const url = new URL(window.location.href);
+        if (nextPage !== 'help') url.searchParams.delete('topic');
+        if (nextPage !== 'audiences') url.searchParams.delete('tab');
+        if (nextPage !== 'change-impact') {
+          url.searchParams.delete('target');
+          url.searchParams.delete('direction');
+          url.searchParams.delete('depth');
+        }
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+        writePagePath(nextPage, 'replace');
+      }
+    };
+    // Skip links are fragment-only and never change the view, so a bare
+    // #main-content hashchange is not a navigation. Back/Forward, however,
+    // must always re-sync from the path: returning to a skip-link entry
+    // carries that hash, and ignoring it would strand the previous view
+    // under an address bar that names another page.
+    const syncFromHashChange = () => {
+      if (window.location.hash.replace(/^#/, '').toLowerCase() === 'main-content') return;
+      syncPageFromUrl();
     };
     syncPageFromUrl();
     window.addEventListener('popstate', syncPageFromUrl);
-    window.addEventListener('hashchange', syncPageFromUrl);
+    window.addEventListener('hashchange', syncFromHashChange);
     return () => {
       window.removeEventListener('popstate', syncPageFromUrl);
-      window.removeEventListener('hashchange', syncPageFromUrl);
+      window.removeEventListener('hashchange', syncFromHashChange);
     };
   }, []);
 
@@ -644,8 +691,10 @@ export function App() {
     const next = createWorkspaceContext(currentMode, cachedOrgs.find((org) => org.alias === alias) ?? null);
     resetWorkspaceState(next?.contextId ?? null);
     setFocusObject(null);
+    clearFocusParamFromUrl();
     setSelectedAlias(alias);
     setSelectedOrg(alias);
+    // Selecting an org returns to the Dashboard to establish the new context.
     navigate('dashboard');
   };
 
@@ -695,7 +744,7 @@ export function App() {
   };
 
   const selectSearchResult = (result: CommandResult) => {
-    if (result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform'
+    if (result.kind === 'data-space' || result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform'
       || result.kind === 'insight' || result.kind === 'segment' || result.kind === 'activation'
       || result.kind === 'activation-target' || result.kind === 'identity-resolution'
       || result.kind === 'data-graph' || result.kind === 'data-action' || result.kind === 'data-action-target') {
@@ -733,17 +782,17 @@ export function App() {
           />
         );
       case 'data-spaces':
-        return <DataSpaces context={context} onFocusObject={openTarget} />;
+        return <DataSpaces context={context} focusObject={focusObject} onFocusHandled={handleFocusHandled} onFocusObject={openTarget} />;
       case 'dlos':
-        return <DloExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} onFocusObject={openTarget} />;
+        return <DloExplorer context={context} focusObject={focusObject} onFocusHandled={handleFocusHandled} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'dmos':
-        return <DmoExplorer context={context} focusObject={focusObject} onFocusHandled={() => setFocusObject(null)} onNavigate={navigate} onFocusObject={openTarget} />;
+        return <DmoExplorer context={context} focusObject={focusObject} onFocusHandled={handleFocusHandled} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'mappings':
         return (
           <MappingExplorer
             context={context}
             focusObject={focusObject}
-            onFocusHandled={() => setFocusObject(null)}
+            onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
           />
         );
@@ -752,7 +801,7 @@ export function App() {
           <DataStreamExplorer
             context={context}
             focusObject={focusObject}
-            onFocusHandled={() => setFocusObject(null)}
+            onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
           />
         );
@@ -761,7 +810,7 @@ export function App() {
           <DataTransformExplorer
             context={context}
             focusObject={focusObject}
-            onFocusHandled={() => setFocusObject(null)}
+            onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
           />
         );
@@ -770,7 +819,7 @@ export function App() {
           <AudiencesProfiles
             context={context}
             focusObject={focusObject}
-            onFocusHandled={() => setFocusObject(null)}
+            onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
           />
         );
@@ -779,7 +828,7 @@ export function App() {
           <ErdExplorer
             context={context}
             focusObject={focusObject}
-            onFocusHandled={() => setFocusObject(null)}
+            onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
             onNavigate={navigate}
           />
@@ -789,7 +838,7 @@ export function App() {
           <DataLineageExplorer
             context={context}
             focusObject={focusObject}
-            onFocusHandled={() => setFocusObject(null)}
+            onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
             onNavigate={navigate}
           />

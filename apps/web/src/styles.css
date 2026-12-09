@@ -160,6 +160,20 @@ html[data-theme='dark'][data-palette='midnight'] {
     height: 100dvh;
     max-height: 100dvh;
   }
+
+  /* Sixteen destinations cannot fit comfortable 44px rows plus header and
+     footer on shorter laptop viewports; the desktop rail uses the tighter
+     row height (the touch drawer keeps 44px). Anything still below the
+     fold scrolls with a fade cue instead of a sliced group label. */
+  .sidebar .nav-item {
+    min-height: 2.25rem;
+    padding-block: 0.25rem;
+  }
+
+  /* The collapsed icon rail keeps full-size targets; only its labels hide. */
+  .sidebar[data-collapsed='true'] .nav-item {
+    min-height: 2.75rem;
+  }
 }
 
 .sidebar-label {
@@ -647,15 +661,27 @@ html[data-theme='dark'] .dcat-mark {
     min-height: 420px;
   }
 
-  .erd-canvas-shell:fullscreen {
+  /* The fullscreen target wraps the toolbar as well as the canvas, so
+     search, zoom, and fit stay reachable instead of only an Exit button. */
+  .erd-fullscreen-shell:fullscreen {
+    display: flex;
+    flex-direction: column;
     width: 100vw;
     height: 100vh;
-    border: 0;
-    border-radius: 0;
+    padding: 1rem;
+    background: var(--color-surface);
   }
 
-  .erd-canvas-shell:fullscreen .erd-stage {
-    height: 100%;
+  .erd-fullscreen-shell:fullscreen .erd-canvas-shell {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .erd-fullscreen-shell:fullscreen .erd-stage {
+    flex: 1;
+    height: auto;
     min-height: 0;
   }
 
@@ -864,15 +890,25 @@ html[data-theme='dark'] .dcat-mark {
     min-height: 460px;
   }
 
-  .lineage-canvas-shell:fullscreen {
+  .lineage-fullscreen-shell:fullscreen {
+    display: flex;
+    flex-direction: column;
     width: 100vw;
     height: 100vh;
-    border: 0;
-    border-radius: 0;
+    padding: 1rem;
+    background: var(--color-surface);
   }
 
-  .lineage-canvas-shell:fullscreen .lineage-stage {
-    height: 100%;
+  .lineage-fullscreen-shell:fullscreen .lineage-canvas-shell {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .lineage-fullscreen-shell:fullscreen .lineage-stage {
+    flex: 1;
+    height: auto;
     min-height: 0;
   }
 

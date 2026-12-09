@@ -41,8 +41,8 @@ describe('refreshScope', () => {
     expect(refreshScopeForPage('dlos').families).toEqual(['dlos', 'mappings', 'data-streams']);
     expect(refreshScopeForPage('dmos').families).toEqual(['dmos', 'mappings']);
     expect(refreshScopeForPage('mappings').families).toEqual(['mappings', 'dlos', 'dmos']);
-    expect(refreshScopeForPage('data-streams').families).toEqual(['data-streams', 'dlos']);
-    expect(refreshScopeForPage('data-transforms').families).toEqual(['data-transforms']);
+    expect(refreshScopeForPage('data-streams').families).toEqual(['data-streams', 'dlos', 'mappings']);
+    expect(refreshScopeForPage('data-transforms').families).toEqual(['data-transforms', 'dlos', 'dmos']);
     expect(refreshScopeForPage('erd').families).toEqual(['dlos', 'dmos', 'mappings']);
   });
 

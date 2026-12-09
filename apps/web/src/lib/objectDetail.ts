@@ -11,6 +11,7 @@ export type ExplorerKind = 'dlo' | 'dmo';
  */
 export type FocusKind =
   | ExplorerKind
+  | 'data-space'
   | 'stream'
   | 'transform'
   | 'mapping'

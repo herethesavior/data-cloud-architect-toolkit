@@ -622,10 +622,12 @@ export function OrgConnections({
             </Button>
           ) : null}
 
-          {!demo && status && !hosted && !status.cli.installed ? (
+          {!demo && status && !status.cli.installed ? (
             <div className="rounded-lg border border-line bg-surface-alt p-4 text-sm text-ink-soft">
               <p className="font-medium text-ink">One-time setup: install Salesforce CLI</p>
-              <p className="mt-1">Run this command in any terminal, then click <span className="font-medium text-ink">Refresh status</span> above:</p>
+              <p className="mt-1">{hosted
+                ? <>Run this command on the computer running the bridge, then click <span className="font-medium text-ink">Refresh status</span> above:</>
+                : <>Run this command in any terminal, then click <span className="font-medium text-ink">Refresh status</span> above:</>}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <code className="mono min-w-0 flex-1 overflow-x-auto rounded-lg border border-line bg-surface px-3 py-2.5 text-xs text-ink">
                   {cliInstallCommand}

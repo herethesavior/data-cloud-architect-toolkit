@@ -100,7 +100,23 @@ export function ExportMenu({ items, label = 'Export', disabled = false, classNam
     const candidates = backwards
       ? focusables.slice(0, triggerIndex).reverse()
       : focusables.slice(triggerIndex + 1);
-    candidates.find((element) => !wrapperRef.current?.contains(element) && !menuRef.current?.contains(element))?.focus();
+    // Some explorers render a mobile-only duplicate list; DOM order alone
+    // would land focus on a display:none control, where focus() is a no-op.
+    // Walk ancestors for display:none so responsive duplicates are skipped
+    // in real layouts while remaining permissive where no CSS applies.
+    const isRendered = (element: HTMLElement): boolean => {
+      let node: HTMLElement | null = element;
+      while (node) {
+        const style = window.getComputedStyle(node);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        node = node.parentElement;
+      }
+      return true;
+    };
+    candidates.find((element) =>
+      !wrapperRef.current?.contains(element)
+      && !menuRef.current?.contains(element)
+      && isRendered(element))?.focus();
   };
 
   const moveFocus = (index: number) => {

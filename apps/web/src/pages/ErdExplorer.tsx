@@ -11,7 +11,7 @@ import {
   useNodesState,
   useReactFlow,
 } from '@xyflow/react';
-import type { AriaLabelConfig, NodeTypes, OnSelectionChangeParams, Viewport } from '@xyflow/react';
+import type { AriaLabelConfig, NodeChangeset, NodeTypes, OnSelectionChangeParams, Viewport } from '@xyflow/react';
 import {
   downloadTextFile,
   exportErdMermaid,
@@ -139,7 +139,7 @@ function ErdExplorerView({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const canvasRef = useRef<HTMLElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
   const layoutKeyRef = useRef(`${initial.direction}:${initial.sortMode}`);
   const flow = useReactFlow<ErdObjectNode, ErdRelationshipEdge>();
   const [initialGraph] = useState(() => buildErdGraph(inventory, {
@@ -175,10 +175,26 @@ function ErdExplorerView({
     graph.nodes.flatMap((node) => node.data.dataSpace ? [node.data.dataSpace] : []),
   )].sort((left, right) => left.localeCompare(right)), [graph]);
   const filteredGraph = useMemo(() => {
-    if (!guardActive || guardDataSpace === 'all') return graph;
-    return narrowErdGraphByDataSpace(graph, guardDataSpace);
-  }, [graph, guardActive, guardDataSpace]);
+    let narrowed = graph;
+    if (guardActive && guardDataSpace !== 'all') {
+      narrowed = narrowErdGraphByDataSpace(graph, guardDataSpace);
+    }
+    // The guard panel suggests searching to narrow the view; while guarded,
+    // a search must actually narrow the drawn graph to its matches instead
+    // of merely dimming a canvas that never mounts.
+    if (guardActive && search.trim()) {
+      const matched = narrowed.nodes.filter((node) => nodeMatchesSearch(node, search));
+      const matchedIds = new Set(matched.map((node) => node.id));
+      narrowed = {
+        ...narrowed,
+        nodes: matched,
+        edges: narrowed.edges.filter((edge) => matchedIds.has(edge.source) && matchedIds.has(edge.target)),
+      };
+    }
+    return narrowed;
+  }, [graph, guardActive, guardDataSpace, search]);
   const showGuardPanel = guardActive && exceedsErdSoftLimit(filteredGraph.nodes.length);
+  const canvasMounted = !showGuardPanel && filteredGraph.nodes.length > 0;
 
   const preferencesRef = useRef({ filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap });
   preferencesRef.current = { filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap };
@@ -276,7 +292,10 @@ function ErdExplorerView({
     setSelectedNodeId(edge.source);
     setEdges((current) => current.map((candidate) => ({ ...candidate, selected: candidate.id === id })));
     setNodes((current) => current.map((node) => ({ ...node, selected: node.id === edge.source })));
-  }, [edges, setEdges, setNodes]);
+    // Selecting a link from the detail list must also bring it on screen;
+    // otherwise the highlight changes somewhere off-canvas.
+    void flow.fitView({ nodes: [{ id: edge.source }, { id: edge.target }], padding: 0.35, maxZoom: 1.1, duration: 300 });
+  }, [edges, flow, setEdges, setNodes]);
 
   const pendingFocusRef = useRef<{ kind: 'relationship' | 'dmo'; id: string } | null>(null);
   const focusHandledRef = useRef(onFocusHandled);
@@ -300,12 +319,28 @@ function ErdExplorerView({
         setCardinalityFilter('all');
       }
       setSearch('');
+      // A guard Data Space (or the >150 guard) can keep the target off the
+      // mounted canvas even though it exists in the graph; widen both so
+      // the pending focus can actually resolve.
+      setGuardDataSpace('all');
+      if (guardActive) setDrawAllAnyway(true);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
+      // Saved view prefs must not veto a cross-link: a relationship cannot
+      // appear in DLO-only mode, and a DLO/DMO node needs the combined
+      // graph. Widen once, then let the effect re-run against the new graph.
+      if (focusObject.kind === 'relationship' && objectType === 'dlo') {
+        handleObjectType('dmo');
+        return;
+      }
+      if ((focusObject.kind === 'dlo' || focusObject.kind === 'dmo') && objectType !== 'both') {
+        handleObjectType('both');
+        return;
+      }
       setMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, graph, inventory]);
+  }, [focusObject, graph, inventory, objectType, guardActive]);
 
   useEffect(() => {
     const pending = pendingFocusRef.current;
@@ -334,8 +369,25 @@ function ErdExplorerView({
     persist({ positions });
   }, [flow, persist]);
 
+  // Mouse drags persist on drag stop; arrow-key moves arrive as completed
+  // (non-dragging) position changes and previously were lost on reload.
+  const keyboardPersistFrameRef = useRef<number | null>(null);
+  const handleNodesChange = useCallback((changes: NodeChangeset<ErdObjectNode>) => {
+    onNodesChange(changes);
+    if (!changes.getByType('position').some((change) => !change.dragging)) return;
+    if (keyboardPersistFrameRef.current !== null) return;
+    keyboardPersistFrameRef.current = window.requestAnimationFrame(() => {
+      keyboardPersistFrameRef.current = null;
+      persist({ positions: getErdPositions(flow.getNodes() as ErdObjectNode[]) });
+    });
+  }, [flow, onNodesChange, persist]);
+
+  // The canvas unmounts for empty/guard states; remember the last viewport
+  // so remounting restores where the user was, not the page-load view.
+  const lastViewportRef = useRef(initial.viewport ?? undefined);
   const handleMoveEnd = useCallback((_: unknown, viewport: Viewport) => {
-    persist({ viewport: { x: viewport.x, y: viewport.y, zoom: viewport.zoom } });
+    lastViewportRef.current = { x: viewport.x, y: viewport.y, zoom: viewport.zoom };
+    persist({ viewport: lastViewportRef.current });
   }, [persist]);
 
   const handleFilter = (next: ErdCertaintyFilter) => {
@@ -559,6 +611,7 @@ function ErdExplorerView({
 
       {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
+      <div ref={canvasRef} className="erd-fullscreen-shell">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
           <input
@@ -607,19 +660,19 @@ function ErdExplorerView({
         </label>
 
         <div className="inline-flex flex-wrap items-center gap-1.5">
-          <button type="button" className="btn-quiet px-2.5 text-xs" onClick={() => applyLayout(direction, sortMode)}>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} onClick={() => applyLayout(direction, sortMode)}>
             Auto layout
           </button>
           <button type="button" className="btn-quiet px-2.5 text-xs" onClick={handleReset}>
             Reset view
           </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs" aria-label="Zoom out" onClick={handleZoomOut}>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} aria-label="Zoom out" onClick={handleZoomOut}>
             Zoom out
           </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs" aria-label="Zoom in" onClick={handleZoomIn}>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} aria-label="Zoom in" onClick={handleZoomIn}>
             Zoom in
           </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs" aria-label="Fit diagram" onClick={handleFit}>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} aria-label="Fit diagram" onClick={handleFit}>
             Fit
           </button>
           <button
@@ -671,7 +724,6 @@ function ErdExplorerView({
       ) : null}
 
       <section
-        ref={canvasRef}
         aria-label="ERD canvas"
         className="panel erd-canvas-shell relative overflow-hidden"
       >
@@ -728,11 +780,11 @@ function ErdExplorerView({
             <ReactFlow
               nodes={displayNodes}
               edges={displayEdges}
-              onNodesChange={onNodesChange}
+              onNodesChange={handleNodesChange}
               onEdgesChange={onEdgesChange}
               nodeTypes={nodeTypes}
-              defaultViewport={initial.viewport ?? undefined}
-              fitView={!initial.viewport}
+              defaultViewport={lastViewportRef.current}
+              fitView={!lastViewportRef.current}
               fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
               minZoom={0.12}
               maxZoom={2.25}
@@ -791,21 +843,11 @@ function ErdExplorerView({
                   </>
                 ) : null}
               </FlowPanel>
-              {isFullscreen ? (
-                <FlowPanel position="top-right" className="erd-fullscreen-exit">
-                  <button
-                    type="button"
-                    className="btn-secondary px-2.5 text-xs"
-                    onClick={() => void handleFullscreen()}
-                  >
-                    Exit full screen
-                  </button>
-                </FlowPanel>
-              ) : null}
             </ReactFlow>
           )}
         </div>
       </section>
+      </div>
 
       {graph.skippedFlowReferences > 0 ? (
         <p className="mt-2 text-[11px] text-ink-faint">

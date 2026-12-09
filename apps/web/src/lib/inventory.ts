@@ -215,6 +215,19 @@ export function buildDictionaryRows(inventory: InventorySnapshot): DictionaryRow
   return [...dloRows, ...dmoRows];
 }
 
+/**
+ * The capabilities Discovery health counts and lists: user-facing resource
+ * families (never the diagnostic `api-versions` probe) minus quiet optional
+ * outcomes. Keeping one definition means the row list always matches the
+ * "X of Y families" denominator it sits under.
+ */
+export function scoredCapabilities(inventory: InventorySnapshot): ApiCapability[] {
+  return inventory.capabilities.filter((capability) =>
+    isResourceFamily(capability.family)
+    && !(isOptionalFamily(capability.family)
+      && (capability.status === 'unsupported' || capability.status === 'forbidden' || capability.status === 'not-started')));
+}
+
 export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary {
   // `api-versions` is a diagnostic capability, not a user-facing resource family.
   // Counting it would make the same org score differently on the progressive path.
@@ -225,10 +238,7 @@ export function discoverySummary(inventory: InventorySnapshot): DiscoverySummary
   // Quiet optional outcomes (unsupported/forbidden/not-started) never drag
   // the health score or count as issues: an old bridge or the Settings
   // opt-out must not make a healthy org look Partial.
-  const isQuietOptional = (capability: ApiCapability): boolean =>
-    isOptionalFamily(capability.family)
-    && (capability.status === 'unsupported' || capability.status === 'forbidden' || capability.status === 'not-started');
-  const scored = capabilities.filter((capability) => !isQuietOptional(capability));
+  const scored = scoredCapabilities(inventory);
   // Count each family once even when discovery emitted several warnings for it.
   const issueFamilies = new Set<string>();
   for (const capability of scored) {

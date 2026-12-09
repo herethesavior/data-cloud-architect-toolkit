@@ -11,6 +11,11 @@ interface PaginatedListProps<T> {
   emptyMessage?: string;
   /** Jump to the page that contains this key, for deep links. */
   focusKey?: string | null;
+  /**
+   * Extra identity for the visible item set. Changing it returns to page 1.
+   * When omitted, a signature of the item count and boundary keys is used.
+   */
+  resetSignal?: unknown;
 }
 
 /**
@@ -25,12 +30,14 @@ export function PaginatedList<T>({
   container,
   emptyMessage = 'No matching records.',
   focusKey,
+  resetSignal,
 }: PaginatedListProps<T>) {
   const focusIndex = focusKey
     ? items.findIndex((item, index) => getKey(item, index) === focusKey)
     : -1;
   const focusPage = focusIndex >= 0 ? Math.floor(focusIndex / pageSize) + 1 : null;
-  const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize, null, focusPage);
+  const itemsSignature = `${items.length}:${items[0] ? getKey(items[0], 0) : ''}:${items[items.length - 1] ? getKey(items[items.length - 1], items.length - 1) : ''}`;
+  const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize, String(resetSignal ?? itemsSignature), focusPage);
 
   if (items.length === 0) {
     return (

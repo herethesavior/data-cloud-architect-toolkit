@@ -2,9 +2,8 @@ import { useState } from 'react';
 import type { MouseEvent } from 'react';
 import {
   downloadTextFile,
-  exportInventoryCsv,
+  exportCsvTable,
   exportInventoryJson,
-  exportInventoryMarkdown,
 } from '@dcat/exporters';
 import { isFamilyLoading, shownCountLabel } from '../lib/inventoryDisplay.ts';
 import { buildDictionaryRows, filterByQuery } from '../lib/inventory.ts';
@@ -42,6 +41,7 @@ function makeColumns(
   {
     key: 'object',
     header: 'Object',
+    sortValue: (row) => `${row.objectLabel} ${row.objectApiName}`,
     render: (row) => {
       const focus: FocusObject = {
         kind: row.objectType === 'DMO' ? 'dmo' : 'dlo',
@@ -70,17 +70,19 @@ function makeColumns(
   {
     key: 'type',
     header: 'Type',
+    sortValue: (row) => row.objectType,
     render: (row) => <Badge tone={row.objectType === 'DMO' ? 'brand' : 'neutral'}>{row.objectType}</Badge>,
   },
-  { key: 'field', header: 'Field', render: (row) => <span className="mono text-ink">{row.field.apiName}</span> },
-  { key: 'label', header: 'Label', render: (row) => row.field.label ?? '—', hideBelow: 'md' },
-  { key: 'dataType', header: 'Data type', render: (row) => <span className="mono">{row.field.dataType ?? '—'}</span> },
+  { key: 'field', header: 'Field', sortValue: (row) => row.field.apiName, render: (row) => <span className="mono text-ink">{row.field.apiName}</span> },
+  { key: 'label', header: 'Label', sortValue: (row) => row.field.label ?? null, render: (row) => row.field.label ?? '—', hideBelow: 'md' },
+  { key: 'dataType', header: 'Data type', sortValue: (row) => row.field.dataType ?? null, render: (row) => <span className="mono">{row.field.dataType ?? '—'}</span> },
   {
     key: 'key',
     header: 'Key',
+    sortValue: (row) => (row.field.isPrimaryKey ? 0 : 1),
     render: (row) => (row.field.isPrimaryKey ? <Badge tone="success">Primary</Badge> : <span className="text-ink-faint">—</span>),
   },
-  { key: 'space', header: 'Data space', render: (row) => <span className="mono">{row.dataSpace}</span>, hideBelow: 'lg' },
+  { key: 'space', header: 'Data space', sortValue: (row) => row.dataSpace, render: (row) => <span className="mono">{row.dataSpace}</span>, hideBelow: 'lg' },
   {
     key: 'impact',
     header: <span className="sr-only">Impact</span>,
@@ -107,9 +109,62 @@ type ExportFormat = 'json' | 'csv' | 'markdown';
 
 const formatLabels: Record<ExportFormat, string> = { csv: 'CSV', markdown: 'Markdown', json: 'JSON' };
 
-function exportText(inventory: InventorySnapshot, format: ExportFormat): { contents: string; mimeType: string; extension: string } {
-  if (format === 'csv') return { contents: exportInventoryCsv(inventory), mimeType: 'text/csv', extension: 'csv' };
-  if (format === 'markdown') return { contents: exportInventoryMarkdown(inventory), mimeType: 'text/markdown', extension: 'md' };
+const DICTIONARY_CSV_HEADERS = [
+  'Object type',
+  'Object API name',
+  'Object label',
+  'Data space',
+  'Field API name',
+  'Field label',
+  'Description',
+  'Data type',
+  'Primary key',
+  'Nullable',
+  'Source endpoint',
+];
+
+/**
+ * CSV and Markdown export the rows currently visible (search + type filter),
+ * matching every other explorer. Only JSON is the complete inventory, which
+ * its menu label says plainly.
+ */
+function exportText(inventory: InventorySnapshot, rows: DictionaryRow[], totalRows: number, format: ExportFormat): { contents: string; mimeType: string; extension: string } {
+  if (format === 'csv') {
+    return {
+      contents: exportCsvTable(
+        DICTIONARY_CSV_HEADERS,
+        rows.map((row) => [
+          row.objectType,
+          row.objectApiName,
+          row.objectLabel,
+          row.dataSpace,
+          row.field.apiName,
+          row.field.label,
+          row.field.description,
+          row.field.dataType,
+          row.field.isPrimaryKey ? 'Yes' : 'No',
+          row.field.isNullable === null || row.field.isNullable === undefined ? null : row.field.isNullable ? 'Yes' : 'No',
+          row.field.provenance?.sourceEndpoint,
+        ]),
+      ),
+      mimeType: 'text/csv',
+      extension: 'csv',
+    };
+  }
+  if (format === 'markdown') {
+    const cell = (value: string | null | undefined) => (value ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+    const lines = [
+      '# Data Dictionary',
+      '',
+      `Fields matching the current filters in ${inventory.org.alias} (${rows.length} of ${totalRows}).`,
+      '',
+      '| Object | Type | Field | Label | Data type | Data space |',
+      '| --- | --- | --- | --- | --- | --- |',
+      ...rows.map((row) => `| ${cell(row.objectLabel)} (${cell(row.objectApiName)}) | ${row.objectType} | \`${cell(row.field.apiName)}\` | ${cell(row.field.label)} | ${cell(row.field.dataType)} | ${cell(row.dataSpace)} |`),
+      '',
+    ];
+    return { contents: lines.join('\n'), mimeType: 'text/markdown', extension: 'md' };
+  }
   return { contents: exportInventoryJson(inventory), mimeType: 'application/json', extension: 'json' };
 }
 
@@ -140,14 +195,14 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
         ]).filter((row) => type === 'all' || row.objectType === type);
 
         const download = (format: ExportFormat) => {
-          const output = exportText(inventory, format);
+          const output = exportText(inventory, rows, allRows.length, format);
           downloadTextFile(`dcat-inventory-${inventory.org.alias}.${output.extension}`, output.contents, output.mimeType);
           setMessage(`${formatLabels[format]} export downloaded.`);
         };
 
         const exportItems: ExportMenuItem[] = [
-          { id: 'csv', label: 'CSV', description: 'Full field reference', icon: 'database', onSelect: () => download('csv') },
-          { id: 'markdown', label: 'Markdown', description: 'Architecture documentation', icon: 'book', onSelect: () => download('markdown') },
+          { id: 'csv', label: 'CSV', description: `Visible fields (${rows.length})`, icon: 'database', onSelect: () => download('csv') },
+          { id: 'markdown', label: 'Markdown', description: `Visible fields (${rows.length})`, icon: 'book', onSelect: () => download('markdown') },
           { id: 'json', label: 'JSON', description: 'Complete machine-readable inventory', icon: 'layers', onSelect: () => download('json') },
         ];
 

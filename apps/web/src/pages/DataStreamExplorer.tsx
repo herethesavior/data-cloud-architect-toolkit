@@ -16,6 +16,7 @@ import {
   focusFamilyPending,
   focusHref,
   focusNotFoundMessage,
+  mappingFocusKey,
 } from '../lib/focusLink.ts';
 import { filterByQuery, sameName } from '../lib/inventory.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
@@ -59,10 +60,11 @@ function OverviewField({ label, value, hint, mono = false }: {
   );
 }
 
-function StreamDetail({ stream, inventory, onClose }: {
+function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
   stream: DataStream;
   inventory: InventorySnapshot;
   onClose: () => void;
+  onFocusObject?: (target: FocusObject) => void;
 }) {
   const target = inventory.dlos.find((dlo) => sameName(dlo.apiName, stream.targetDlo)) ?? null;
   const dataSpace = streamDataSpace(inventory, stream);
@@ -144,7 +146,22 @@ function StreamDetail({ stream, inventory, onClose }: {
             <div className="min-w-0 rounded-lg border border-line p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="break-words font-semibold text-ink">{target.label ?? target.apiName}</p>
+                  {onFocusObject ? (
+                    <a
+                      href={focusHref('dlos', { kind: 'dlo', apiName: target.apiName })}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                        event.preventDefault();
+                        onFocusObject({ kind: 'dlo', apiName: target.apiName });
+                      }}
+                      className="break-words text-left font-semibold text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+                      title={`Open ${target.apiName}`}
+                    >
+                      {target.label ?? target.apiName}
+                    </a>
+                  ) : (
+                    <p className="break-words font-semibold text-ink">{target.label ?? target.apiName}</p>
+                  )}
                   <p className="mono mt-1 break-all text-ink-faint">{target.apiName}</p>
                 </div>
                 <Badge tone="success" dot>Known in inventory</Badge>
@@ -178,7 +195,22 @@ function StreamDetail({ stream, inventory, onClose }: {
                 container={(children) => <ul className="mt-2 space-y-2">{children}</ul>}
                 render={(mapping) => (
                   <li className="min-w-0 rounded-lg border border-line bg-surface-alt px-3 py-2.5">
-                    <p className="mono break-all text-sm text-ink">{mapping.apiName}</p>
+                    {onFocusObject ? (
+                      <a
+                        href={focusHref('mappings', { kind: 'mapping', apiName: mappingFocusKey(mapping) })}
+                        onClick={(event) => {
+                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                          event.preventDefault();
+                          onFocusObject({ kind: 'mapping', apiName: mappingFocusKey(mapping) });
+                        }}
+                        className="mono break-all text-left text-sm text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+                        title={`Open ${mapping.apiName ?? 'mapping'}`}
+                      >
+                        {mapping.apiName}
+                      </a>
+                    ) : (
+                      <p className="mono break-all text-sm text-ink">{mapping.apiName}</p>
+                    )}
                     <p className="mt-1 break-all text-xs text-ink-soft">
                       {streamValue(mapping.sourceObject, 'Unknown source')} → {streamValue(mapping.targetObject, 'Unknown target')}
                     </p>
@@ -346,13 +378,13 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
             key: 'connector',
             header: 'Source connector',
             hideBelow: 'md',
-            sortValue: (stream) => stream.sourceConnectorLabel ?? stream.sourceConnector ?? '',
+            sortValue: (stream) => stream.sourceConnector ?? null,
             render: (stream) => <span className="break-words text-sm text-ink-soft">{streamValue(stream.sourceConnector)}</span>,
           },
           {
             key: 'target',
             header: 'Target DLO',
-            sortValue: (stream) => stream.targetDlo ?? '',
+            sortValue: (stream) => stream.targetDlo ?? null,
             render: (stream) => (
               <div className="min-w-0">
                 {onFocusObject && stream.targetDlo && streamTargetKnown(inventory, stream) ? (
@@ -381,14 +413,14 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
             key: 'status',
             header: 'Status',
             hideBelow: 'sm',
-            sortValue: (stream) => stream.status ?? '',
+            sortValue: (stream) => stream.status ?? null,
             render: (stream) => <Badge tone={statusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>,
           },
           {
             key: 'refresh',
             header: 'Refresh metadata',
             hideBelow: 'lg',
-            sortValue: (stream) => stream.refreshMetadata ?? '',
+            sortValue: (stream) => stream.refreshMetadata ?? null,
             render: (stream) => <span className="break-words text-sm text-ink-soft">{streamValue(stream.refreshMetadata)}</span>,
           },
           {
@@ -523,7 +555,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
             )}
 
             {context && selected ? (
-              <StreamDetail stream={selected} inventory={inventory} onClose={() => setSelectedKey(null)} />
+              <StreamDetail stream={selected} inventory={inventory} onClose={() => setSelectedKey(null)} onFocusObject={onFocusObject} />
             ) : null}
           </>
         );

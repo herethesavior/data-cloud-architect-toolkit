@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   downloadTextFile,
   exportCsvTable,
@@ -15,20 +15,41 @@ import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, Button, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
-import { focusHref, pageForFocus } from '../lib/focusLink.ts';
+import { focusFamilyPending, focusHref, focusNotFoundMessage, pageForFocus } from '../lib/focusLink.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 
 const formatLabels = { csv: 'CSV', json: 'JSON', markdown: 'Markdown' } as const;
 
-export function DataSpaces({ context, onFocusObject }: {
+export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject }: {
   context: WorkspaceContext | null;
+  focusObject?: FocusObject | null;
+  onFocusHandled?: () => void;
   onFocusObject?: (target: FocusObject) => void;
 }) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const focusHandledRef = useRef(onFocusHandled);
+  focusHandledRef.current = onFocusHandled;
+
+  // Search and cross-links name a space directly: narrow to it and mark its
+  // card so the landing spot is obvious in a long list.
+  useEffect(() => {
+    if (!focusObject || focusObject.kind !== 'data-space' || !query.isSuccess || !query.data) return;
+    const space = query.data.dataSpaces.find((entry) => sameName(entry.apiName, focusObject.apiName)) ?? null;
+    if (space) {
+      setSearch(space.apiName);
+      setHighlighted(space.apiName);
+      setMessage('');
+      focusHandledRef.current?.();
+    } else if (!focusFamilyPending(query.data, ['data-spaces'])) {
+      setMessage(focusNotFoundMessage(focusObject));
+      focusHandledRef.current?.();
+    }
+  }, [focusObject, query.isSuccess, query.data]);
 
   return (
     <InventoryBoundary query={query} context={context}>
@@ -97,7 +118,7 @@ export function DataSpaces({ context, onFocusObject }: {
               actions={
                 <>
                   <div className="w-full sm:w-64">
-                    <SearchField value={search} onChange={setSearch} placeholder="Search spaces" label="Search data spaces" />
+                    <SearchField value={search} onChange={(value) => { setSearch(value); if (value !== highlighted) setHighlighted(null); }} placeholder="Search spaces" label="Search data spaces" />
                   </div>
                   {freshness}
                   <ExportMenu items={exportItems} />
@@ -138,7 +159,7 @@ export function DataSpaces({ context, onFocusObject }: {
                   ];
 
                   return (
-                    <Panel key={space.apiName} padded={false} className="overflow-hidden">
+                    <Panel key={space.apiName} padded={false} className={`overflow-hidden ${highlighted === space.apiName ? 'ring-2 ring-brand' : ''}`}>
                       <div className="p-5">
                         <div className="flex items-start justify-between gap-3">
                           <Badge tone={space.isDefault ? 'brand' : 'neutral'} dot>

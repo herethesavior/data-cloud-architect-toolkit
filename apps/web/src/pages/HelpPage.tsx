@@ -457,6 +457,9 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
 
   const changeTopic = (id: string) => {
     const next = TOPIC_IDS.find((topic) => topic === id) ?? DEFAULT_TOPIC;
+    // Re-selecting the active topic is not a navigation; pushing another
+    // identical entry would make the first Back press a no-op.
+    if (next === activeTopic) return;
     setActiveTopic(next);
     const url = new URL(window.location.href);
     if (next === DEFAULT_TOPIC) url.searchParams.delete('topic');
