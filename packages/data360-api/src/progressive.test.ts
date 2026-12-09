@@ -397,6 +397,49 @@ describe('progressive discovery', () => {
     expect(snapshot.warnings.some((warning) => warning.code === 'RELATIONSHIP_QUERY_FAILED')).toBe(true);
   });
 
+  it('drains queued relationship lookups within one advance once primary settles', async () => {
+    const names = Array.from({ length: 10 }, (_, index) => `Dmo_${String(index).padStart(2, '0')}__dlm`);
+    const dmoPages: Record<string, string> = {};
+    for (let offset = 0; offset < names.length; offset += 10) {
+      dmoPages[buildDmoPath('65.0', offset)] = JSON.stringify({
+        records: names.slice(offset, offset + 10).map((apiName) => ({
+          apiName,
+          label: apiName,
+          isCustom: true,
+          dataSpace: 'default',
+        })),
+        totalSize: names.length,
+      });
+    }
+    dmoPages[buildDmoPath('65.0', names.length)] = JSON.stringify({
+      records: [],
+      totalSize: names.length,
+      hasMore: false,
+    });
+    const mappingErrors = Object.fromEntries(names.map((name) => [
+      buildMappingPath(name, '65.0', 'default'), mappingNotFoundOutput,
+    ]));
+    const state = await initializeProgressiveDiscovery({
+      cli: fakeCli(dmoPages, {}, mappingErrors),
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+
+    let advancesWithRelationshipTasks = 0;
+    for (let batch = 0; batch < 100 && isProgressiveDiscoveryActive(state); batch += 1) {
+      await advanceProgressiveDiscovery(state);
+      if (state.relationshipQueries.tasks.length > 0) advancesWithRelationshipTasks += 1;
+      if (state.relationshipQueries.tasks.length > 0
+        && state.relationshipQueries.tasks.every((task) => task.done || task.failed)) break;
+    }
+
+    expect(state.relationshipQueries.tasks).toHaveLength(names.length);
+    expect(state.relationshipQueries.tasks.every((task) => task.done && !task.failed)).toBe(true);
+    expect(advancesWithRelationshipTasks).toBe(1);
+  });
+
   it('keeps outstanding mapping lookups within the configured batch', async () => {
     const names = Array.from({ length: 25 }, (_, index) => `Dmo_${String(index).padStart(2, '0')}__dlm`);
     const dmoPages: Record<string, string> = {};

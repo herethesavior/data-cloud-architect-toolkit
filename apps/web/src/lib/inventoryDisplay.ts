@@ -6,10 +6,23 @@ export function hasUsableTotal(loaded: number, total: number | null, hasMore: bo
   return hasMore ? total > loaded : total >= loaded;
 }
 
-/** Prefer the authoritative count read before loading; fall back to the safe envelope total. */
+/**
+ * Prefer the authoritative count read before loading; fall back to the safe
+ * envelope total. Once a family has settled complete with a within-tolerance
+ * gap (the server already adjudicated it Salesforce-side and warned once),
+ * the loaded count is the accurate denominator — showing the reported total
+ * forever would present a finished family as permanently 679/681.
+ */
 export function trustedTotal(family: FamilyProgress | undefined): number | null {
   if (!family) return null;
-  return family.expectedTotal ?? (hasUsableTotal(family.loaded, family.total, family.hasMore) ? family.total : null);
+  const expectedTotal = family.expectedTotal ?? null;
+  if (expectedTotal !== null) {
+    const settledSmallGap = !family.hasMore && family.status === 'complete'
+      && family.loaded < expectedTotal
+      && expectedTotal - family.loaded <= Math.max(2, Math.ceil(expectedTotal * 0.01));
+    return settledSmallGap ? family.loaded : expectedTotal;
+  }
+  return hasUsableTotal(family.loaded, family.total, family.hasMore) ? family.total : null;
 }
 
 export function familyProgress(inventory: InventorySnapshot, family: ResourceFamily): FamilyProgress | undefined {

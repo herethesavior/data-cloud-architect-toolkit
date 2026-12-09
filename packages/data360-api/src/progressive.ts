@@ -2279,16 +2279,26 @@ export async function advanceProgressiveDiscovery(
 
   if (primarySettled && !stopped()) {
     syncRelationshipTasks(state);
-    const relationshipTasks = state.relationshipQueries.tasks
-      .filter((task) => !task.done && !task.failed)
-      .slice(0, RELATIONSHIP_CONCURRENCY);
-    if (relationshipTasks.length > 0) notifyProgress(state, options);
-    const relationshipResults = await Promise.all(relationshipTasks.map(async (task) => {
-      const result = await fetchRelationshipTaskPage(state, task);
+    // Drain queued relationship lookups within this advance instead of
+    // pacing them one page per tick behind every other phase: a tick is
+    // dominated by its slowest family fetch, which starved relationship
+    // completion for long stretches on large orgs. Rounds still stop
+    // between pages on cancel/deadline signals, and progress publishes
+    // after each page so the browser sees steady completion.
+    for (;;) {
+      const relationshipTasks = state.relationshipQueries.tasks
+        .filter((task) => !task.done && !task.failed)
+        .slice(0, RELATIONSHIP_CONCURRENCY);
+      if (relationshipTasks.length === 0 || stopped()) break;
       notifyProgress(state, options);
-      return result;
-    }));
-    changedFlags.push(...relationshipResults);
+      const relationshipResults = await Promise.all(relationshipTasks.map(async (task) => {
+        const result = await fetchRelationshipTaskPage(state, task);
+        notifyProgress(state, options);
+        return result;
+      }));
+      changedFlags.push(...relationshipResults);
+      syncRelationshipTasks(state);
+    }
   }
 
   // Optional families start only after the core families settle; they run
