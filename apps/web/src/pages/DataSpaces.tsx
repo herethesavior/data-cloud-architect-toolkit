@@ -146,7 +146,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                 items={spaces}
                 pageSize={24}
                 getKey={(space) => space.apiName}
-                container={(children) => <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{children}</div>}
+                container={(children) => <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 [grid-template-rows:auto_auto_auto]">{children}</div>}
                 render={(space) => {
                   const counts = countsFor(space.apiName);
                   const linkedObjects = [
@@ -159,7 +159,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                   ];
 
                   return (
-                    <Panel key={space.apiName} padded={false} className={`overflow-hidden ${highlighted === space.apiName ? 'ring-2 ring-brand' : ''}`}>
+                    <Panel key={space.apiName} padded={false} className={`h-full overflow-hidden [grid-row:span_3] [display:grid] [grid-template-rows:subgrid] ${highlighted === space.apiName ? 'ring-2 ring-brand' : ''}`}>
                       <div className="p-5">
                         <div className="flex items-start justify-between gap-3">
                           <Badge tone={space.isDefault ? 'brand' : 'neutral'} dot>
@@ -196,6 +196,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                             items={linkedObjects}
                             pageSize={8}
                             getKey={(object) => `${object.kind}:${object.apiName}`}
+                            controlsClassName="mt-3 rounded-lg border"
                             container={(children) => <div className="flex flex-wrap gap-1.5">{children}</div>}
                             render={(object) => onFocusObject ? (
                               <a

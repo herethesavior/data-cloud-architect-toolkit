@@ -245,14 +245,14 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
           </div>
 
           <div className="rounded-lg border border-line p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm font-semibold text-ink">Schedule</p>
               <Badge tone="neutral">Read-only</Badge>
             </div>
             {preview ? (
               <p role="status" className="mt-3 text-xs text-ink-soft">Loading schedule from this org…</p>
             ) : (
-              <dl className="mt-3 grid gap-2 text-xs text-ink-soft sm:grid-cols-2">
+              <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs text-ink-soft sm:grid-cols-2">
                 <div className="flex justify-between gap-3"><dt>Enabled</dt><dd>{schedule?.enabled === true ? 'Yes' : schedule?.enabled === false ? 'No' : 'Not provided'}</dd></div>
                 <div className="flex justify-between gap-3"><dt>Timezone</dt><dd>{shown(schedule?.timezone)}</dd></div>
                 <div className="flex justify-between gap-3"><dt>Next run</dt><dd>{safeDateText(schedule?.nextRunAt)}</dd></div>
@@ -269,9 +269,9 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
           <div className="rounded-lg border border-line p-4">
             <p className="label-xs">Provenance</p>
             {preview ? (
-              <p role="status" className="mt-2 text-xs text-ink-soft">Loading live provenance…</p>
+              <p role="status" className="mt-3 text-xs text-ink-soft">Loading live provenance…</p>
             ) : (
-              <dl className="mt-2 grid gap-1.5 text-xs text-ink-soft">
+              <dl className="mt-3 grid gap-2 text-xs text-ink-soft">
                 <div className="flex justify-between gap-3"><dt>Endpoint</dt><dd className="mono truncate">{detail.provenance.sourceEndpoint}</dd></div>
                 <div className="flex justify-between gap-3"><dt>API version</dt><dd>{detail.provenance.apiVersion}</dd></div>
                 <div className="flex justify-between gap-3"><dt>Confidence</dt><dd>{detail.provenance.confidence}</dd></div>

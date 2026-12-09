@@ -77,7 +77,7 @@ export function navigateFromLink(
 
 function NavigationList({ page, onNavigate, label, collapsed = false }: NavigationListProps) {
   return (
-    <nav aria-label={label} className={collapsed ? 'space-y-0' : 'space-y-4'}>
+    <nav aria-label={label} className={collapsed ? 'space-y-0' : 'space-y-5'}>
       {NAV_GROUPS.map((group, groupIndex) => (
         <div key={group.label}>
           <p className="label-xs sidebar-group-label mb-1 px-3">{group.label}</p>

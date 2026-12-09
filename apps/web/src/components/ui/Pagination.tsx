@@ -55,16 +55,18 @@ export function PaginationControls({
   totalPages,
   goPrevious,
   goNext,
+  className = '',
 }: {
   page: number;
   totalPages: number;
   goPrevious: () => void;
   goNext: () => void;
+  className?: string;
 }) {
   if (totalPages <= 1) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-alt px-3 py-2 text-xs text-ink-soft">
+    <div className={`flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-alt px-3 py-2 text-xs text-ink-soft ${className}`}>
       <span role="status" className="tabular-nums">
         Page {page} of {totalPages}
       </span>

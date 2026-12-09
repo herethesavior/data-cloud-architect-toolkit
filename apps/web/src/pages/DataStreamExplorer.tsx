@@ -114,7 +114,7 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
 
           <div className="rounded-lg border border-line p-4">
             <p className="label-xs">Provenance</p>
-            <dl className="mt-2 grid gap-1.5 text-xs text-ink-soft">
+            <dl className="mt-3 grid gap-2 text-xs text-ink-soft">
               <div className="flex min-w-0 justify-between gap-3">
                 <dt className="shrink-0">Endpoint</dt>
                 <dd className="mono min-w-0 break-all text-right">{stream.provenance.sourceEndpoint}</dd>
@@ -144,7 +144,7 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
         <div className="space-y-4">
           {target ? (
             <div className="min-w-0 rounded-lg border border-line p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   {onFocusObject ? (
                     <a
@@ -164,9 +164,9 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
                   )}
                   <p className="mono mt-1 break-all text-ink-faint">{target.apiName}</p>
                 </div>
-                <Badge tone="success" dot>Known in inventory</Badge>
+                <Badge tone="success" dot className="shrink-0">Known in inventory</Badge>
               </div>
-              <dl className="mt-3 grid gap-1.5 text-xs text-ink-soft sm:grid-cols-2">
+              <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs text-ink-soft sm:grid-cols-2">
                 <div className="flex min-w-0 justify-between gap-3"><dt>Data space</dt><dd className="break-words text-right">{streamValue(target.dataSpace, 'Not provided')}</dd></div>
                 <div className="flex justify-between gap-3"><dt>Fields</dt><dd>{target.fields.length}</dd></div>
               </dl>
@@ -176,7 +176,7 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
               <Badge tone={targetKnown ? 'brand' : 'neutral'} dot>
                 {targetKnown ? 'Resolved in this snapshot' : 'Referenced by metadata only'}
               </Badge>
-              <p className="mono mt-2 break-all text-sm text-ink">{streamValue(stream.targetDlo, 'No target DLO was returned.')}</p>
+              <p className="mono mt-3 break-all text-sm text-ink">{streamValue(stream.targetDlo, 'No target DLO was returned.')}</p>
               <p className="mt-2 text-xs text-ink-soft">
                 DCAT does not invent the target object, its fields, or its data space when the object is absent from the inventory.
               </p>

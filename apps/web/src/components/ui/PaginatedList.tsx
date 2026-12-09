@@ -16,6 +16,12 @@ interface PaginatedListProps<T> {
    * When omitted, a signature of the item count and boundary keys is used.
    */
   resetSignal?: unknown;
+  /**
+   * Classes for the pagination footer. Lists are content blocks rather than
+   * table footers, so the controls default to a separated `mt-3` instead of
+   * sitting flush under the last item.
+   */
+  controlsClassName?: string;
 }
 
 /**
@@ -31,6 +37,7 @@ export function PaginatedList<T>({
   emptyMessage = 'No matching records.',
   focusKey,
   resetSignal,
+  controlsClassName = 'mt-3',
 }: PaginatedListProps<T>) {
   const focusIndex = focusKey
     ? items.findIndex((item, index) => getKey(item, index) === focusKey)
@@ -62,6 +69,7 @@ export function PaginatedList<T>({
         totalPages={totalPages}
         goPrevious={goPrevious}
         goNext={goNext}
+        className={controlsClassName}
       />
     </>
   );

@@ -140,6 +140,35 @@ test('switching orgs in the header picker lands on the Dashboard', async ({ page
   await expect(page.locator('h1')).toHaveText('Dashboard');
 });
 
+test('stream target facts and data-space pagination keep clear separation', async ({ page }) => {
+  await mockDemo(page);
+  // Drawer fact grid: the value of one pair must not crowd the next label.
+  await page.goto('/data-streams');
+  await page.getByRole('button', { name: 'Details' }).first().click();
+  await page.getByRole('tab', { name: 'Target DLO' }).click();
+  const factGap = await page.getByRole('dialog').locator('dl').evaluate((dl) => {
+    const style = getComputedStyle(dl);
+    return { columnGap: parseFloat(style.columnGap), rowGap: parseFloat(style.rowGap) };
+  });
+  expect(factGap.columnGap).toBeGreaterThanOrEqual(20);
+  expect(factGap.rowGap).toBeGreaterThanOrEqual(6);
+  await page.keyboard.press('Escape');
+
+  // Card pagination sits in its own separated footer instead of hugging the chips.
+  await page.goto('/data-spaces');
+  await expect(page.getByText('Page 1 of 2', { exact: true })).toBeVisible();
+  const separation = await page.evaluate(() => {
+    const label = Array.from(document.querySelectorAll('span')).find((span) => span.textContent?.trim() === 'Page 1 of 2');
+    let element: HTMLElement | null = label?.parentElement ?? null;
+    while (element && getComputedStyle(element).borderBottomWidth === '0px') element = element.parentElement;
+    if (!element) return { marginTop: 0, borderBottomWidth: 0 };
+    const style = getComputedStyle(element);
+    return { marginTop: parseFloat(style.marginTop), borderBottomWidth: parseFloat(style.borderBottomWidth) };
+  });
+  expect(separation.marginTop).toBeGreaterThanOrEqual(12);
+  expect(separation.borderBottomWidth).toBeGreaterThanOrEqual(1);
+});
+
 test('sidebar destinations are reachable without a sliced group at 900px height', async ({ page }) => {
   await mockDemo(page);
   await page.setViewportSize({ width: 1440, height: 900 });

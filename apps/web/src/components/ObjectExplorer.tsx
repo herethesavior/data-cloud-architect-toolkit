@@ -333,7 +333,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                       <summary className="cursor-pointer text-xs font-semibold text-ink-soft">
                         Technical details
                       </summary>
-                      <dl className="mt-2 grid gap-1.5 text-xs text-ink-soft">
+                      <dl className="mt-3 grid gap-2 text-xs text-ink-soft">
                         <div className="flex justify-between gap-3"><dt>Endpoint</dt><dd className="mono truncate">{selected.provenance.sourceEndpoint}</dd></div>
                         <div className="flex justify-between gap-3"><dt>Confidence</dt><dd>{selected.provenance.confidence}</dd></div>
                         <div className="flex justify-between gap-3"><dt>Retrieved</dt><dd>{safeDateText(selected.provenance.retrievedAt)}</dd></div>
