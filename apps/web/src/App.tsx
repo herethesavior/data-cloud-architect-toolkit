@@ -456,6 +456,11 @@ export function App() {
         return snapshot;
       } catch (error) {
         settleInventoryAfterStop(key, target.contextId);
+        // Partial batches may already have merged before the stop; stale
+        // bundles must not outlive them.
+        if (target.contextId === activeContextIdRef.current) {
+          void queryClient.invalidateQueries({ queryKey: ['transforms', target.contextId] });
+        }
         throw error;
       } finally {
         if (refreshControllerRef.current === controller) refreshControllerRef.current = null;
@@ -504,6 +509,9 @@ export function App() {
         return snapshot;
       } catch (error) {
         settleInventoryAfterStop(key, target.contextId);
+        if (target.contextId === activeContextIdRef.current) {
+          void queryClient.invalidateQueries({ queryKey: ['transforms', target.contextId] });
+        }
         throw error;
       } finally {
         if (resumeControllerRef.current === controller) resumeControllerRef.current = null;

@@ -200,16 +200,24 @@ function DataLineageExplorerView({
     [fullGraph, focusedNodeIds],
   );
   const effectiveKinds = kindsMode === 'auto' ? autoKinds : kinds;
-  // A persisted space that no longer exists in this snapshot must not blank
-  // the select or shrink the graph to unassigned nodes.
-  const activeDataSpace = dataSpace && fullGraph.dataSpaces.includes(dataSpace) ? dataSpace : null;
+  // A persisted space that no longer exists in a settled snapshot must not
+  // blank the select or shrink the graph to unassigned nodes. While still
+  // running, its batch may simply not have arrived yet: keep it selected.
+  const discoveryRunning = inventory.progress?.state === 'running';
+  const activeDataSpace = dataSpace && (discoveryRunning || fullGraph.dataSpaces.includes(dataSpace)) ? dataSpace : null;
+
+  useEffect(() => {
+    if (!discoveryRunning && dataSpace && !fullGraph.dataSpaces.includes(dataSpace)) {
+      setDataSpace(null);
+    }
+  }, [discoveryRunning, dataSpace, fullGraph.dataSpaces]);
   const visibleGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds: effectiveKinds, confidences, dataSpace: activeDataSpace }),
     [fullGraph, effectiveKinds, confidences, activeDataSpace]);
   const [initialFlow] = useState(() => buildLineageFlow(
     filterLineageGraph(fullGraph, {
       kinds: initial.kindsMode === 'auto' ? defaultVisibleKinds(fullGraph) : initial.kinds,
       confidences: initial.confidences,
-      dataSpace: initial.dataSpace && fullGraph.dataSpaces.includes(initial.dataSpace) ? initial.dataSpace : null,
+      dataSpace: initial.dataSpace && (inventory.progress?.state === 'running' || fullGraph.dataSpaces.includes(initial.dataSpace)) ? initial.dataSpace : null,
     }),
     initial.direction,
   ));

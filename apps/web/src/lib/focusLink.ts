@@ -1,6 +1,7 @@
 import type { DataMapping, InventorySnapshot, ResourceFamily } from '@dcat/core';
 import type { ImpactItem, LineageEdge, LineageNode } from '@dcat/exporters';
 import { isFamilyLoading } from './inventoryDisplay.ts';
+import { streamRowKey } from './streamDetail.ts';
 import { sameName } from './inventory.ts';
 import type { FocusKind, FocusObject } from './objectDetail.ts';
 import { pagePath } from '../navigation.ts';
@@ -121,7 +122,13 @@ function startsWithAny(value: string, prefixes: string[]): boolean {
 /** Focus the graph step behind a selected lineage node, when it has a family. */
 export function focusForLineageNode(node: LineageNode): FocusObject | null {
   if (node.kind === 'dlo' || node.kind === 'dmo') return { kind: node.kind, apiName: node.apiName };
-  if (node.kind === 'stream') return { kind: 'stream', apiName: node.apiName };
+  if (node.kind === 'stream') {
+    // Graph nodes merge duplicate API names, but the entity still carries
+    // the exact stream — key the focus by it so the explorer opens this one.
+    const entity = node.entity?.kind === 'stream' ? node.entity.value : null;
+    const apiName = entity && 'sourceConnector' in entity ? streamRowKey(entity) : node.apiName;
+    return { kind: 'stream', apiName };
+  }
   if (node.kind === 'transform') return { kind: 'transform', apiName: node.apiName };
   const mapped = NODE_KIND_BY_PREFIX[node.kind];
   return mapped ? { kind: mapped, apiName: node.apiName } : null;
@@ -187,7 +194,12 @@ export function focusForImpactItem(item: ImpactItem): FocusObject | null {
     if (item.id.startsWith('ingest:')) {
       const [stream, target] = item.id.slice('ingest:'.length).split(':');
       if (!stream) return null;
-      return { kind: 'stream', apiName: target && target !== 'source' ? `${stream}||${target}` : stream };
+      if (target === 'source') {
+        const source = item.steps[0]?.source ?? '';
+        const connector = source.startsWith('connector:') ? source.slice('connector:'.length) : '';
+        return { kind: 'stream', apiName: `${stream}|${connector}|` };
+      }
+      return { kind: 'stream', apiName: target ? `${stream}||${target}` : stream };
     }
     return null;
   }

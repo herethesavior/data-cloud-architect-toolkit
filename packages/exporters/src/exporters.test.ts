@@ -194,6 +194,10 @@ describe('inventory exporters', () => {
       const mermaid = exportErdMermaid(inventoryWithCardinality(null));
       expect(mermaid).toContain('Contact_DMO__dlm }o--o{ Account_DMO__dlm : "AccountId (cardinality not provided)"');
       expect(mermaid).toContain("Relationships marked 'cardinality not provided' use placeholder end markers.");
+      // The `none` filter includes exactly the no-cardinality edges.
+      expect(exportErdMermaid(inventoryWithCardinality(null), 'all', 'LR', 'none')).toContain('"AccountId');
+      expect(exportErdSvg(inventoryWithCardinality(null), palette, 'all', 'none')).toContain('>AccountId');
+      expect(exportErdSvg(inventoryWithCardinality(null), palette, 'all', 'N:1')).not.toContain('>AccountId');
     });
 
     it('marks an unrecognised cardinality with its raw value', () => {

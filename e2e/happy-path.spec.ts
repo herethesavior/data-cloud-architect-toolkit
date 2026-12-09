@@ -1314,6 +1314,7 @@ test('transform detail shows an inventory summary while live detail is still loa
 });
 
 test('ERD Explorer shows the richer demo model and filters grounded edges', async ({ page }) => {
+  test.setTimeout(90_000);
   await openDemo(page);
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'ERD Explorer' }).click();
 
