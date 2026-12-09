@@ -13,11 +13,14 @@ Both modes include a clearly labelled **Demo** mode. Demo mode needs no Salesfor
 
 - Repository: https://github.com/herethesavior/data-cloud-architect-toolkit
 - Hosted site: https://sfdcat.pages.dev/
+- **New here? Start with the [Getting Started guide](docs/GETTING_STARTED.md)** — a step-by-step walkthrough from a blank laptop to demo or live data, for both modes.
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the local connector, hosted relay, inventory lifecycle, and view layers in plain language.
 
 > Release status: local discovery, hosted live-org inventory, the outbound bridge, and CI are in place. The current release adds the **Change Impact Analyzer** and the latest stability pass described under [What changed](README.md#what-changed).
 
 ## Quick start
+
+> First time on this machine? The [Getting Started guide](docs/GETTING_STARTED.md) walks through installing Node.js and both modes step by step, with checks after each step. The short version is below.
 
 ### Try the local app in demo mode
 
@@ -230,6 +233,7 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run build:bridge` | Bundle `@dcat-toolkit/bridge`. |
 | `npm run pack:bridge` | Build and pack the bridge npm tarball. |
 | `npm start` | Serve the built UI and API from the connector. |
+| `npm run doctor` | Check Node, npm, Salesforce CLI, port, and build state; print the next command to run. |
 | `npm run worker:dev` | Build the hosted UI and run the Worker locally. |
 | `npm run worker:dry-run` | Build the hosted UI and verify the Wrangler bundle. |
 | `npm run worker:deploy` | Build the hosted UI and deploy the Worker. |
@@ -314,6 +318,7 @@ packages/
   exporters/           Local export helpers
   test-fixtures/       Sanitized CLI output and demo inventory
 docs/
+  GETTING_STARTED.md
   ARCHITECTURE.md
   HOSTED_ONBOARDING.md
   CLOUDFLARE_PAGES_SETUP.md

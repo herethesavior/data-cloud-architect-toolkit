@@ -23,6 +23,7 @@
     "build:bridge": "npm run build --workspace @dcat-toolkit/bridge",
     "pack:bridge": "npm pack --workspace @dcat-toolkit/bridge",
     "start": "tsx apps/local-connector/src/index.ts --serve-static",
+    "doctor": "node scripts/doctor.mjs",
     "worker:dev": "npm run build:hosted && wrangler dev --config apps/hosted-worker/wrangler.jsonc",
     "worker:deploy": "npm run build:hosted && wrangler deploy --config apps/hosted-worker/wrangler.jsonc",
     "worker:dry-run": "npm run build:hosted && wrangler deploy --dry-run --config apps/hosted-worker/wrangler.jsonc",
