@@ -1,4 +1,5 @@
 import type { DiscoveryActivity, DiscoveryProgress, FamilyProgress, InventorySnapshot, ResourceFamily } from '@dcat/core';
+import { countGapTolerance } from '@dcat/core';
 
 /** A page-local `total` must never become a final denominator while more pages remain. */
 export function hasUsableTotal(loaded: number, total: number | null, hasMore: boolean): boolean {
@@ -19,7 +20,7 @@ export function trustedTotal(family: FamilyProgress | undefined): number | null 
   if (expectedTotal !== null) {
     const settledSmallGap = !family.hasMore && family.status === 'complete'
       && family.loaded < expectedTotal
-      && expectedTotal - family.loaded <= Math.max(2, Math.ceil(expectedTotal * 0.01));
+      && expectedTotal - family.loaded <= countGapTolerance(expectedTotal);
     return settledSmallGap ? family.loaded : expectedTotal;
   }
   return hasUsableTotal(family.loaded, family.total, family.hasMore) ? family.total : null;

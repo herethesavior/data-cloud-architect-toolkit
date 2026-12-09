@@ -31,6 +31,24 @@ describe('trustedTotal settled small gaps', () => {
     expect(trustedTotal(familyProgress({ loaded: 600 }))).toBe(681);
   });
 
+  it('honours the tolerance boundary and settled conditions exactly', () => {
+    const big = (loaded: number, overrides: Partial<FamilyProgress> = {}) => familyProgress({
+      loaded,
+      total: 10_000,
+      expectedTotal: 10_000,
+      ...overrides,
+    });
+    // Gap 100 of 10000 is within tolerance (max(2, 1%)); 101 is beyond it.
+    expect(trustedTotal(big(9_900))).toBe(9_900);
+    expect(trustedTotal(big(9_899))).toBe(10_000);
+    // Still running: the reported denominator stands even inside tolerance.
+    expect(trustedTotal(big(9_900, { status: 'running', hasMore: true }))).toBe(10_000);
+    // Loaded beyond the reported total: reported denominator stands.
+    expect(trustedTotal(familyProgress({ loaded: 700 }))).toBe(681);
+    // Optional families settle the same way.
+    expect(trustedTotal(familyProgress({ family: 'segments', loaded: 37, total: 38, expectedTotal: 38 }))).toBe(37);
+  });
+
   it('labels a settled small gap with the loaded count', () => {
     const inventory = {
       progress: { families: [familyProgress({})] },

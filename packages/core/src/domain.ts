@@ -624,6 +624,15 @@ export const discoveryProgressSchema = z.object({
 
 export type DiscoveryProgress = z.infer<typeof discoveryProgressSchema>;
 
+/**
+ * A reported-vs-loaded gap at or below this is Salesforce-side noise, not a
+ * replay trigger — and, once settled, not a missing-rows claim either.
+ * Shared by discovery (retry adjudication) and the web (count denominators).
+ */
+export function countGapTolerance(expected: number): number {
+  return Math.max(2, Math.ceil(expected * 0.01));
+}
+
 export const inventorySnapshotSchema = z.object({
   org: orgSummarySchema,
   apiVersion: z.string().nullish(),

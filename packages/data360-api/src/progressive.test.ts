@@ -440,6 +440,100 @@ describe('progressive discovery', () => {
     expect(advancesWithRelationshipTasks).toBe(1);
   });
 
+  it('stops queueing relationship lookups after a mid-drain family interrupt', async () => {
+    const names = Array.from({ length: 12 }, (_, index) => `Dmo_${String(index).padStart(2, '0')}__dlm`);
+    const dmoPages: Record<string, string> = {};
+    for (let offset = 0; offset < names.length; offset += 10) {
+      dmoPages[buildDmoPath('65.0', offset)] = JSON.stringify({
+        records: names.slice(offset, offset + 10).map((apiName) => ({
+          apiName,
+          label: apiName,
+          isCustom: true,
+          dataSpace: 'default',
+        })),
+        totalSize: names.length,
+      });
+    }
+    dmoPages[buildDmoPath('65.0', names.length)] = JSON.stringify({
+      records: [],
+      totalSize: names.length,
+      hasMore: false,
+    });
+    const mappingErrors = Object.fromEntries(names.map((name) => [
+      buildMappingPath(name, '65.0', 'default'), mappingNotFoundOutput,
+    ]));
+    const cli = fakeCli(dmoPages, {}, mappingErrors);
+    const relationshipCalls = () => cli.calls.filter((path) => path.includes('/relationships?')).length;
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+      maxRelationshipQueries: 4,
+    });
+
+    let interrupted = false;
+    for (let batch = 0; batch < 100 && isProgressiveDiscoveryActive(state); batch += 1) {
+      await advanceProgressiveDiscovery(state, {
+        onProgress: (current) => {
+          if (!interrupted && relationshipCalls() > 0) {
+            interrupted = true;
+            interruptProgressiveFamilies(current, ['dmos'], 'test interrupt');
+          }
+        },
+      });
+      if (interrupted && relationshipCalls() > 0) break;
+    }
+
+    expect(interrupted).toBe(true);
+    // The in-flight batch may finish, but no further candidates may be queued.
+    expect(relationshipCalls()).toBeLessThanOrEqual(3);
+  });
+
+  it('does not mark relationship tasks failed when the session signal aborts', async () => {
+    const mappingErrors = Object.fromEntries(dmoNames.map((name) => [
+      buildMappingPath(name, '65.0', dmoSpaces[name]!), mappingNotFoundOutput,
+    ]));
+    const cli = fakeCli({}, {}, mappingErrors);
+    const original = cli.restGet.bind(cli);
+    cli.restGet = async (alias, path, options) => {
+      if (path.includes('/relationships?')) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 5);
+          options?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('aborted'));
+          }, { once: true });
+        });
+      }
+      return original(alias, path, options);
+    };
+    const controller = new AbortController();
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+      signal: controller.signal,
+    });
+    const relationshipCalls = () => cli.calls.filter((path) => path.includes('/relationships?')).length;
+
+    for (let batch = 0; batch < 20; batch += 1) {
+      await advanceProgressiveDiscovery(state, {
+        onProgress: () => {
+          if (relationshipCalls() > 0) controller.abort();
+        },
+      });
+      if (controller.signal.aborted) break;
+    }
+
+    expect(controller.signal.aborted).toBe(true);
+    expect(state.relationshipQueries.tasks.some((task) => task.failed)).toBe(false);
+    expect(state.warnings.some((warning) => warning.code === 'RELATIONSHIP_QUERY_FAILED')).toBe(false);
+  });
+
   it('keeps outstanding mapping lookups within the configured batch', async () => {
     const names = Array.from({ length: 25 }, (_, index) => `Dmo_${String(index).padStart(2, '0')}__dlm`);
     const dmoPages: Record<string, string> = {};
