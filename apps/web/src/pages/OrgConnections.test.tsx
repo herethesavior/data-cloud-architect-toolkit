@@ -129,6 +129,17 @@ describe('OrgConnections connect wizard', () => {
     expect(screen.queryByTitle('Installed DCAT bridge version')).not.toBeInTheDocument();
   });
 
+  it('offers a copyable Salesforce CLI install command in local setup when missing', async () => {
+    vi.mocked(api.bridgeStatus).mockResolvedValue(status({
+      cli: { installed: false, version: null, error: null },
+    }));
+    renderOrgConnections();
+
+    expect(await screen.findByText('SF CLI missing')).toBeInTheDocument();
+    expect(screen.getByText('npm install -g @salesforce/cli')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect org' })).toBeDisabled();
+  });
+
   it('does not show a bridge version before a hosted bridge has paired', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     vi.mocked(api.bridgeStatus).mockResolvedValue(status({ paired: false, agentVersion: null, relay: 'waiting' }));

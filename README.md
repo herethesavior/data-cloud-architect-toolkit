@@ -13,48 +13,30 @@ Both modes include a clearly labelled **Demo** mode. Demo mode needs no Salesfor
 
 - Repository: https://github.com/herethesavior/data-cloud-architect-toolkit
 - Hosted site: https://sfdcat.pages.dev/
+- **New here? Start with the [Getting Started guide](docs/GETTING_STARTED.md)** — a step-by-step walkthrough from a blank laptop to demo or live data, for both modes.
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the local connector, hosted relay, inventory lifecycle, and view layers in plain language.
 
 > Release status: local discovery, hosted live-org inventory, the outbound bridge, and CI are in place. The current release adds the **Change Impact Analyzer** and the latest stability pass described under [What changed](README.md#what-changed).
 
 ## Quick start
 
+> First time on this machine? The [Getting Started guide](docs/GETTING_STARTED.md) walks through installing Node.js and both modes step by step, with checks after each step. The short version is below.
+
 ### Try the local app in demo mode
 
-Requirements:
-
-- Node.js 22.12 or newer
-- npm 10 or newer
+Requirements: Node.js 22.12 or newer (npm included) — see the [Getting Started guide](docs/GETTING_STARTED.md) for per-OS install steps. Then run one command; no source code to download:
 
 ```bash
-npm install
-npm run dev
+npx -y @dcat-toolkit/dcat@latest
 ```
 
-Open **http://127.0.0.1:5173**. The app opens in demo mode, so the sample inventory is visible immediately.
+Open **http://127.0.0.1:3847**. The app opens in demo mode, so the sample inventory is visible immediately. Leave the terminal open while using DCAT; stop with `Ctrl+C`. Rerunning the command always fetches the latest release.
 
-For a production-style local run:
-
-```bash
-npm run build
-npm start
-```
-
-Open **http://127.0.0.1:3847**. The connector serves the built UI and API from the same loopback address.
+Developing from a source checkout instead? `npm install`, then `npm run build && npm start` serves the same local app on http://127.0.0.1:3847, and `npm run dev` serves an unbuilt development version on http://127.0.0.1:5173. `npm run doctor` checks Node, npm, Salesforce CLI, port, and build state.
 
 ### Connect a real org locally
 
-Install [Salesforce CLI](https://developer.salesforce.com/docs/platform/salesforce-cli/guide/setup.html) first. It is not an npm dependency of this project.
-
-```bash
-sf org login web --alias my-data360-org --set-default
-
-# Sandbox example
-sf org login web --alias dcat-uat --set-default \
-  --instance-url https://mydomain--uat.sandbox.my.salesforce.com
-```
-
-Then use the header control to switch from **Use demo** to **Use live**. The header always states the active context:
+Inside the app: click **Use live** in the header, open **Org Connections**, and follow its steps — Step 1 checks for Salesforce CLI (with a copyable install command if it's missing), Step 2 starts Salesforce CLI's browser login from the page (alias plus optional sandbox URL; credentials are entered in that browser window, never in DCAT), and Step 3 lists your orgs to select. Orgs you already signed in to with Salesforce CLI appear automatically. The header always states the active context:
 
 - `DEMO DATA`
 - `LIVE · SANDBOX`
@@ -229,7 +211,10 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run pages:dev` | Build and serve the hosted Worker locally with KV and Durable Object bindings. |
 | `npm run build:bridge` | Bundle `@dcat-toolkit/bridge`. |
 | `npm run pack:bridge` | Build and pack the bridge npm tarball. |
+| `npm run build:local` | Build the packaged local app (`@dcat-toolkit/dcat`): web UI + bundled connector + web assets. |
+| `npm run pack:local` | Build and pack the local app npm tarball. |
 | `npm start` | Serve the built UI and API from the connector. |
+| `npm run doctor` | Check Node, npm, Salesforce CLI, port, and build state; print the next command to run. |
 | `npm run worker:dev` | Build the hosted UI and run the Worker locally. |
 | `npm run worker:dry-run` | Build the hosted UI and verify the Wrangler bundle. |
 | `npm run worker:deploy` | Build the hosted UI and deploy the Worker. |
@@ -241,6 +226,8 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run test:e2e:hosted` | Run only the hosted pairing, connect, and inventory suite. |
 
 The bridge source is in `packages/bridge` and is published to npm as `@dcat-toolkit/bridge`. The hosted wizard always installs `@latest`. Tag `bridge-vX.Y.Z` after bumping `packages/bridge/package.json` on `main`; `.github/workflows/publish-bridge.yml` verifies the tag, runs the checks, and stages the package with npm trusted publishing. Configure npm's trusted publisher for `herethesavior/data-cloud-architect-toolkit`, workflow `publish-bridge.yml`, environment `npm-bridge`, with **npm stage publish** as the only allowed action. A maintainer then approves the staged version in npm with 2FA. No npm token is stored in GitHub.
+
+The one-command local app lives in `packages/dcat` and is published to npm as `@dcat-toolkit/dcat` the same way: bump `packages/dcat/package.json`, tag `local-vX.Y.Z`, and `.github/workflows/publish-local.yml` verifies, builds the packaged app (`npm run build:local`), and stages it. Its trusted publisher uses workflow `publish-local.yml` with environment `npm-local` and **npm stage publish** as the only allowed action; the first staged publish creates the package placeholder, after which the trusted publisher can be configured.
 
 ## Salesforce CLI notes
 
@@ -308,12 +295,14 @@ apps/
   hosted-worker/       Worker for sessions, health, demo fixtures, and relay
 packages/
   bridge/              Local installer and outbound agent CLI
+  dcat/                One-command local app package (npx @dcat-toolkit/dcat)
   core/                Domain types, provenance, and operation allowlist
   salesforce-cli/      Safe process wrapper, parsers, and redaction
   data360-api/         Version discovery, endpoint registry, and inventory
   exporters/           Local export helpers
   test-fixtures/       Sanitized CLI output and demo inventory
 docs/
+  GETTING_STARTED.md
   ARCHITECTURE.md
   HOSTED_ONBOARDING.md
   CLOUDFLARE_PAGES_SETUP.md
