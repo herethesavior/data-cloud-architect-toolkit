@@ -11,7 +11,7 @@ describe('describeError', () => {
 
     expect(described).toEqual({
       message: "We couldn't check your Salesforce orgs.",
-      hint: 'Try again. If it keeps happening, open Org Connections and check the bridge.',
+      hint: 'Try again. If it keeps happening, open Org Connections and check the connection.',
       recovery: 'retry',
     });
   });
@@ -42,8 +42,8 @@ describe('describeError', () => {
 
   it('routes a relay timeout to the existing session instead of a fresh load', () => {
     expect(describeError(new ApiError('RELAY_TIMEOUT', 'raw detail'), 'inventory')).toEqual({
-      message: "The bridge didn't respond in time.",
-      hint: 'Loading can resume from the last completed batch. Check that the bridge is still running.',
+      message: "The connection didn't respond in time.",
+      hint: 'Loading can resume from the last completed batch. Check that the connection is still running.',
       recovery: 'resume',
     });
   });
@@ -51,8 +51,8 @@ describe('describeError', () => {
   it('does not promise a resume action for a relay timeout outside inventory', () => {
     for (const context of ['transform', 'compatibility'] as const) {
       expect(describeError(new ApiError('RELAY_TIMEOUT', 'raw detail'), context)).toEqual({
-        message: "The bridge didn't respond in time.",
-        hint: 'Check that the bridge is still running, then try again.',
+        message: "The connection didn't respond in time.",
+        hint: 'Check that the connection is still running, then try again.',
         recovery: 'retry',
       });
     }
@@ -76,7 +76,7 @@ describe('describeError', () => {
   it('uses the context fallback for unmapped codes', () => {
     expect(describeError(new ApiError('COMMAND_FAILED', 'Production CLI is unavailable.'), 'refresh')).toEqual({
       message: "We couldn't refresh the org list.",
-      hint: 'Try again. If it keeps happening, open Org Connections and check the bridge.',
+      hint: 'Try again. If it keeps happening, open Org Connections and check the connection.',
     });
   });
 

@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createApiVersionStatus } from '@dcat/core';
-import type { ApiVersionSelection, ApiVersionStatus, BridgeStatus, ConnectorHealth } from '@dcat/core';
+import type { ApiVersionSelection, ApiVersionStatus, BridgeStatus } from '@dcat/core';
 import { api } from '../lib/api.ts';
 import {
-  bridgeStatusPollIntervalMs,
-  checkBridgeStatusWithWake,
   preserveBridgeRepairFlag,
+  refreshBridgeDiagnostics,
 } from '../lib/bridgeStatus.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
-import { isHosted } from '../lib/hosted.ts';
 import type { WorkspaceMode } from '../lib/workspace.ts';
 import { invalidateDiagnosticsState } from '../lib/workspace.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
@@ -76,7 +74,6 @@ export function Settings({
   onRefreshInventory = () => undefined,
 }: SettingsProps) {
   const queryClient = useQueryClient();
-  const hosted = isHosted();
   const [refreshError, setRefreshError] = useState('');
   const [compatibilityError, setCompatibilityError] = useState('');
   const [compatibilityNotice, setCompatibilityNotice] = useState('');
@@ -98,37 +95,21 @@ export function Settings({
   // must not leak into the demo view as an alert or an "Unavailable" badge.
   const diagnosticsEnabled = mode !== 'demo';
 
-  // In hosted mode both the health badge and the bridge badge come from the
-  // same relay status read; polling /api/health separately doubles KV reads and
-  // lets the two indicators disagree for up to a minute.
-  const healthQuery = useQuery({
-    queryKey: ['health'],
-    queryFn: api.health,
-    enabled: !hosted && diagnosticsEnabled,
-    refetchInterval: 60_000,
-  });
+  // One diagnostics read in both builds, matching the App root and Org
+  // Connections observers of the same cache key: the check wakes a hosted
+  // bridge and reads local connector health through the same api contract.
+  // The App root owns the poller, so this observer never polls on its own.
   const bridgeQuery = useQuery({
     queryKey: ['bridge-status'],
-    // Match the App root and Org Connections so the shared cache always
-    // describes an explicit liveness check, never a passive read that can
-    // disagree with a check the user just requested.
     queryFn: async ({ signal }) => preserveBridgeRepairFlag(
       queryClient.getQueryData<BridgeStatus>(['bridge-status']),
-      hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
+      await api.checkBridgeStatus({ signal }),
     ),
     enabled: diagnosticsEnabled,
-    // The App root owns the hosted poller. Local mode has no root poller, so
-    // Settings polls here with the same cadence as Org Connections.
-    refetchInterval: hosted ? false : (query) => bridgeStatusPollIntervalMs(query.state.data),
+    refetchInterval: false,
   });
   const refreshCli = useMutation({
-    mutationFn: async () => {
-      // Hosted wakes the bridge with the same two-probe check as Org
-      // Connections; local re-runs the installed CLI and reads the new snapshot.
-      if (hosted) return checkBridgeStatusWithWake();
-      const cli = await api.refreshCli();
-      return { ...(await api.bridgeStatus()), cli };
-    },
+    mutationFn: () => refreshBridgeDiagnostics(),
     onSuccess: async (next) => {
       setRefreshError('');
       // A passive read already in flight can resolve after this mutation and
@@ -138,15 +119,7 @@ export function Settings({
         queryClient.cancelQueries({ queryKey: ['health'] }),
       ]);
       queryClient.setQueryData<BridgeStatus>(['bridge-status'], next);
-      if (hosted) {
-        void queryClient.invalidateQueries({ queryKey: ['health'] });
-        return;
-      }
-      // Local health drives the CLI row; apply the refreshed CLI immediately
-      // instead of waiting on a poll that may have started before the click.
-      queryClient.setQueryData<ConnectorHealth>(['health'], (current) => current
-        ? { ...current, cli: next.cli }
-        : current);
+      void queryClient.invalidateQueries({ queryKey: ['health'] });
     },
     onError: (error: Error) => setRefreshError(describeError(error, 'diagnostics').message),
   });
@@ -164,68 +137,48 @@ export function Settings({
     },
   });
 
-  if (!hosted && diagnosticsEnabled && healthQuery.isPending && !healthQuery.data) {
-    return <LoadingState label="Reading connector diagnostics..." />;
-  }
-  // A failed background poll must not replace the rest of Settings: React Query
-  // keeps the last good health payload, so the panels can stay usable.
-  if (!hosted && diagnosticsEnabled && healthQuery.isError && !healthQuery.data) {
-    const described = describeError(healthQuery.error, 'diagnostics');
-    return <ErrorState message={described.message} hint={described.hint} onRetry={() => void healthQuery.refetch()} />;
-  }
-
   const bridge = diagnosticsEnabled ? bridgeQuery.data : undefined;
-  if (hosted && diagnosticsEnabled && bridgeQuery.isPending && !bridge) {
-    return <LoadingState label="Reading bridge diagnostics..." />;
+  if (diagnosticsEnabled && bridgeQuery.isPending && !bridge) {
+    return <LoadingState label="Reading connection diagnostics..." />;
   }
-  if (hosted && diagnosticsEnabled && bridgeQuery.isError && !bridge) {
+  // A failed background poll must not replace the rest of Settings: React
+  // Query keeps the last good payload, so the panels can stay usable. Only a
+  // never-loaded read blocks the page.
+  if (diagnosticsEnabled && bridgeQuery.isError && !bridge) {
     const described = describeError(bridgeQuery.error, 'bridge');
     return <ErrorState message={described.message} hint={described.hint} onRetry={() => void bridgeQuery.refetch()} />;
   }
 
-  const localHealth = healthQuery.data;
-  if (!hosted && diagnosticsEnabled && !localHealth) return <LoadingState label="Reading connector diagnostics..." />;
-  const health = hosted
-    ? {
-        status: bridge?.relay === 'unavailable' || bridge?.relay === 'stale' || (!bridge?.paired && bridge?.mode === 'live')
-          ? 'degraded' as const
-          : 'ok' as const,
-        mode: bridge?.mode ?? 'live',
-        version: bridge?.version ?? '',
-        time: bridge?.lastSeenAt ?? new Date().toISOString(),
-        cli: bridge?.cli ?? { installed: false, version: null, error: null },
-        compatibility: bridge?.compatibility ?? createApiVersionStatus(),
-      }
-    : localHealth ?? {
-        status: 'ok' as const,
-        mode: 'demo' as const,
-        version: '',
-        time: new Date().toISOString(),
-        cli: { installed: false, version: null, error: null },
-        compatibility: createApiVersionStatus(),
-      };
+  const health = {
+    status: bridge?.relay === 'unavailable' || bridge?.relay === 'stale' || (!bridge?.paired && bridge?.mode === 'live')
+      ? 'degraded' as const
+      : 'ok' as const,
+    mode: bridge?.mode ?? mode,
+    version: bridge?.version ?? '',
+    time: bridge?.lastSeenAt ?? new Date().toISOString(),
+    cli: bridge?.cli ?? { installed: false, version: null, error: null },
+    compatibility: bridge?.compatibility ?? createApiVersionStatus(),
+  };
 
   const liveCompatibility = health.compatibility ?? createApiVersionStatus();
   // Demo fixtures are deliberately fixed; a live bridge setting must never leak into them.
   const compatibility: ApiVersionStatus = mode === 'demo'
     ? { ...createApiVersionStatus(), used: '65.0' }
     : liveCompatibility;
-  const canChangeCompatibility = mode !== 'demo' && (!hosted || (bridge?.paired === true && bridge.relay === 'connected'));
+  const canChangeCompatibility = mode !== 'demo' && bridge?.paired === true && bridge.relay === 'connected';
   const compatibilityDisabledReason = mode === 'demo'
     ? 'Demo mode always uses the sample API version. Switch to live mode to change it.'
-    : !hosted
-      ? ''
-      : bridge?.paired !== true
-        ? 'Connect a bridge before changing the API version.'
-        : bridge.relay === 'working'
-          ? 'Wait for the bridge to finish its current operation before changing the API version.'
-          : bridge.relay === 'waiting'
-            ? 'Wait for the bridge to check in before changing the API version.'
-            : bridge.relay === 'stale'
-              ? 'Bring the bridge back online before changing the API version.'
-              : bridge.relay === 'unavailable'
-                ? 'Bridge status is temporarily unavailable. Refresh status before changing the API version.'
-                : 'Check the bridge connection, then try again.';
+    : bridge?.paired !== true
+      ? 'Finish connection setup before changing the API version.'
+      : bridge.relay === 'working'
+        ? 'Wait for the current operation to finish before changing the API version.'
+        : bridge.relay === 'waiting'
+          ? 'Wait for the connection to check in before changing the API version.'
+          : bridge.relay === 'stale'
+            ? 'Bring the connection back online before changing the API version.'
+            : bridge.relay === 'unavailable'
+              ? 'Connection status is temporarily unavailable. Refresh status before changing the API version.'
+              : 'Check the connection, then try again.';
 
   const clearMetadata = async () => {
     setDataNotice('');
@@ -272,9 +225,7 @@ export function Settings({
           ? 'warning'
           : bridge?.paired
             ? 'warning'
-            : !hosted
-              ? 'warning'
-              : 'neutral';
+            : 'neutral';
   const bridgeLabel = bridge?.relay === 'connected'
     ? 'Connected'
     : bridge?.relay === 'working'
@@ -285,33 +236,31 @@ export function Settings({
           ? 'Unavailable'
           : bridge?.paired
             ? 'Waiting'
-            : hosted
-              ? 'Not paired'
-              : 'Unavailable';
+            : 'Not paired';
   const statusNotice = !diagnosticsEnabled
     ? null
     : bridgeQuery.isError
-    ? { tone: 'warning' as const, text: hosted ? 'Bridge status is unavailable. Refresh to try again.' : 'Connector status is unavailable. Refresh to try again.' }
+    ? { tone: 'warning' as const, text: 'Connection status is unavailable. Refresh to try again.' }
     : bridge?.relay === 'unavailable'
-      ? { tone: 'warning' as const, text: 'Bridge status is temporarily unavailable. Refresh to try again.' }
+      ? { tone: 'warning' as const, text: 'Connection status is temporarily unavailable. Refresh to try again.' }
       : bridge?.relay === 'working'
-        ? { tone: 'brand' as const, text: 'The bridge is running a long operation. It will check in again when it finishes. The API version stays unchanged until then.' }
+        ? { tone: 'brand' as const, text: 'A long operation is running. The connection will check in again when it finishes. The API version stays unchanged until then.' }
         : bridge?.relay === 'stale'
-          ? { tone: 'danger' as const, text: 'The bridge has not checked in for about a minute. Check its network connection, then restart it if it is still running.' }
+          ? { tone: 'danger' as const, text: 'The connection has not checked in for about a minute. Check Org Connections, then restart the local helper if it is still running.' }
           : bridge?.paired && bridge.relay === 'waiting'
-            ? { tone: 'warning' as const, text: 'Waiting for the bridge to check in. Operations will run as soon as it reconnects.' }
+            ? { tone: 'warning' as const, text: 'Waiting for the connection to check in. Operations will run as soon as it reconnects.' }
             : null;
   // Demo mode has no bridge or connector to report on; only the fixed sample
   // API version facts belong there.
   const facts = diagnosticsEnabled
     ? [
-        { label: hosted ? 'Bridge status' : 'Connector status', value: <Badge tone={bridgeTone} dot>{bridgeLabel}</Badge> },
+        { label: 'Connection status', value: <Badge tone={bridgeTone} dot>{bridgeLabel}</Badge> },
         {
-          label: hosted ? 'Bridge version' : 'Connector version',
-          // The hosted relay has its own version; only the paired bridge knows the
-          // installed agent version. Local mode has no paired agent, so its connector
-          // version remains the source of truth and is labelled as the connector.
-          value: hosted ? bridge?.agentVersion ?? '—' : health.version,
+          label: 'DCAT connector version',
+          // Only the connected local helper knows its installed version; the
+          // hosted relay has its own and must never be shown here. Local mode
+          // reports the connector version through the same field.
+          value: bridge?.agentVersion ?? '—',
         },
         {
           label: 'Salesforce CLI version',
@@ -341,24 +290,20 @@ export function Settings({
     <>
       <PageIntro
         title="Settings & Diagnostics"
-        description={hosted
-          ? 'Bridge health, API compatibility, appearance, and the data DCAT keeps in this browser.'
-          : 'Local connector health, API compatibility, appearance, and the data DCAT keeps in this browser.'}
+        description="Connection health, API compatibility, appearance, and the data DCAT keeps in this browser."
       />
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel>
           <SectionHeading
-            title={hosted ? 'Bridge and API compatibility' : 'Local connector and API compatibility'}
-            description={hosted
-              ? 'Bridge health and the Salesforce versions DCAT uses in live mode.'
-              : 'Local connector health and the Salesforce versions DCAT uses in live mode.'}
+            title="Connection and API compatibility"
+            description="Connection health and the Salesforce versions DCAT uses in live mode."
             action={
               <Button
                 variant="secondary"
                 onClick={() => refreshCli.mutate()}
                 disabled={refreshCli.isPending || !diagnosticsEnabled}
-                title={!diagnosticsEnabled ? 'Demo mode uses sample data — switch to live mode to check the bridge or connector.' : undefined}
+                title={!diagnosticsEnabled ? 'Demo mode uses sample data — switch to live mode to check the connection.' : undefined}
                 icon={<Icon name="refresh" size={15} />}
               >
                 {refreshCli.isPending ? 'Checking...' : 'Refresh status'}
@@ -380,13 +325,13 @@ export function Settings({
               </button>
             </div>
           ) : null}
-          {diagnosticsEnabled && healthQuery.isError ? (
+          {diagnosticsEnabled && bridgeQuery.isError && bridge ? (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning" role="alert">
               <Icon name="warning" size={16} />
-              <span>Diagnostics refresh failed: {describeError(healthQuery.error, 'diagnostics').message} Showing the last successful check.</span>
+              <span>Diagnostics refresh failed: {describeError(bridgeQuery.error, 'bridge').message} Showing the last successful check.</span>
               <button
                 type="button"
-                onClick={() => void healthQuery.refetch()}
+                onClick={() => void bridgeQuery.refetch()}
                 className="font-semibold underline underline-offset-2"
               >
                 Try again
@@ -408,7 +353,7 @@ export function Settings({
           ) : null}
           {!diagnosticsEnabled ? (
             <p className="mt-4 text-xs text-ink-faint" role="note">
-              Demo mode uses sample data. Bridge and connector diagnostics appear in live mode.
+              Demo mode uses sample data. Connection diagnostics appear in live mode.
             </p>
           ) : null}
           {statusNotice ? (
@@ -610,9 +555,9 @@ export function Settings({
               <div className="min-w-0">
                 <p className="text-sm font-medium text-ink">Erase all local data</p>
                 <p className="mt-1 text-xs text-ink-soft">
-                  Deletes cached metadata and every DCAT preference in this browser. In hosted mode it also resets
-                  bridge pairing and stops the running bridge. The app returns to Demo mode and clears your saved org
-                  selection. This does not sign you out or change Salesforce CLI authentication.
+                  Deletes cached metadata and every DCAT preference in this browser. If this browser paired a
+                  bridge, it also resets that pairing and stops the bridge. The app returns to Demo mode and clears
+                  your saved org selection. This does not sign you out or change Salesforce CLI authentication.
                 </p>
               </div>
               <Button variant="danger" onClick={() => { setDataNotice(''); setDataError(''); setEraseOpen(true); }} icon={<Icon name="warning" size={15} />}>
@@ -645,14 +590,14 @@ export function Settings({
                 <li>Cached org lists and inventory snapshots</li>
                 <li>Mode, selected org, and hidden orgs</li>
                 <li>Theme, appearance settings, sidebar state, and saved ERD/Lineage layouts</li>
-                <li>Hosted bridge pairing and its cached status</li>
+                <li>Bridge pairing and its cached status, if this browser paired one</li>
               </ul>
             </>
           }
           consequences={
             <div className="space-y-2 rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-xs text-ink-soft">
               <p className="font-medium text-ink">This does not touch:</p>
-              <p>The bridge installation · Salesforce CLI authentication · Your sign-in</p>
+              <p>Salesforce CLI authentication · Your sign-in</p>
               <p>
                 Cached metadata will be fetched again. Saved preferences return to defaults and cannot be restored.
               </p>

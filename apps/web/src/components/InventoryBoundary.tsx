@@ -335,8 +335,8 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
           aria-label="Refresh inventory"
           aria-describedby={scopedRefresh ? scopeDescriptionId : undefined}
           title={scopedRefresh
-            ? `Refresh ${scopeLabel} from the local connector`
-            : 'Refresh this inventory from the local connector'}
+            ? `Refresh ${scopeLabel}`
+            : 'Refresh this inventory'}
           data-refresh-scope={scopedRefresh ? scopeLabel : undefined}
           className="grid size-8 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-brand-soft hover:text-brand disabled:opacity-40"
         >

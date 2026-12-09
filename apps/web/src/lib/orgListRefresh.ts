@@ -14,7 +14,6 @@ import type { WorkspaceMode } from './workspace.ts';
 export function refreshModeOrgList(
   queryClient: QueryClient,
   mode: WorkspaceMode,
-  hosted: boolean,
   signal?: AbortSignal,
 ): Promise<OrgSummary[]> {
   queryClient.setQueryData<OrgSummary[]>(orgsQueryKey(mode), []);
@@ -22,6 +21,6 @@ export function refreshModeOrgList(
   return queryClient.fetchQuery({
     queryKey: orgsQueryKey(mode),
     queryFn: () => api.orgs({ signal }),
-    ...orgsQueryOptions(hosted),
+    ...orgsQueryOptions(),
   });
 }

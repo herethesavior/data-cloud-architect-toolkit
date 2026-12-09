@@ -1,4 +1,4 @@
-/** True only for the Worker-hosted build (`VITE_HOSTED=true npm run build`). */
+/** True only for the hosted build (`vite build --mode hosted`, which loads `.env.hosted`). */
 export function isHosted(): boolean {
   return import.meta.env.VITE_HOSTED === 'true';
 }

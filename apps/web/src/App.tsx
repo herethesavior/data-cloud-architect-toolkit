@@ -56,7 +56,7 @@ import { ChangeImpactAnalyzer } from './pages/ChangeImpactAnalyzer.tsx';
 import { isLegacyPageHash, pageFromLocation, pagePath, writePagePath } from './navigation.ts';
 import type { Page } from './navigation.ts';
 
-function BootScreen({ hosted, error, hint, onRetry }: { hosted: boolean; error?: string; hint?: string; onRetry?: () => void }) {
+function BootScreen({ error, hint, onRetry }: { error?: string; hint?: string; onRetry?: () => void }) {
   return (
     <div className="grid min-h-screen place-items-center px-4 py-10">
       <div className="w-full max-w-md">
@@ -75,7 +75,7 @@ function BootScreen({ hosted, error, hint, onRetry }: { hosted: boolean; error?:
         {error ? (
           <ErrorState message={error} hint={hint} onRetry={onRetry} />
         ) : (
-          <LoadingState label={hosted ? 'Loading the hosted workbench...' : 'Connecting to the local connector...'} />
+          <LoadingState label="Loading DCAT..." />
         )}
       </div>
     </div>
@@ -93,11 +93,13 @@ export function App() {
   const sessionReady = Boolean(sessionQuery.data);
   const bridgeStatusQuery = useQuery({
     queryKey: ['bridge-status'],
+    // One root poller in both builds: the check wakes a hosted bridge and
+    // reads local connector health through the same api contract.
     queryFn: async ({ signal }) => preserveBridgeRepairFlag(
       queryClient.getQueryData<BridgeStatus>(['bridge-status']),
-      hosted ? await api.checkBridgeStatus({ signal }) : await api.bridgeStatus(),
+      await api.checkBridgeStatus({ signal }),
     ),
-    enabled: hosted && sessionReady && mode === 'live',
+    enabled: sessionReady && mode === 'live',
     // Pairing can finish while the user is on another page. Keep polling here so
     // the root org gate notices without requiring a return to bridge setup.
     refetchInterval: (query) => bridgeStatusPollIntervalMs(query.state.data),
@@ -110,7 +112,7 @@ export function App() {
     // waits for pairing; an unpaired org.list is an expected failure, not an
     // error to surface before setup.
     enabled: sessionReady && (!hosted || mode === 'demo' || bridgeStatusQuery.data?.paired === true),
-    ...orgsQueryOptions(hosted),
+    ...orgsQueryOptions(),
   });
 
   const [page, setPage] = useState<Page>(() => pageFromLocation(window.location));
@@ -352,7 +354,7 @@ export function App() {
         if (!hosted || result.mode === 'demo' || bridgePaired) {
           const controller = new AbortController();
           orgsControllerRef.current = controller;
-          void refreshModeOrgList(queryClient, result.mode, hosted, controller.signal)
+          void refreshModeOrgList(queryClient, result.mode, controller.signal)
             .catch(() => undefined)
             .finally(() => {
               if (orgsControllerRef.current === controller) orgsControllerRef.current = null;
@@ -361,9 +363,7 @@ export function App() {
         setModeError('');
         setModeNotice(requestedMode === 'demo'
           ? 'Now using demo mode - sample metadata only.'
-          : hosted
-            ? 'Now using live mode - reading metadata through your local SF CLI bridge.'
-            : 'Now using live mode - reading metadata from your Salesforce CLI.');
+          : 'Now using live mode - reading metadata from your Salesforce CLI.');
       } finally {
         modePendingRef.current = false;
       }
@@ -667,14 +667,13 @@ export function App() {
     if (persistPreferencesRef.current) setSelectedOrg(first?.alias ?? null);
   }, [isRestoring, sessionReady, visibleOrgs, selectedAlias, mode, queryClient]);
 
-  if (sessionQuery.isPending) return <BootScreen hosted={hosted} />;
+  if (sessionQuery.isPending) return <BootScreen />;
   if (sessionQuery.isError) {
     const described = describeError(sessionQuery.error, 'session');
     return (
       <BootScreen
-        hosted={hosted}
         error={described.message}
-        hint={hosted ? described.hint : 'Start the local connector, then reload the page.'}
+        hint={described.hint}
         onRetry={() => void sessionQuery.refetch()}
       />
     );

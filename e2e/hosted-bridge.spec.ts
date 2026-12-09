@@ -684,7 +684,7 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
 
   await startFakeBridge(page, 'PAIR12345678');
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   expect(state.statusChecks).toBeGreaterThan(0);
 
   await page.getByLabel('Org alias').fill('prod-org');
@@ -775,7 +775,7 @@ test('hosted older bridge still loads core families and keeps optional families 
   await page.getByRole('button', { name: 'Create pairing code' }).click();
   await startFakeBridge(page, 'PAIR12345678');
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   await page.getByLabel('Org alias').fill('prod-org');
   await page.getByRole('button', { name: 'Connect org' }).click();
 
@@ -810,7 +810,7 @@ test('hosted refresh status reports a long operation without queuing relay work'
   await page.getByRole('button', { name: 'Create pairing code' }).click();
   await startFakeBridge(page, 'PAIR12345678');
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   // Pairing can trigger one setup check. Let it drain before queueing the
   // long operation so BRIDGE_BUSY is not mistaken for a refresh-status bug.
   await expect.poll(() => state.request?.status).toBe('completed');
@@ -854,7 +854,7 @@ test('settings refresh status keeps a busy bridge working', async ({ page }) => 
   await page.getByRole('button', { name: 'Create pairing code' }).click();
   await startFakeBridge(page, 'PAIR12345678');
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   await expect.poll(() => state.request?.status).toBe('completed');
 
   await page.evaluate(() => {
@@ -878,7 +878,7 @@ test('settings refresh status keeps a busy bridge working', async ({ page }) => 
   // A busy bridge cannot poll, but it is alive. The refresh must keep the
   // working state instead of turning the recent heartbeat into an offline one.
   await expect(page.getByText('Working', { exact: true })).toBeVisible();
-  await expect(page.getByText(/The bridge is running a long operation/)).toBeVisible();
+  await expect(page.getByText(/long operation is running/)).toBeVisible();
   await expect(page.getByText('Offline')).toHaveCount(0);
   expect(state.statusChecks).toBeGreaterThan(checksBeforeRefresh);
   expect(state.operations).toEqual(operationsBeforeRefresh);
@@ -898,7 +898,7 @@ test('hosted refresh status detects a stopped bridge without refreshing orgs', a
   await page.getByRole('button', { name: 'Create pairing code' }).click();
   await startFakeBridge(page, 'PAIR12345678');
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   expect(state.lastSeenAt).not.toBeNull();
 
   // The terminal bridge exits; no unpair request is sent, so the relay still
@@ -914,7 +914,7 @@ test('hosted refresh status detects a stopped bridge without refreshing orgs', a
   const operationsBeforeRefresh = [...state.operations];
   const checksBeforeRefresh = state.statusChecks;
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge offline')).toBeVisible();
+  await expect(page.getByText('Connection offline')).toBeVisible();
   await expect(page.getByText('The bridge stopped responding.')).toBeVisible();
   expect(state.statusChecks).toBeGreaterThan(checksBeforeRefresh);
   expect(state.operations).toEqual(operationsBeforeRefresh);
@@ -929,7 +929,7 @@ test('settings refresh status detects a stopped bridge without refreshing orgs',
   await page.getByRole('button', { name: 'Create pairing code' }).click();
   await startFakeBridge(page, 'PAIR12345678');
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 
   // The terminal bridge exits but its recent heartbeat remains, so only an
   // explicit check can tell that it stopped answering.
@@ -945,7 +945,7 @@ test('settings refresh status detects a stopped bridge without refreshing orgs',
 
   await expect(page.getByText('Offline')).toBeVisible();
   await expect(page.getByText(
-    'The bridge has not checked in for about a minute. Check its network connection, then restart it if it is still running.',
+    'The connection has not checked in for about a minute. Check Org Connections, then restart the local helper if it is still running.',
   )).toBeVisible();
   expect(state.statusChecks).toBeGreaterThan(checksBeforeRefresh);
   expect(state.operations).toEqual(operationsBeforeRefresh);
@@ -960,13 +960,13 @@ test('hosted erase resets pairing, stops the bridge, and offers a fresh pair', a
   await page.getByRole('button', { name: 'Create pairing code' }).click();
   await startFakeBridge(page, 'PAIR12345678');
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   expect(state.paired).toBe(true);
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
   await page.getByRole('button', { name: 'Erase all local data' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Hosted bridge pairing and its cached status');
+  await expect(dialog).toContainText('Bridge pairing and its cached status, if this browser paired one');
   await dialog.getByRole('button', { name: 'Erase all local data' }).click();
 
   const storedData = page.locator('section.panel').filter({
@@ -985,7 +985,7 @@ test('hosted erase resets pairing, stops the bridge, and offers a fresh pair', a
   // session is already unpaired, so setup offers a new pairing code.
   await page.locator('header').getByRole('button', { name: 'Switch to live mode' }).click();
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Org Connections' }).click();
-  await expect(page.getByText('Bridge not paired')).toBeVisible();
+  await expect(page.getByText('Not paired')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create pairing code' })).toBeVisible();
 });
 
@@ -999,7 +999,7 @@ test('hosted setup before pairing does not report a CLI or org failure', async (
   await page.goto('/orgs');
 
   await expect(page.getByRole('heading', { name: 'Set up SF CLI' })).toBeVisible();
-  await expect(page.getByText('Bridge not paired')).toBeVisible();
+  await expect(page.getByText('Not paired')).toBeVisible();
   await expect(page.getByText('SF CLI missing')).toHaveCount(0);
   await expect(page.getByText("Couldn't check for Salesforce orgs")).toHaveCount(0);
   await expect(page.getByText('The bridge is not connected')).toHaveCount(0);
@@ -1027,7 +1027,7 @@ test('hosted demo to live with an unpaired bridge does not report an org failure
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Org Connections' }).click();
 
   await expect(page.getByRole('heading', { name: 'Set up SF CLI' })).toBeVisible();
-  await expect(page.getByText('Bridge not paired')).toBeVisible();
+  await expect(page.getByText('Not paired')).toBeVisible();
   await expect(page.getByText("Couldn't check for Salesforce orgs")).toHaveCount(0);
   await expect(page.getByText('The bridge is not connected')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Retry org check' })).toHaveCount(0);
@@ -1102,7 +1102,7 @@ test('hosted connect offers a fresh pairing code after failed wake retries', asy
   await page.getByRole('button', { name: 'Create pairing code' }).click();
   await startFakeBridge(page, 'PAIR12345678');
   await page.getByRole('button', { name: 'Refresh status' }).click();
-  await expect(page.getByText('Bridge connected')).toBeVisible();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 
   state.statusUnavailable = true;
   // A fresh cache isolates this check from repair flags set by earlier wakes.
@@ -1146,7 +1146,7 @@ test('hosted bridge update guidance offers a copyable command without queuing a 
   await expect(page.getByRole('button', { name: 'Update bridge' })).toHaveCount(0);
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
-  const versionFact = page.locator('dt').filter({ hasText: 'Bridge version' }).locator('..');
+  const versionFact = page.locator('dt').filter({ hasText: 'DCAT connector version' }).locator('..');
   await expect(versionFact).toContainText('0.1.4');
   await expect(versionFact).not.toContainText('0.1.0');
 

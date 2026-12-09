@@ -37,7 +37,17 @@ export async function buildApp({ config, runner, logger }: BuildAppOptions): Pro
 
   const indexHtml = join(config.webDist, 'index.html');
   if (config.serveStatic && existsSync(indexHtml)) {
-    await app.register(fastifyStatic, { root: config.webDist, prefix: '/', wildcard: false });
+    await app.register(fastifyStatic, {
+      root: config.webDist,
+      prefix: '/',
+      wildcard: false,
+      // Hashed assets never change under their URL; the shell must always
+      // revalidate so a rebuilt local app is picked up on the next load.
+      setHeaders: (reply, filePath) => {
+        if (filePath.endsWith('index.html')) reply.header('cache-control', 'no-cache');
+        else if (filePath.includes('assets')) reply.header('cache-control', 'public, max-age=31536000, immutable');
+      },
+    });
   }
 
   app.setNotFoundHandler((request, reply) => {

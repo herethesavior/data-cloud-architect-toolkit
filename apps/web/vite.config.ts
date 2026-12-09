@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const connectorPort = process.env.DCAT_PORT ?? '3847';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   root: fromRoot('./'),
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -30,7 +30,11 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: 'dist',
+    // Hosted (`dist`) is the Pages/Worker deploy contract. Local builds go to
+    // `dist-local` so the two modes can never overwrite each other: the mode
+    // is baked into the bundle (`VITE_HOSTED`), and serving the wrong mode's
+    // bundle locally was the cause of "hosted-only" UI fixes.
+    outDir: mode === 'hosted' ? 'dist' : 'dist-local',
     emptyOutDir: true,
   },
-});
+}));

@@ -100,7 +100,7 @@ Still stuck? Copy the exact error message and the last lines of the DCAT termina
 
 ## Appendix: developers only
 
-Running from source (never needed just to *use* DCAT): clone the repo, then `npm install && npm run build && npm start`, or `npm run dev` for http://127.0.0.1:5173. `npm run doctor` checks your setup first. See the [README](../README.md#scripts).
+Running from source (never needed just to *use* DCAT): clone the repo, then `npm install && npm start` (it builds the local UI first when needed), or `npm run dev` for http://127.0.0.1:5173. `npm run doctor` checks your setup first. See the [README](../README.md#scripts).
 
 ---
 

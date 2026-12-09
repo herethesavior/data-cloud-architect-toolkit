@@ -29,7 +29,7 @@ describe('refreshModeOrgList', () => {
     vi.mocked(api.orgs).mockReturnValueOnce(new Promise<OrgSummary[]>((resolve) => { finish = resolve; }));
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    const fetching = refreshModeOrgList(queryClient, 'demo', false);
+    const fetching = refreshModeOrgList(queryClient, 'demo');
     expect(queryClient.getQueryData(orgsQueryKey('demo'))).toEqual([]);
 
     finish([org]);
@@ -43,7 +43,7 @@ describe('refreshModeOrgList', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const controller = new AbortController();
 
-    void refreshModeOrgList(queryClient, 'live', true, controller.signal).catch(() => undefined);
+    void refreshModeOrgList(queryClient, 'live', controller.signal).catch(() => undefined);
     expect(api.orgs).toHaveBeenCalledWith({ signal: controller.signal });
   });
 });

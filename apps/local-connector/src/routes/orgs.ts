@@ -66,6 +66,29 @@ export async function resolveInventory(state: AppState, org: OrgSummary, force =
   return inventory;
 }
 
+/**
+ * After login, answer from the fast local listing when possible so connect
+ * does not wait on a slow network probe; fall back to the full forced list,
+ * then to a synthetic connected row. Shared by the local route and the
+ * hosted bridge executor so both transports complete connect identically.
+ */
+export async function resolveConnectedOrg(state: AppState, alias: string): Promise<OrgSummary> {
+  const local = await state.cli.listOrgsLocal().catch(() => []);
+  const connected = local.find((entry) => entry.alias === alias);
+  if (connected) return { ...connected, connectedStatus: 'Connected' };
+  const orgs = await resolveOrgs(state, true);
+  return orgs.find((entry) => entry.alias === alias) ?? {
+    alias,
+    username: null,
+    orgId: null,
+    environment: 'unknown',
+    connectedStatus: 'Connected',
+    isDefault: true,
+    isDevHub: false,
+    source: 'salesforce-cli',
+  };
+}
+
 async function findOrg(state: AppState, alias: string): Promise<OrgSummary | null> {
   const orgs = await resolveOrgs(state);
   return orgs.find((entry) => entry.alias === alias) ?? null;
@@ -152,17 +175,7 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       state.logger?.info('org connect started', { alias });
       await state.cli.loginOrg(alias, parsed.data.instanceUrl, parsed.data.browser);
       invalidateOrgState(state);
-      const orgs = await resolveOrgs(state, true);
-      const connected = orgs.find((org) => org.alias === alias) ?? {
-        alias,
-        username: null,
-        orgId: null,
-        environment: 'unknown',
-        connectedStatus: 'Connected',
-        isDefault: true,
-        isDevHub: false,
-        source: 'salesforce-cli',
-      };
+      const connected = await resolveConnectedOrg(state, alias);
       state.logger?.info('org connect finished', { alias, duration: formatDuration(Date.now() - startedAt) });
       return connected;
     } catch (error) {

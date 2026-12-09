@@ -1,7 +1,6 @@
 import type { MouseEvent } from 'react';
 import { NAV_GROUPS, PAGE_TITLES } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
-import { isHosted } from '../lib/hosted.ts';
 import type { ThemeController } from '../lib/useTheme.ts';
 import type { WorkspaceContext, WorkspaceMode } from '../lib/workspace.ts';
 import { workspaceBadge } from '../lib/workspace.ts';
@@ -88,7 +87,6 @@ export function AppHeader({
   onToggleSidebar,
   onOpenPalette,
 }: AppHeaderProps) {
-  const hosted = isHosted();
   const selectedOrg = orgs.find((org) => org.alias === selectedAlias) ?? null;
   const groupLabel = NAV_GROUPS.find((group) => group.items.some((item) => item.id === page))?.label ?? 'Workspace';
 
@@ -177,9 +175,7 @@ export function AppHeader({
               aria-label={`Switch to ${mode === 'demo' ? 'live' : 'demo'} mode`}
               aria-busy={isTogglingMode}
               title={mode === 'demo'
-                ? hosted
-                  ? 'Live mode reads metadata through your local SF CLI bridge.'
-                  : 'Live mode reads metadata through your local Salesforce CLI.'
+                ? 'Live mode reads metadata through Salesforce CLI on this computer.'
                 : 'Demo mode uses sample metadata; no Salesforce org is connected.'}
             >
               <span className="hidden xl:inline">{isTogglingMode ? 'Switching...' : `Use ${mode === 'demo' ? 'live' : 'demo'}`}</span>

@@ -368,7 +368,7 @@ test('a first-load relay timeout clears immediately and resumes a fresh full inv
   });
   await page.goto('/');
 
-  const alert = page.getByRole('alert').filter({ hasText: "The bridge didn't respond in time." });
+  const alert = page.getByRole('alert').filter({ hasText: "The connection didn't respond in time." });
   await expect(alert).toBeVisible();
   await expect(page.getByText('Live org metadata')).toHaveCount(0);
 
@@ -499,7 +499,7 @@ test('switching demo to live keeps the header height stable and freshness in a c
   expect(chip!.width).toBeLessThan(280);
   await expect(freshness.getByRole('button', { name: 'Refresh inventory' })).toHaveAttribute(
     'title',
-    'Refresh this inventory from the local connector',
+    'Refresh this inventory',
   );
 
   await page.getByRole('button', { name: 'Switch to live mode' }).click();
@@ -564,7 +564,7 @@ test('settings places the combined connector panel beside appearance on desktop'
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();
 
   const bridgePanel = page.locator('.panel').filter({
-    has: page.getByRole('heading', { name: 'Local connector and API compatibility' }),
+    has: page.getByRole('heading', { name: 'Connection and API compatibility' }),
   });
   const appearancePanel = page.locator('.panel').filter({
     has: page.getByRole('heading', { name: 'Appearance' }),
@@ -582,7 +582,7 @@ test('settings places the combined connector panel beside appearance on desktop'
       return { x, y, width, height };
     };
     return {
-      bridge: rect('Local connector and API compatibility'),
+      bridge: rect('Connection and API compatibility'),
       appearance: rect('Appearance'),
     };
   });
@@ -706,7 +706,7 @@ test('stored data controls clear caches, reset layouts, and gate a full erase', 
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Erase all local data?' })).toBeVisible();
   await expect(dialog).toContainText('Cached org lists and inventory snapshots');
-  await expect(dialog).toContainText('The bridge installation');
+  await expect(dialog).toContainText('Salesforce CLI authentication');
   await dialog.getByRole('button', { name: 'Keep my data' }).click();
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('dcat.theme'))).toBe('dark');
@@ -861,7 +861,8 @@ test('switching demo to live clears demo orgs from the live inventory list', asy
 
   await page.getByRole('button', { name: 'Switch to live mode' }).click();
 
-  await expect(page.getByText('No authenticated orgs yet')).toBeVisible();
+  // Live Step 3 stays locked until an org is connected, in both builds.
+  await expect(page.getByText('Connect an org to view live inventory')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Authenticated Salesforce orgs' })).toHaveCount(0);
   await expect(page.getByText('demo-uat', { exact: true })).toHaveCount(0);
 });
@@ -895,7 +896,7 @@ test('switching to live shows an org-check skeleton while the org list is pendin
   await expect(page.getByText('No authenticated orgs yet')).toHaveCount(0);
 
   releaseOrgs();
-  await expect(page.getByText('No authenticated orgs yet')).toBeVisible();
+  await expect(page.getByText('Connect an org to view live inventory')).toBeVisible();
   await expect(status).toHaveCount(0);
 });
 

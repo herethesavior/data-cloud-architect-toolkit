@@ -32,7 +32,7 @@ npx -y @dcat-toolkit/dcat@latest
 
 Open **http://127.0.0.1:3847**. The app opens in demo mode, so the sample inventory is visible immediately. Leave the terminal open while using DCAT; stop with `Ctrl+C`. Rerunning the command always fetches the latest release.
 
-Developing from a source checkout instead? `npm install`, then `npm run build && npm start` serves the same local app on http://127.0.0.1:3847, and `npm run dev` serves an unbuilt development version on http://127.0.0.1:5173. `npm run doctor` checks Node, npm, Salesforce CLI, port, and build state.
+Developing from a source checkout instead? `npm install`, then `npm start` serves the same local app on http://127.0.0.1:3847 — it rebuilds the local UI first when the build is missing, stale, or was made for the hosted mode. Local builds go to `apps/web/dist-local`; hosted builds keep using `apps/web/dist` for deployment. `npm run dev` serves an unbuilt development version on http://127.0.0.1:5173. `npm run doctor` checks Node, npm, Salesforce CLI, port, and build state.
 
 ### Connect a real org locally
 
@@ -205,7 +205,7 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run dev` | Run the connector and Vite UI together. |
 | `npm run dev:connector` | Run only the local connector on port 3847. |
 | `npm run dev:web` | Run only the Vite UI on port 5173. |
-| `npm run build` | Type-check, build the local UI, and emit the Pages Worker via `postbuild`. |
+| `npm run build` | Type-check and build the local UI into `apps/web/dist-local`. |
 | `npm run build:hosted` | Type-check and build hosted assets only. |
 | `npm run build:pages` | Build hosted assets and the Pages Worker bundle. |
 | `npm run pages:dev` | Build and serve the hosted Worker locally with KV and Durable Object bindings. |
@@ -213,7 +213,7 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run pack:bridge` | Build and pack the bridge npm tarball. |
 | `npm run build:local` | Build the packaged local app (`@dcat-toolkit/dcat`): web UI + bundled connector + web assets. |
 | `npm run pack:local` | Build and pack the local app npm tarball. |
-| `npm start` | Serve the built UI and API from the connector. |
+| `npm start` | Rebuild the local UI if missing/stale/wrong-mode, then serve it and the API from the connector. |
 | `npm run doctor` | Check Node, npm, Salesforce CLI, port, and build state; print the next command to run. |
 | `npm run worker:dev` | Build the hosted UI and run the Worker locally. |
 | `npm run worker:dry-run` | Build the hosted UI and verify the Wrangler bundle. |
@@ -224,10 +224,11 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run test:e2e` | Run both Playwright suites. First run: `npx playwright install chromium`. |
 | `npm run test:e2e:local` | Run only the local mocked-connector suite. |
 | `npm run test:e2e:hosted` | Run only the hosted pairing, connect, and inventory suite. |
+| `npm run test:e2e:local-static` | Run the journey regressions against the packaged local app served statically. |
 
 The bridge source is in `packages/bridge` and is published to npm as `@dcat-toolkit/bridge`. The hosted wizard always installs `@latest`. Tag `bridge-vX.Y.Z` after bumping `packages/bridge/package.json` on `main`; `.github/workflows/publish-bridge.yml` verifies the tag, runs the checks, and stages the package with npm trusted publishing. Configure npm's trusted publisher for `herethesavior/data-cloud-architect-toolkit`, workflow `publish-bridge.yml`, environment `npm-bridge`, with **npm stage publish** as the only allowed action. A maintainer then approves the staged version in npm with 2FA. No npm token is stored in GitHub.
 
-The one-command local app lives in `packages/dcat` and is published to npm as `@dcat-toolkit/dcat` the same way: bump `packages/dcat/package.json`, tag `local-vX.Y.Z`, and `.github/workflows/publish-local.yml` verifies, builds the packaged app (`npm run build:local`), and stages it. Its trusted publisher uses workflow `publish-local.yml` with environment `npm-local` and **npm stage publish** as the only allowed action; the first staged publish creates the package placeholder, after which the trusted publisher can be configured.
+The one-command local app lives in `packages/dcat` and is published to npm as `@dcat-toolkit/dcat` the same way: bump `packages/dcat/package.json`, tag `local-vX.Y.Z`, and `.github/workflows/publish-local.yml` verifies, builds the packaged app (`npm run build:local`), and stages it. Its trusted publisher uses workflow `publish-local.yml` with environment `npm-local` and **npm stage publish** as the only allowed action; the first staged publish creates the package placeholder, after which the trusted publisher can be configured. The hosted site deploys on every merge, but the local package only changes when a `local-v*` release is tagged and approved — bump and tag it for every UI-affecting change, or `npx` users will keep running the previous bundle.
 
 ## Salesforce CLI notes
 
@@ -261,8 +262,10 @@ npm run typecheck
 npm test                       # all unit and integration tests
 npm run test:e2e:local         # local mocked-connector suite
 npm run test:e2e:hosted        # hosted pairing, connect, and inventory suite
+npm run test:e2e:local-static  # journey regressions on the packaged local app
 npm run build:pages
 npm run build:bridge
+npm run build:local
 npm run worker:dry-run         # confirms the DCAT_SESSIONS binding
 ```
 
@@ -270,10 +273,11 @@ Live-site checks covered `/api/health`, `/api/relay/status`, built assets, and t
 
 ## What changed
 
+- Local and hosted now render one UI: connection diagnostics, Settings, and Org Connections share a single query, refresh path, and neutral copy in both builds (pairing and bridge updates remain the only hosted-only steps), the local adapter reports its real connector version, and demo-mode guards and org-not-found codes match across transports. Local builds moved to `apps/web/dist-local` so they can no longer be overwritten by — or serve — a hosted bundle, `npm start` rebuilds a missing, stale, or wrong-mode local build before serving, the persisted-cache version has a single source, and `@dcat-toolkit/dcat` was bumped to 0.2.0 (tag `local-v0.2.0` to publish the bundle carrying the dashboard, journey, and spacing fixes). CI now also runs the journey regressions against the packaged local app and builds `build:local`.
 - A sitewide user-journey review fixed confirmed navigation and exploration defects: deep-link `?focus=` selections are dropped from the URL once handled (no stale drawer replay on reload or Back/Forward), the skip link no longer breaks Back, page-owned params (`topic`, `tab`, `target`/`direction`/`depth`) no longer leak between views, wrong-path focus links redirect to the owning explorer, navigating resets scroll, and data-space search results land on their filtered Data Spaces card. The Data Dictionary CSV/Markdown exports now contain the visible fields (JSON stays the complete inventory) and its columns sort like every other explorer; missing sort values now sort last everywhere, and changing filters returns paginated tables to page 1. Stream and transform refreshes include the families their drawers join. ERD/Lineage full screen now keeps its toolbar, edge selection moves the camera, keyboard node moves persist, search narrows the large-graph guard, and cross-links widen a saved object-type filter instead of reporting a false "not in snapshot". Change Impact selections are history entries with normalized URLs, Help re-clicks no longer duplicate history, About chapter jumps are Back-friendly, the Compatibility editor's Cancel discards drafts, hosted Step 1 shows the SF CLI install command, erase resets the optional-families toggle, the palette follows the combobox keyboard pattern, the mobile nav closes on desktop resize, and the desktop sidebar compresses (with a scroll fade) so every destination is reachable at common window heights.
 - Inventory screens now share one anatomy: sortable table columns, an empty state that clears the search or filters that produced it, and one status-tone classifier for streams, transforms, and run history. DLO/DMO Explorer leads with a summary strip, badges only exceptions, and its drawer opens with clickable connection counts plus links into connected families. The Dashboard inventory path now shows Streams and places Mappings before the DMOs they populate.
 - The published bridge now has bounded, timestamped logging: one line per event with level, source, and context fields, debug-only progress polls, and five-minute summaries for repeated failures. Relay calls, CLI installs, and self-updates have deadlines so a stalled process cannot freeze a long-running agent. The npm README documents logging, updates, and troubleshooting for `@dcat-toolkit/bridge`. The local connector used by `npm start` previews org, inventory, transform, and CLI operations in its terminal with the same bounded inventory reporter; local diagnostics label the connector (not a paired bridge), because local mode runs the connector and Salesforce CLI directly on loopback.
-- **Org Connections → Step 1** now labels the installed bridge and Salesforce CLI versions separately; local mode shows only the CLI version, and a hosted bridge version appears once paired.
+- **Org Connections → Step 1** labels the installed connector and Salesforce CLI versions separately in both modes; the connector version appears once the local helper is connected (hosted: once paired).
 - The new **Change Impact Analyzer** traces grounded upstream and downstream dependencies from a selected DLO, DMO, field, or relationship. It separates direct from all-path impact, labels inferred and missing paths, and shows field-level impact only when the current snapshot names that field.
 - Stream details and exports now show resolved source-connector and configured-connection labels from Data 360 lookups while keeping the raw connector code stable for lineage, joins, and exports.
 - A stability pass fixed progressive ERD refresh, normalized case-insensitive joins across explorers, and polished the dashboard hero without changing tested copy or CTA labels.

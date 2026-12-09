@@ -19,6 +19,12 @@ export function registerTransformRoutes(app: FastifyInstance, state: AppState): 
       const id = validateTransformId((request.params as { id: string }).id);
 
       if (state.mode === 'demo') {
+        // Mirror the hosted demo route: an unknown alias is an org error
+        // even when the transform id exists in the fixtures.
+        const demoOrgs = await resolveOrgs(state);
+        if (!demoOrgs.some((entry) => entry.alias === alias)) {
+          return reply.code(404).send({ error: { code: 'ORG_NOT_FOUND', message: 'Org alias is not authenticated.' } });
+        }
         const bundle: TransformBundle | undefined = demoTransformBundles[id];
         if (!bundle) {
           return reply.code(404).send({
