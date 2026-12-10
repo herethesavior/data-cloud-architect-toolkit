@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ import type { InventoryActions } from '../lib/inventoryActions.tsx';
 import { refreshScopeForPage } from '../lib/refreshScope.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
+import { useTransformDetailPrefetch } from '../lib/useTransforms.ts';
 import { DloExplorer } from './ObjectExplorer.tsx';
 
 const org = {
@@ -117,6 +118,11 @@ function snapshotWithExpectedTotal(): InventorySnapshot {
   };
 }
 
+function TransformDetailPrefetchDriver({ inventory }: { inventory: InventorySnapshot }) {
+  useTransformDetailPrefetch(context, inventory);
+  return null;
+}
+
 function renderExplorer(
   snapshot: InventorySnapshot,
   resumeDiscovery = vi.fn(),
@@ -125,6 +131,7 @@ function renderExplorer(
   onFocusObject = vi.fn(),
   focusObject: FocusObject | null = null,
   onFocusHandled = vi.fn(),
+  extra: React.ReactNode = null,
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (seedCache) queryClient.setQueryData(['inventory', context.contextId], snapshot);
@@ -146,6 +153,7 @@ function renderExplorer(
         isResumingDiscovery: false,
         ...actionOverrides,
       }}>
+        {extra}
         <DloExplorer context={context} onFocusObject={onFocusObject} focusObject={focusObject} onFocusHandled={onFocusHandled} />
       </InventoryActionsProvider>
     </QueryClientProvider>,
@@ -168,6 +176,47 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getAllByText('Account_DLO__dll').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('inventory-refresh-skeleton')).not.toBeInTheDocument();
     expect(screen.getAllByRole('img', { name: /inventory.*loading/i }).length).toBeGreaterThan(0);
+  });
+
+  it('shows Data Transform Details warming beside the loading families', async () => {
+    const snapshot = snapshotFor('running');
+    vi.spyOn(api, 'transformBundle').mockReturnValue(new Promise(() => undefined));
+    renderExplorer(
+      snapshot,
+      vi.fn(),
+      true,
+      {},
+      vi.fn(),
+      null,
+      vi.fn(),
+      <TransformDetailPrefetchDriver inventory={snapshot} />,
+    );
+
+    const details = await screen.findByTestId('inventory-progress-transform-details');
+    expect(details).toHaveTextContent('Data Transform Details');
+    expect(details).toHaveTextContent(`0/${snapshot.dataTransforms.length} loaded`);
+    expect(details).toHaveTextContent('loading');
+  });
+
+  it('keeps still-warming transform details visible on the finished line', async () => {
+    const snapshot = snapshotFor('complete');
+    vi.spyOn(api, 'transformBundle').mockReturnValue(new Promise(() => undefined));
+    renderExplorer(
+      snapshot,
+      vi.fn(),
+      true,
+      {},
+      vi.fn(),
+      null,
+      vi.fn(),
+      <TransformDetailPrefetchDriver inventory={snapshot} />,
+    );
+
+    const banner = await screen.findByTestId('inventory-progress');
+    expect(banner).toHaveTextContent('Inventory complete');
+    await waitFor(() => expect(banner).toHaveTextContent(
+      `Data Transform Details 0/${snapshot.dataTransforms.length} loaded, still loading`,
+    ));
   });
 
   it('offers to clear search and filters when nothing matches', async () => {

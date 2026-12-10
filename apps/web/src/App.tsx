@@ -32,6 +32,7 @@ import { orgsQueryOptions, persistedQueryOptions } from './lib/queryPersistence.
 import { useTheme } from './lib/useTheme.ts';
 import { usePageMetadata } from './lib/seo.ts';
 import { useInventory } from './lib/useInventory.ts';
+import { useTransformDetailPrefetch } from './lib/useTransforms.ts';
 import type { FocusObject } from './lib/objectDetail.ts';
 import { encodeFocus, FOCUS_QUERY_PARAM, mappingFocusKey, pageForFocus, readFocus } from './lib/focusLink.ts';
 import { clearWorkspaceCaches, createWorkspaceContext, invalidateWorkspaceState, orgsQueryKey } from './lib/workspace.ts';
@@ -210,6 +211,10 @@ export function App() {
   const selectedOrg = visibleOrgs.find((org) => org.alias === selectedAlias) ?? null;
   const context = useMemo(() => createWorkspaceContext(mode, selectedOrg), [mode, selectedOrg]);
   const inventoryQuery = useInventory(context);
+  // Warm transform detail bundles one at a time behind inventory loading, on
+  // whichever page is open, so opening a transform later is instant. This is
+  // a client-side prefetch only: it never gates inventory settlement.
+  useTransformDetailPrefetch(context, inventoryQuery.data ?? null);
   const retryOrgs = useCallback(() => void orgsQuery.refetch(), [orgsQuery.refetch]);
   const orgList = useMemo<OrgListState>(() => {
     if (orgsQuery.isFetching) return { status: 'checking' };
