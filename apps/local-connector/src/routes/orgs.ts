@@ -122,7 +122,10 @@ export async function resolveInventory(state: AppState, org: OrgSummary, force =
   const run = (async () => {
     for (let attempt = 0; attempt < INVENTORY_DRAIN_MAX_SESSIONS; attempt += 1) {
       try {
-        const started = await startDiscoverySession(state, org, { refresh: force });
+        // Only the first attempt forces a fresh session. A retry after an
+        // expiry joins whatever session is current for the alias instead of
+        // stopping it, so two concurrent force callers settle on one load.
+        const started = await startDiscoverySession(state, org, { refresh: force && attempt === 0 });
         return await drainDiscoverySession(state, org, started.sessionId);
       } catch (error) {
         // A session can expire (or be invalidated) mid-drain; starting a

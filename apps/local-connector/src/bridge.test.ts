@@ -307,6 +307,28 @@ describe('executeRelayOperation', () => {
     expect(restCalls()).toBe(callsAfterFirst);
   });
 
+  it('resolveInventory restarts the drain when its session expires mid-load', async () => {
+    const baseRunner = createRunner();
+    const delayedRunner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api') await new Promise((resolve) => setTimeout(resolve, 30));
+        return baseRunner.run(args, options);
+      },
+    };
+    const state = createState(delayedRunner);
+    const pending = resolveInventory(state, demoOrgs[0]!);
+    await vi.waitFor(() => expect(state.discoverySessions.size).toBe(1));
+    const recordId = [...state.discoverySessions.keys()][0]!;
+    state.discoverySessions.delete(recordId);
+    if (state.discoveryByAlias.get(demoOrgs[0]!.alias) === recordId) {
+      state.discoveryByAlias.delete(demoOrgs[0]!.alias);
+    }
+
+    const inventory = await pending;
+    expect(inventory.progress?.state).toBe('complete');
+    expect(inventory.dataSpaces).toHaveLength(2);
+  });
+
   it('resolveTransformContext peeks at the suspended session instead of draining it', async () => {
     const runner = createRunner();
     const state = createState(runner);
