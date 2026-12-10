@@ -60,8 +60,19 @@ describe('connector enrichment', () => {
       },
     });
     expect(result.warnings).toHaveLength(0);
-    expect(cli.restGet).toHaveBeenCalledWith('my-data360-org', catalogPath);
-    expect(cli.restGet).toHaveBeenCalledWith('my-data360-org', connectionsPath);
+    expect(cli.restGet).toHaveBeenCalledWith('my-data360-org', catalogPath, expect.anything());
+    expect(cli.restGet).toHaveBeenCalledWith('my-data360-org', connectionsPath, expect.anything());
+  });
+
+  it('resolves catalog labels case-insensitively like connection matching', async () => {
+    const result = await enrichStreamConnectors({
+      cli: successfulCli(),
+      alias: 'my-data360-org',
+      apiVersion: '68.0',
+      streams: [{ ...baseStream, sourceConnector: 'salesforcedotcom' }],
+    });
+
+    expect(result.streams[0]?.sourceConnectorLabel).toBe('Salesforce CRM');
   });
 
   it('matches a configured connection by data source when the stream omits the connection name', async () => {

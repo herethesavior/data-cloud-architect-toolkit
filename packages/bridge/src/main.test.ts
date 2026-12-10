@@ -4,14 +4,15 @@ const fs = vi.hoisted(() => ({
   chmod: vi.fn(async (_path: string, _mode: number) => {}),
   mkdir: vi.fn(async (_path: string, _options: unknown) => {}),
   readFile: vi.fn(async (_path: string, _encoding: string) => ''),
+  rename: vi.fn(async (_from: string, _to: string) => {}),
   writeFile: vi.fn(async (_path: string, _data: string, _options: unknown) => {}),
 }));
 
 vi.mock('node:fs/promises', () => fs);
 vi.mock('node:os', () => ({ homedir: () => '/home/test' }));
 vi.mock('../../../apps/local-connector/src/bridge.ts', () => ({
-  runBridge: vi.fn(async (options: { onPaired?: (token: string) => void }) => {
-    options.onPaired?.('agent-token-1234567890');
+  runBridge: vi.fn(async (options: { onPaired?: (token: string) => void | Promise<void> }) => {
+    await options.onPaired?.('agent-token-1234567890');
   }),
 }));
 vi.mock('./install.ts', () => ({
@@ -43,11 +44,30 @@ describe('@dcat-toolkit/bridge CLI', () => {
       code: 'PAIR12345678',
     }));
     expect(fs.writeFile).toHaveBeenCalledWith(
-      expect.stringContaining('bridge.json'),
+      expect.stringContaining('bridge.json.tmp-'),
       JSON.stringify({ relayUrl: 'https://dcat.example', token: 'agent-token-1234567890', version: BRIDGE_VERSION }, null, 2),
       { mode: 0o600 },
     );
-    expect(fs.chmod).toHaveBeenCalledWith(expect.stringContaining('bridge.json'), 0o600);
+    expect(fs.rename).toHaveBeenCalledWith(
+      expect.stringContaining('bridge.json.tmp-'),
+      expect.stringContaining('bridge.json'),
+    );
+    expect(fs.mkdir).toHaveBeenCalledWith(expect.stringContaining('.dcat'), { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32') {
+      expect(fs.chmod).toHaveBeenCalledWith(expect.stringContaining('bridge.json'), 0o600);
+    }
+  });
+
+  it('surfaces a chmod failure on POSIX instead of leaving the token file loose', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    fs.chmod.mockRejectedValueOnce(new Error('EPERM'));
+    try {
+      await expect(main(['setup', '--relay', 'https://dcat.example', '--code', 'PAIR12345678']))
+        .rejects.toThrow('EPERM');
+    } finally {
+      if (platform) Object.defineProperty(process, 'platform', platform);
+    }
   });
 
   it('restarts from saved pairing without asking for a code or credentials', async () => {

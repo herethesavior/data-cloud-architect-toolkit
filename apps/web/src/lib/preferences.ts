@@ -1,5 +1,10 @@
 export type ModePreference = 'demo' | 'live';
 
+/** Canvas positions from the currently mounted nodes win; saved positions for filtered-out nodes are kept. */
+export function mergeSavedPositions<T>(saved: Record<string, T>, current: Record<string, T>): Record<string, T> {
+  return { ...saved, ...current };
+}
+
 const MODE_KEY = 'dcat.mode';
 const ORG_KEY = 'dcat.selectedOrg';
 const HIDDEN_ORGS_KEY = 'dcat.hiddenOrgs';
@@ -34,29 +39,51 @@ function getStorage(): Storage | null {
   }
 }
 
+/**
+ * Preference writes are best-effort (like the ERD/Lineage saves): a full or
+ * readonly localStorage must never throw into boot effects or click handlers.
+ */
+function safeGetItem(key: string): string | null {
+  try {
+    return getStorage()?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(key: string, value: string): void {
+  try {
+    getStorage()?.setItem(key, value);
+  } catch { /* Storage full/readonly: keep the in-memory state only. */ }
+}
+
+function safeRemoveItem(key: string): void {
+  try {
+    getStorage()?.removeItem(key);
+  } catch { /* Storage full/readonly: keep the in-memory state only. */ }
+}
+
 export function getModePreference(): ModePreference | null {
-  const value = getStorage()?.getItem(MODE_KEY);
+  const value = safeGetItem(MODE_KEY);
   return value === 'demo' || value === 'live' ? value : null;
 }
 
 export function setModePreference(mode: ModePreference): void {
-  getStorage()?.setItem(MODE_KEY, mode);
+  safeSetItem(MODE_KEY, mode);
 }
 
 export function getSelectedOrg(): string | null {
-  return getStorage()?.getItem(ORG_KEY) ?? null;
+  return safeGetItem(ORG_KEY) ?? null;
 }
 
 export function setSelectedOrg(alias: string | null): void {
-  const storage = getStorage();
-  if (!storage) return;
-  if (alias) storage.setItem(ORG_KEY, alias);
-  else storage.removeItem(ORG_KEY);
+  if (alias) safeSetItem(ORG_KEY, alias);
+  else safeRemoveItem(ORG_KEY);
 }
 
 /** Orgs hidden from DCAT are browser-local; Salesforce CLI auth is untouched. */
 export function getHiddenOrgs(): string[] {
-  const raw = getStorage()?.getItem(HIDDEN_ORGS_KEY);
+  const raw = safeGetItem(HIDDEN_ORGS_KEY);
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -70,92 +97,88 @@ export function getHiddenOrgs(): string[] {
 }
 
 export function setHiddenOrgs(aliases: readonly string[]): void {
-  const storage = getStorage();
-  if (!storage) return;
   const valid = [...new Set(aliases.filter((alias) => ORG_ALIAS_PATTERN.test(alias)))].slice(0, MAX_HIDDEN_ORGS);
-  if (valid.length === 0) storage.removeItem(HIDDEN_ORGS_KEY);
-  else storage.setItem(HIDDEN_ORGS_KEY, JSON.stringify(valid));
+  if (valid.length === 0) safeRemoveItem(HIDDEN_ORGS_KEY);
+  else safeSetItem(HIDDEN_ORGS_KEY, JSON.stringify(valid));
 }
 
 /** Audience/profile definitions load by default; this is the Settings opt-out. */
 export function getLoadOptionalFamilies(): boolean {
-  return getStorage()?.getItem(OPTIONAL_FAMILIES_KEY) !== 'false';
+  return safeGetItem(OPTIONAL_FAMILIES_KEY) !== 'false';
 }
 
 export function setLoadOptionalFamilies(enabled: boolean): void {
-  const storage = getStorage();
-  if (!storage) return;
-  if (enabled) storage.removeItem(OPTIONAL_FAMILIES_KEY);
-  else storage.setItem(OPTIONAL_FAMILIES_KEY, 'false');
+  if (enabled) safeRemoveItem(OPTIONAL_FAMILIES_KEY);
+  else safeSetItem(OPTIONAL_FAMILIES_KEY, 'false');
 }
 
 export function getSidebarCollapsed(): boolean {
-  return getStorage()?.getItem(SIDEBAR_KEY) === 'true';
+  return safeGetItem(SIDEBAR_KEY) === 'true';
 }
 
 export function setSidebarCollapsed(collapsed: boolean): void {
-  if (collapsed) getStorage()?.setItem(SIDEBAR_KEY, 'true');
-  else getStorage()?.removeItem(SIDEBAR_KEY);
+  if (collapsed) safeSetItem(SIDEBAR_KEY, 'true');
+  else safeRemoveItem(SIDEBAR_KEY);
 }
 
 export function getDrawerFullWidth(): boolean {
-  return getStorage()?.getItem(DRAWER_FULL_WIDTH_KEY) === 'true';
+  return safeGetItem(DRAWER_FULL_WIDTH_KEY) === 'true';
 }
 
 export function setDrawerFullWidth(fullWidth: boolean): void {
-  if (fullWidth) getStorage()?.setItem(DRAWER_FULL_WIDTH_KEY, 'true');
-  else getStorage()?.removeItem(DRAWER_FULL_WIDTH_KEY);
+  if (fullWidth) safeSetItem(DRAWER_FULL_WIDTH_KEY, 'true');
+  else safeRemoveItem(DRAWER_FULL_WIDTH_KEY);
 }
 
 export function getThemePreference(): ThemePreference {
-  const value = getStorage()?.getItem(THEME_KEY);
+  const value = safeGetItem(THEME_KEY);
   return value === 'light' || value === 'dark' || value === 'system' ? value : 'system';
 }
 
 export function setThemePreference(theme: ThemePreference): void {
-  getStorage()?.setItem(THEME_KEY, theme);
+  safeSetItem(THEME_KEY, theme);
 }
 
 export function clearThemePreference(): void {
-  getStorage()?.removeItem(THEME_KEY);
+  safeRemoveItem(THEME_KEY);
 }
 
 export function getThemePalette(): ThemePalette {
-  const value = getStorage()?.getItem(THEME_PALETTE_KEY);
+  const value = safeGetItem(THEME_PALETTE_KEY);
   return value === 'midnight' ? 'midnight' : 'forest';
 }
 
 export function setThemePalette(palette: ThemePalette): void {
-  getStorage()?.setItem(THEME_PALETTE_KEY, palette);
+  safeSetItem(THEME_PALETTE_KEY, palette);
 }
 
 export function clearThemePalette(): void {
-  getStorage()?.removeItem(THEME_PALETTE_KEY);
+  safeRemoveItem(THEME_PALETTE_KEY);
 }
 
 export function getFontSizePreference(): FontSizePreference {
-  const value = getStorage()?.getItem(FONT_SIZE_KEY);
+  const value = safeGetItem(FONT_SIZE_KEY);
   return value === 'small' || value === 'large' ? value : 'medium';
 }
 
 export function setFontSizePreference(fontSize: FontSizePreference): void {
-  getStorage()?.setItem(FONT_SIZE_KEY, fontSize);
+  safeSetItem(FONT_SIZE_KEY, fontSize);
 }
 
 export function clearFontSizePreference(): void {
-  getStorage()?.removeItem(FONT_SIZE_KEY);
+  safeRemoveItem(FONT_SIZE_KEY);
 }
 
 export function getDensityPreference(): DensityPreference {
-  return getStorage()?.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable';
+  return safeGetItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable';
 }
 
 export function setDensityPreference(density: DensityPreference): void {
-  getStorage()?.setItem(DENSITY_KEY, density);
+  safeSetItem(DENSITY_KEY, density);
 }
 
 export function clearDensityPreference(): void {
-  getStorage()?.removeItem(DENSITY_KEY);
+  safeRemoveItem(DENSITY_KEY);
 }
 
 export function resolveTheme(preference: ThemePreference): ResolvedTheme {

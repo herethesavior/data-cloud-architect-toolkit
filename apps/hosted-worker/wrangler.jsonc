@@ -7,12 +7,16 @@
     "directory": "../web/dist/",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": true
   },
   // `id` is required for a standalone `worker:deploy`. Cloudflare Pages uses its
   // own DCAT_SESSIONS binding and does not read this file at deploy time.
   "kv_namespaces": [
-    { "binding": "DCAT_SESSIONS" }
+    {
+      "binding": "DCAT_SESSIONS",
+      "id": "fd2bbc29b1b2427f87ccf9f8e34e6705",
+      "preview_id": "0155c4acd0054d5bb60519428b14c5ee"
+    }
   ],
   "durable_objects": {
     "bindings": [

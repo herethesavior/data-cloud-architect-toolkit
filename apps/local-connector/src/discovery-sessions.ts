@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { RESOURCE_FAMILIES } from '@dcat/core';
 import type { InventorySnapshot, OrgSummary, ResourceFamily } from '@dcat/core';
-import { CliError } from '@dcat/salesforce-cli';
+import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
 import {
   advanceProgressiveDiscovery,
   initializeProgressiveDiscovery,
@@ -167,7 +167,10 @@ function publish(
     at: Date.now(),
     alias: record.alias,
     inventory: record.latest,
-    partial: record.latest.progress?.state !== 'complete',
+    // A suspended snapshot can compute as "complete" while rows are missing;
+    // it must stay partial for the whole suspension window, not only at the
+    // moment suspendDiscoverySessions publishes it.
+    partial: current.suspendedForModeSwitch === true || record.latest.progress?.state !== 'complete',
   };
 }
 
@@ -198,7 +201,11 @@ async function runSession(state: AppState, record: DiscoverySessionRecord): Prom
 
 function ensureRunner(state: AppState, record: DiscoverySessionRecord): void {
   if (record.running || !isProgressiveDiscoveryActive(record.state)) return;
-  void runSession(state, record);
+  // runSession guards its own loop, but a throw from the catch-path publish
+  // would reject this floating promise unhandled and kill the process.
+  void runSession(state, record).catch((error) => {
+    state.logger?.warn('inventory loading failed', { error: safeErrorMessage(error) });
+  });
 }
 
 /** Start (or reuse) a progressive discovery session and return its first batch. */
@@ -251,6 +258,10 @@ async function startDiscoverySessionNow(
       // Returning from demo after a suspension resumes the paused load.
       resumeSuspendedProgressiveDiscovery(existing.state);
       publish(state, existing);
+      // The latest caller owns the abort binding (unbinds the previous one);
+      // without this, the first caller's disconnect kills a session a later
+      // caller is actively waiting on.
+      bindCallerAbort(state, existing, options.signal);
       ensureRunner(state, existing);
       return resultOf(existing);
     }

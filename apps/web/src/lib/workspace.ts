@@ -26,6 +26,31 @@ export function isWorkspaceContextId(value: unknown): value is string {
   return typeof value === 'string' && CONTEXT_ID_PATTERN.test(value);
 }
 
+function hostnameOf(value: string | null | undefined): string {
+  if (!value) return '';
+  try {
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * When the CLI yields no orgId, the literal 'unverified' fallback would let
+ * two different orgs sharing an alias collide into one cache namespace.
+ * Derive a stable differentiator from the instance host and username.
+ */
+function unverifiedOrgSuffix(org: OrgSummary): string {
+  const host = hostnameOf(org.instanceUrl) || hostnameOf(org.loginUrl);
+  const raw = [host, org.username?.trim() ?? '']
+    .filter(Boolean)
+    .join('-')
+    .replace(/[^A-Za-z0-9._@-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return raw ? `unverified-${raw}` : 'unverified';
+}
+
 export function createWorkspaceContext(
   mode: WorkspaceMode,
   org: OrgSummary | null,
@@ -35,7 +60,7 @@ export function createWorkspaceContext(
     mode,
     contextId: mode === 'demo'
       ? `demo:${org.alias}`
-      : `live:${org.alias}:${org.orgId ?? 'unverified'}`,
+      : `live:${org.alias}:${org.orgId ?? unverifiedOrgSuffix(org)}`,
     alias: org.alias,
     orgId: org.orgId ?? null,
     orgName: org.alias,

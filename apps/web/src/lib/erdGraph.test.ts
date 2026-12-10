@@ -256,6 +256,14 @@ describe('ERD graph model', () => {
     expect(narrowed.nodes.length).toBeLessThan(graph.nodes.length);
   });
 
+  it('narrows by Data Space case-insensitively', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const narrowed = narrowErdGraphByDataSpace(graph, 'SALES_SPACE');
+    const ids = new Set(narrowed.nodes.map((node) => node.id));
+    // WebClick lives in sales_space; the space filter casing must not hide it.
+    expect(ids.has('dlo:WebClick_DLO__dll')).toBe(true);
+  });
+
   it('enforces the large-org soft limit strictly above it', () => {
     expect(ERD_NODE_SOFT_LIMIT).toBe(150);
     expect(exceedsErdSoftLimit(0)).toBe(false);

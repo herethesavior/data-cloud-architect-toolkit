@@ -487,6 +487,9 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
   }, []);
 
   const changeTab = (tab: AudiencesTabId) => {
+    // Re-clicking the active tab must not push a duplicate history entry
+    // (the first Back press would visibly do nothing).
+    if (tab === activeTab) return;
     setLastTabByGroup((current) => ({ ...current, [groupForTab(tab).id]: tab }));
     setActiveTab(tab);
     const url = new URL(window.location.href);

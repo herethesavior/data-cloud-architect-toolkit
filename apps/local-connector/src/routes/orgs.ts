@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { RESOURCE_FAMILIES, refreshFamiliesSchema } from '@dcat/core';
 import type { InventorySnapshot, OrgSummary } from '@dcat/core';
@@ -21,10 +21,22 @@ const connectBodySchema = z.object({
 });
 const sessionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
-function clientAbortSignal(request: FastifyRequest): AbortSignal {
+function clientAbortSignal(request: FastifyRequest, reply: FastifyReply): AbortSignal {
+  // Neither Fastify's request.signal (keyed on the raw stream 'close', which
+  // fires as soon as the body is consumed — usually before this handler even
+  // accesses it) nor the deprecated raw 'aborted' event fires reliably for a
+  // disconnect while the handler is still running. The socket 'close' event
+  // does — but only until the response is sent: after that, a socket closing
+  // is a normal idle/browser event and must not kill the background session
+  // the caller will keep polling.
   const controller = new AbortController();
   if (request.raw.aborted) controller.abort();
-  else request.raw.once('aborted', () => controller.abort());
+  const socket = request.raw.socket;
+  const onSocketClose = () => controller.abort();
+  socket?.once('close', onSocketClose);
+  const cleanup = () => socket?.removeListener('close', onSocketClose);
+  reply.raw.once('finish', cleanup);
+  reply.raw.once('close', cleanup);
   return controller.signal;
 }
 const discoveryStartSchema = z.object({
@@ -43,9 +55,25 @@ export async function resolveOrgs(state: AppState, force = false): Promise<OrgSu
   if (state.mode === 'demo') return demoOrgs;
   const cached = state.orgsCache;
   if (!force && cached && Date.now() - cached.at < ORGS_CACHE_TTL_MS) return cached.orgs;
-  const orgs = await state.cli.listOrgs();
-  state.orgsCache = { at: Date.now(), orgs };
-  return orgs;
+  // Concurrent cold-cache callers share one CLI run instead of queueing N
+  // serialized `sf org list` processes ahead of REST reads.
+  if (!force && state.orgsInFlight) return state.orgsInFlight;
+  const epoch = state.cacheEpoch;
+  const run = (async () => {
+    const orgs = await state.cli.listOrgs();
+    // A mode switch or invalidation during the await must not be undone by
+    // this completion writing pre-switch orgs back into the cache.
+    if (state.cacheEpoch === epoch && state.mode === 'live') {
+      state.orgsCache = { at: Date.now(), orgs };
+    }
+    return orgs;
+  })();
+  state.orgsInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (state.orgsInFlight === run) state.orgsInFlight = null;
+  }
 }
 
 export async function resolveInventory(state: AppState, org: OrgSummary, force = false): Promise<InventorySnapshot> {
@@ -55,15 +83,30 @@ export async function resolveInventory(state: AppState, org: OrgSummary, force =
     && Date.now() - cached.at < INVENTORY_CACHE_TTL_MS) {
     return cached.inventory;
   }
-  const inventory = await discoverInventory({
-    cli: state.cli,
-    alias: org.alias,
-    org,
-    apiVersionSelection: state.compatibility.selection,
-    onApiVersionResolved: recordApiVersionResolution(state),
-  });
-  state.inventoryCache = { at: Date.now(), alias: org.alias, inventory };
-  return inventory;
+  if (!force) {
+    const inFlight = state.inventoryInFlight.get(org.alias);
+    if (inFlight) return inFlight;
+  }
+  const epoch = state.cacheEpoch;
+  const run = (async () => {
+    const inventory = await discoverInventory({
+      cli: state.cli,
+      alias: org.alias,
+      org,
+      apiVersionSelection: state.compatibility.selection,
+      onApiVersionResolved: recordApiVersionResolution(state),
+    });
+    if (state.cacheEpoch === epoch && state.mode === 'live') {
+      state.inventoryCache = { at: Date.now(), alias: org.alias, inventory };
+    }
+    return inventory;
+  })();
+  state.inventoryInFlight.set(org.alias, run);
+  try {
+    return await run;
+  } finally {
+    if (state.inventoryInFlight.get(org.alias) === run) state.inventoryInFlight.delete(org.alias);
+  }
 }
 
 /**
@@ -123,6 +166,7 @@ function logFailure(state: AppState, action: string, startedAt: number, error: u
 
 /** An alias can be re-pointed to a different org, so none of its state survives login. */
 export function invalidateOrgState(state: AppState): void {
+  state.cacheEpoch += 1;
   state.orgsCache = null;
   state.inventoryCache = null;
   clearDiscoverySessions(state);
@@ -265,7 +309,7 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       startedAt = Date.now();
       startedAlias = alias;
       state.logger?.info('inventory loading started', { alias, families: familyScope(parsed.data.families) });
-      const result = await startDiscoverySession(state, org, { ...parsed.data, signal: clientAbortSignal(request) });
+      const result = await startDiscoverySession(state, org, { ...parsed.data, signal: clientAbortSignal(request, reply) });
       reportInventory(state, 'session', result, startedAt);
       return result;
     } catch (error) {

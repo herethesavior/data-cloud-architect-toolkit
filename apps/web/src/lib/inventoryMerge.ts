@@ -92,24 +92,30 @@ function rowKey(family: MergeFamily, row: unknown): string {
   return computeRowKey(family, row);
 }
 
+/** Identity segments compare case-insensitively, like every other join. */
+function identitySegment(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : String(value ?? '');
+}
+
 function computeRowKey(family: MergeFamily, row: unknown): string {
   const record = row as Record<string, unknown>;
-  if (family === 'relationships') return `id|${String(record.id ?? fingerprint(row))}`;
+  if (family === 'relationships') return `id|${identitySegment(record.id ?? fingerprint(row))}`;
   if (family === 'mappings') {
     const fields = Array.isArray(record.fieldMappings)
       ? record.fieldMappings.map((field) => JSON.stringify(field)).join('|')
       : '';
     // `apiName` is a label, not identity: two runs may name the same endpoints
     // and field map differently. Including it would duplicate the mapping.
-    return `mapping|${String(record.sourceObject ?? '')}|${String(record.targetObject ?? '')}|${fields}`;
+    return `mapping|${identitySegment(record.sourceObject)}|${identitySegment(record.targetObject)}|${fields}`;
   }
   if (family === 'data-streams') {
-    return `stream|${streamRowKey(row as Parameters<typeof streamRowKey>[0])}`;
+    return `stream|${streamRowKey(row as Parameters<typeof streamRowKey>[0])
+      .split('|').map((segment) => segment.trim().toLowerCase()).join('|')}`;
   }
-  if (typeof record.apiName === 'string' && record.apiName) return `apiName|${record.apiName}`;
-  if (typeof record.developerName === 'string' && record.developerName) return `developerName|${record.developerName}`;
-  if (typeof record.id === 'string' && record.id) return `id|${record.id}`;
-  if (typeof record.rulesetId === 'string' && record.rulesetId) return `rulesetId|${record.rulesetId}`;
+  if (typeof record.apiName === 'string' && record.apiName) return `apiName|${identitySegment(record.apiName)}`;
+  if (typeof record.developerName === 'string' && record.developerName) return `developerName|${identitySegment(record.developerName)}`;
+  if (typeof record.id === 'string' && record.id) return `id|${identitySegment(record.id)}`;
+  if (typeof record.rulesetId === 'string' && record.rulesetId) return `rulesetId|${identitySegment(record.rulesetId)}`;
   // (keys stay family-namespaced by the caller, so formats need not match the bridge)
   return `raw|${fingerprint(row)}`;
 }

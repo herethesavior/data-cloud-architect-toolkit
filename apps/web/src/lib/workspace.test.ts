@@ -47,6 +47,21 @@ describe('workspace contexts', () => {
     expect(demo?.contextId).not.toBe(live?.contextId);
   });
 
+  it('distinguishes null-orgId orgs by instance host and username', () => {
+    const first = createWorkspaceContext('live', {
+      ...liveOrg, orgId: null, instanceUrl: 'https://a.example.my.salesforce.com', username: 'a@example.com',
+    });
+    const second = createWorkspaceContext('live', {
+      ...liveOrg, orgId: null, instanceUrl: 'https://b.example.my.salesforce.com', username: 'b@example.com',
+    });
+    const sameAsFirst = createWorkspaceContext('live', {
+      ...liveOrg, orgId: null, instanceUrl: 'https://a.example.my.salesforce.com', username: 'a@example.com',
+    });
+
+    expect(first?.contextId).not.toBe(second?.contextId);
+    expect(first?.contextId).toBe(sameAsFirst?.contextId);
+  });
+
   it('includes the org id so one live org never inherits another org’s cache', () => {
     const first = createWorkspaceContext('live', liveOrg);
     const rotated: OrgSummary = { ...liveOrg, orgId: '00DXX0000002DEF' };
@@ -55,7 +70,9 @@ describe('workspace contexts', () => {
 
     expect(first?.contextId).toBe('live:prod-org:00DXX0000001ABC');
     expect(second?.contextId).toBe('live:prod-org:00DXX0000002DEF');
-    expect(unverified?.contextId).toBe('live:prod-org:unverified');
+    // Null orgId falls back to a host/user-derived suffix, never the shared
+    // bare 'unverified' bucket that let two orgs collide.
+    expect(unverified?.contextId).toMatch(/^live:prod-org:unverified-/);
     expect(new Set([first?.contextId, second?.contextId, unverified?.contextId]).size).toBe(3);
   });
 

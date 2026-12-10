@@ -12,6 +12,21 @@ function hostnameOf(value: string): string | null {
   }
 }
 
+/**
+ * True when the decoded first path segment is `api`. Encoded or doubled
+ * forms (`/%61pi/...`, `//api/...`) route like API paths in Fastify, so the
+ * raw-prefix check alone let them slip past no-store and the JSON 404.
+ */
+export function isApiRequestPath(url: string): boolean {
+  const rawPathname = url.split('?')[0] ?? '';
+  let pathname = rawPathname;
+  try {
+    pathname = decodeURIComponent(rawPathname);
+  } catch { /* Malformed escapes: fall back to the raw segments. */ }
+  const first = pathname.split('/').filter(Boolean)[0] ?? '';
+  return first.toLowerCase() === 'api';
+}
+
 function isLoopback(value: string): boolean {
   const hostname = hostnameOf(value);
   return hostname !== null && LOOPBACK_HOSTNAMES.has(hostname);
@@ -36,7 +51,7 @@ export function registerSecurity(app: FastifyInstance, _config: ConnectorConfig)
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Frame-Options', 'DENY');
-    if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    if (isApiRequestPath(request.url)) reply.header('Cache-Control', 'no-store');
   });
 }
 

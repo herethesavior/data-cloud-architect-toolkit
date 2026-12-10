@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { demoInventory } from '@dcat/test-fixtures';
 import { AboutPage } from './AboutPage.tsx';
 
 afterEach(() => {
@@ -19,6 +20,17 @@ function enterFullscreen(deck: HTMLElement) {
 }
 
 describe('AboutPage', () => {
+  it('shows the demo DLO count that matches the sample inventory', () => {
+    render(<AboutPage onNavigate={vi.fn()} />);
+
+    const mock = document.querySelector('.story-mock-kpis');
+    expect(mock).not.toBeNull();
+    const dloKpi = [...mock!.querySelectorAll('div')].find((div) => div.textContent?.includes('DLOs'));
+    expect(dloKpi?.querySelector('strong')?.textContent)
+      .toBe(String(demoInventory.dlos.length).padStart(2, '0'));
+  });
+
+
   it('presents the product story as readable chapters with a jump index', () => {
     render(<AboutPage onNavigate={vi.fn()} />);
 

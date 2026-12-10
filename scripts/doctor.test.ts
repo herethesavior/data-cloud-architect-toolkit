@@ -1,4 +1,4 @@
-import { assessNode, assessNpm, nextSteps, parseVersion } from './doctor.mjs';
+import { assessNode, assessNpm, assessSalesforceCli, nextSteps, parsePort, parseVersion } from './doctor.mjs';
 
 describe('parseVersion', () => {
   it('parses a leading-v version', () => {
@@ -40,6 +40,28 @@ describe('assessNpm', () => {
   it('warns for older npm and for an unchecked npm', () => {
     expect(assessNpm({ major: 9, minor: 8, patch: 0 }).level).toBe('warn');
     expect(assessNpm(null).level).toBe('warn');
+  });
+});
+
+describe('assessSalesforceCli', () => {
+  it('only reports ok when the CLI actually answers --version', () => {
+    expect(assessSalesforceCli({ path: '/usr/local/bin/sf', version: { major: 2, minor: 159, patch: 7 } }).level).toBe('ok');
+    const broken = assessSalesforceCli({ path: '/usr/local/bin/sf', version: null });
+    expect(broken.level).toBe('warn');
+    expect(broken.message).toMatch(/did not answer/);
+  });
+
+  it('warns when Salesforce CLI is not found', () => {
+    expect(assessSalesforceCli({ path: null, version: null }).level).toBe('warn');
+  });
+});
+
+describe('parsePort', () => {
+  it('mirrors the connector fallback for invalid or privileged ports', () => {
+    expect(parsePort('4000')).toBe(4000);
+    expect(parsePort('80')).toBe(3847);
+    expect(parsePort('abc')).toBe(3847);
+    expect(parsePort(undefined)).toBe(3847);
   });
 });
 

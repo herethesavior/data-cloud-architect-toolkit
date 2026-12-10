@@ -402,6 +402,7 @@ export function OrgConnections({
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Button
             variant={selectedAlias === org.alias ? 'primary' : 'secondary'}
+            disabled={selectedAlias === org.alias}
             onClick={() => onSelect(org.alias)}
             className="px-2.5 py-1 text-xs"
             aria-label={selectedAlias === org.alias ? `${org.alias} selected` : `Select ${org.alias}`}

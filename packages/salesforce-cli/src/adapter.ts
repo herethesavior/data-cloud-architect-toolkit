@@ -295,12 +295,15 @@ export class SalesforceCliAdapter {
 
   private async run(args: readonly string[], options?: RunOptions) {
     const result = await this.runner.run(args, options);
+    // Advisory notices can land on stdout too (not just stderr): strip them
+    // before JSON parsing on success and before error-body extraction on
+    // failure, or a polluted body masks the real API error.
+    const stdout = stripCliNotices(result.stdout);
+    const stderr = stripCliNotices(result.stderr);
     if (result.exitCode !== 0) {
-      const stderr = stripCliNotices(result.stderr);
-      const stdout = stripCliNotices(result.stdout);
-      const detail = extractApiErrorDetail(result.stdout) || stderr || stdout || 'Unknown CLI error.';
+      const detail = extractApiErrorDetail(stdout) || stderr || stdout || 'Unknown CLI error.';
       throw new CliError('COMMAND_FAILED', redactSensitive(`Salesforce CLI command failed: ${detail}`).slice(0, 500));
     }
-    return result;
+    return { ...result, stdout, stderr };
   }
 }

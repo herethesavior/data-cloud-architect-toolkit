@@ -218,11 +218,17 @@ async function executeRelayOperationWithHandoff(
 
   switch (task.operation) {
     case 'cli.status':
+      // Demo mode never invokes the CLI (same invariant as the local routes):
+      // report the cached startup status instead of probing `sf --version`.
+      if (state.mode === 'demo') return done(state.cliStatus satisfies CliStatus);
       await refreshCliStatus(state);
       return done(state.cliStatus satisfies CliStatus);
     case 'org.list':
       return done(await resolveOrgs(state, true));
     case 'org.connect': {
+      if (state.mode === 'demo') {
+        throw new CliError('INVALID_ARGUMENT', 'Switch to live mode before connecting an org.');
+      }
       const alias = validateAlias(task.alias);
       await state.cli.loginOrg(alias, task.instanceUrl, task.browser);
       invalidateOrgState(state);
@@ -251,6 +257,11 @@ async function executeRelayOperationWithHandoff(
       }));
     }
     case 'transform.get': {
+      // Demo fixtures are served by the transports; the executor is the live
+      // path and must not fall through to real CLI bundle fetches in demo.
+      if (state.mode === 'demo') {
+        throw new CliError('INVALID_ARGUMENT', 'Switch to live mode before reading transform details.');
+      }
       const alias = validateAlias(task.alias);
       const id = validateTransformId(task.id);
       const org = await findOrg(state, alias);
@@ -279,6 +290,9 @@ async function executeRelayOperationWithHandoff(
       suspendDiscoverySessions(state);
       return done({ mode: state.mode });
     case 'compatibility.set': {
+      if (state.mode === 'demo') {
+        throw new CliError('INVALID_ARGUMENT', 'Switch to live mode before changing the API version.');
+      }
       const compatibility = setApiVersionSelection(state, task.selection);
       invalidateOrgState(state);
       return done(compatibility);
@@ -375,9 +389,12 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
     cli: state.cliStatus.version ?? 'unknown',
   });
 
+  let failureStreak = 0;
+  let sleepMs = interval;
   while (!options.signal?.aborted) {
     try {
       logger.debug('polling the relay for work');
+      const pollStartedAt = Date.now();
       const poll = await postWithDeadline<PollResult>(http, '/api/relay/poll', {
         agentToken: token,
         version: state.config.version,
@@ -387,17 +404,45 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
         // action reaches the bridge without a two-second polling delay.
         wait: true,
       }, options.signal, POLL_TIMEOUT_MS);
+      if (!poll || typeof poll !== 'object' || !Array.isArray(poll.tasks)) {
+        throw new CliError('INVALID_ARGUMENT', 'Relay returned a malformed poll response.');
+      }
       logger.debug(`relay returned ${poll.tasks.length} ${poll.tasks.length === 1 ? 'task' : 'tasks'}`);
       if (poll.status === 'unpaired') {
         throw new RelayAuthError('The site reset this bridge pairing. Run setup again.');
       }
       failures.success();
+      failureStreak = 0;
+      sleepMs = interval;
       // A successful empty long-poll ends when its window expires or the relay
       // wakes it for queued work. Re-poll immediately so a new task is picked up
-      // without a backoff; failures and executed tasks back off below.
-      if (poll.tasks.length === 0) continue;
+      // without a backoff; failures and executed tasks back off below. Only a
+      // relay that ignores the hold and answers instantly is rate-limited to
+      // the poll interval, so it cannot spin this loop into a hot request cycle.
+      if (poll.tasks.length === 0) {
+        const elapsed = Date.now() - pollStartedAt;
+        if (elapsed < interval) await sleep(interval - elapsed, options.signal);
+        continue;
+      }
 
       for (const task of poll.tasks) {
+        // Shape guard: a malformed task must be answered (when it carries an
+        // id) instead of crashing the loop and being re-polled forever.
+        const rawTask = task as { id?: unknown; operation?: unknown };
+        if (typeof rawTask.id !== 'string' || !rawTask.operation || typeof rawTask.operation !== 'object') {
+          logger.error('relay returned a malformed task; answering with an error', {
+            request: typeof rawTask.id === 'string' ? rawTask.id.slice(0, 8) : undefined,
+          });
+          if (typeof rawTask.id === 'string') {
+            try {
+              await postResponse(http, token, errorResponse(
+                rawTask.id,
+                new CliError('INVALID_ARGUMENT', 'Relay task was malformed.'),
+              ), options.signal);
+            } catch { /* Best effort: the outer backoff handles transport failure. */ }
+          }
+          continue;
+        }
         const operation = task.operation.operation;
         const request = task.id.slice(0, 8);
         const action = actionLabel(operation);
@@ -501,15 +546,17 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
         logger.error(`stopping: ${safeErrorMessage(error)}`);
         return;
       }
+      failureStreak += 1;
+      sleepMs = Math.min(30_000, interval * 2 ** (failureStreak - 1));
       failures.report({
         key: 'relay',
         message: `relay request failed: ${safeErrorMessage(error)}`,
-        fields: { retryIn: formatDuration(interval) },
+        fields: { retryIn: formatDuration(sleepMs) },
       });
     }
 
     try {
-      await sleep(interval, options.signal);
+      await sleep(sleepMs, options.signal);
     } catch {
       break;
     }

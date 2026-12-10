@@ -52,6 +52,8 @@ interface AppShellProps {
   theme: ThemeController;
   localDataEpoch?: number;
   inventory: InventorySnapshot | null;
+  /** True while the first inventory query for the selected org is pending. */
+  inventoryPending?: boolean;
   onSelectSearchResult: (result: CommandResult) => void;
   children: ReactNode;
 }
@@ -133,7 +135,13 @@ function MobileNav({ page, onNavigate, onClose }: MobileNavProps) {
     closeRef.current?.focus();
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      previousFocus?.focus();
+      // Restore focus only when it is still inside (or nowhere): navigating
+      // from the menu deliberately moves focus to the new page's main
+      // region, which this cleanup must not override back to the burger.
+      const active = document.activeElement;
+      if (previousFocus && (active === document.body || (active instanceof Node && dialogRef.current?.contains(active)))) {
+        previousFocus.focus();
+      }
     };
   }, []);
 
@@ -189,6 +197,7 @@ export function AppShell({
   theme,
   localDataEpoch = 0,
   inventory,
+  inventoryPending = false,
   onSelectSearchResult,
   children,
 }: AppShellProps) {
@@ -396,7 +405,7 @@ export function AppShell({
             results={commandResults}
             contextLabel={badge.label}
             mode={activeMode}
-            inventoryLoading={inventory?.progress?.state === 'running'}
+            inventoryLoading={inventoryPending || inventory?.progress?.state === 'running'}
             orgSelected={Boolean(context?.alias)}
             onClose={() => setPaletteOpen(false)}
             onSelect={selectSearchResult}

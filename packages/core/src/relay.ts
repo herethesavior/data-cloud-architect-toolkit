@@ -205,8 +205,11 @@ export const relayPairRequestSchema = z.object({
   compatibility: apiVersionStatusSchema.nullish(),
 });
 
+/** Issued agent tokens are randomToken(32): 43 base64url chars. Anything else is malformed and must not reach the relay Durable Object. */
+export const agentTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
 export const relayPollRequestSchema = z.object({
-  agentToken: z.string().min(16),
+  agentToken: agentTokenSchema,
   version: z.string().max(64).optional(),
   cli: cliStatusSchema.optional(),
   compatibility: apiVersionStatusSchema.nullish(),
@@ -215,7 +218,7 @@ export const relayPollRequestSchema = z.object({
 });
 
 export const relayRespondRequestSchema = z.object({
-  agentToken: z.string().min(16),
+  agentToken: agentTokenSchema,
   response: relayResponseSchema,
 });
 
@@ -224,7 +227,7 @@ export const relayCancelRequestSchema = z.object({
 });
 
 export const relayAgentCancelRequestSchema = z.object({
-  agentToken: z.string().min(16),
+  agentToken: agentTokenSchema,
   requestId: z.string().min(8).max(64),
 });
 

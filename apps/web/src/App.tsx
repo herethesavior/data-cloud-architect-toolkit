@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsRestoring, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { BridgeStatus, DataMapping, InventorySnapshot, OrgSummary, ResourceFamily, SessionInfo } from '@dcat/core';
+import type { BridgeStatus, DataMapping, DataStream, InventorySnapshot, OrgSummary, ResourceFamily, SessionInfo } from '@dcat/core';
 import { api, ApiError, getSession, setCachedSession } from './lib/api.ts';
 import type { InventoryRequestOptions } from './lib/api.ts';
 import { bridgeStatusPollIntervalMs, preserveBridgeRepairFlag } from './lib/bridgeStatus.ts';
@@ -17,6 +17,7 @@ import {
 import { isHosted } from './lib/hosted.ts';
 import { resetNoticeDismissals } from './lib/noticeDismissal.ts';
 import type { CommandResult } from './lib/commandSearch.ts';
+import { streamRowKey } from './lib/streamDetail.ts';
 import { InventoryActionsProvider } from './lib/inventoryActions.tsx';
 import type { OrgListState } from './lib/inventoryActions.tsx';
 import {
@@ -167,7 +168,13 @@ export function App() {
     setFocusObject(focus);
     // A new page starts at the top; retaining the previous view's scroll
     // position (clamped) hides the heading and first controls of the new one.
-    if (changingPage) window.scrollTo(0, 0);
+    if (changingPage) {
+      window.scrollTo(0, 0);
+      // Move focus with the view: keyboard/screen-reader users activated the
+      // nav control, and leaving focus there silently strands them before
+      // the new page's content. Drawer-opening focuses still take over.
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+    }
   }, []);
   const navigate = useCallback((nextPage: Page) => go(nextPage, null), [go]);
 
@@ -259,7 +266,9 @@ export function App() {
   const toggleModeRef = useRef<() => void>(() => undefined);
   const retryModeRef = useRef<() => void>(() => undefined);
   const cancelRefreshRef = useRef(cancelRefresh);
-  const refreshInventoryRef = useRef<(families?: readonly ResourceFamily[]) => void>(() => undefined);
+  const refreshInventoryRef = useRef<(families?: readonly ResourceFamily[]) => Promise<void>>(
+    () => Promise.resolve(),
+  );
   const resumeInventoryRef = useRef<(family?: ResourceFamily) => void>(() => undefined);
   actionsContextRef.current = context;
   actionsInventoryRef.current = inventoryQuery.data;
@@ -269,7 +278,15 @@ export function App() {
   const onToggleMode = useCallback(() => toggleModeRef.current(), []);
   const onRetryMode = useCallback(() => retryModeRef.current(), []);
   const onCancelRefresh = useCallback(() => cancelRefreshRef.current(), []);
-  const onRefreshInventory = useCallback(() => refreshInventoryRef.current(), []);
+  const onRefreshInventory = useCallback(() => {
+    // Context consumers are fire-and-forget (the mutation state surfaces the
+    // error); Settings awaits the settled variant below instead.
+    void refreshInventoryRef.current()?.catch(() => undefined);
+  }, []);
+  const onRefreshInventorySettled = useCallback(
+    (families?: readonly ResourceFamily[]) => refreshInventoryRef.current(families),
+    [],
+  );
   // Recovery after a terminal delivery failure is always whole-inventory: the
   // previous session is gone, so no family can be treated as already loaded.
   const onContinueInventory = useCallback(() => refreshInventoryRef.current(ALL_REFRESH_FAMILIES), []);
@@ -527,10 +544,12 @@ export function App() {
     },
   });
 
-  refreshInventoryRef.current = (families) => refreshInventory.mutate({
-    target: actionsContextRef.current,
-    families: families ?? refreshScope.families,
-  });
+  refreshInventoryRef.current = async (families) => {
+    await refreshInventory.mutateAsync({
+      target: actionsContextRef.current,
+      families: families ?? refreshScope.families,
+    });
+  };
   resumeInventoryRef.current = (family) => {
     const sessionId = actionsInventoryRef.current?.progress?.sessionId ?? undefined;
     resumeInventory.mutate({ target: actionsContextRef.current, sessionId, family });
@@ -760,7 +779,12 @@ export function App() {
   };
 
   const selectSearchResult = (result: CommandResult) => {
-    if (result.kind === 'data-space' || result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'stream' || result.kind === 'transform'
+    if (result.kind === 'stream') {
+      // Focus by row key so a duplicate-named stream opens the exact stream
+      // clicked, not the first same-named one (plain names still work as a
+      // fallback inside findStreamForFocus).
+      openTarget({ kind: 'stream', apiName: streamRowKey(result.raw as DataStream) });
+    } else if (result.kind === 'data-space' || result.kind === 'dlo' || result.kind === 'dmo' || result.kind === 'transform'
       || result.kind === 'insight' || result.kind === 'segment' || result.kind === 'activation'
       || result.kind === 'activation-target' || result.kind === 'identity-resolution'
       || result.kind === 'data-graph' || result.kind === 'data-action' || result.kind === 'data-action-target') {
@@ -794,7 +818,7 @@ export function App() {
             onClearCachedMetadata={clearCachedMetadata}
             onResetSavedLayouts={resetSavedLayouts}
             onEraseLocalData={eraseLocalData}
-            onRefreshInventory={onRefreshInventory}
+            onRefreshInventory={onRefreshInventorySettled}
           />
         );
       case 'data-spaces':
@@ -888,6 +912,7 @@ export function App() {
         onSelectOrg={selectOrg}
         theme={theme}
         inventory={inventoryQuery.data ?? null}
+        inventoryPending={Boolean(context) && inventoryQuery.isPending}
         onSelectSearchResult={selectSearchResult}
         localDataEpoch={preferencesEpoch}
       >

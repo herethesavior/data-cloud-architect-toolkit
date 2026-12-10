@@ -1,5 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+describe('mergeSavedPositions', () => {
+  it('keeps saved positions for nodes hidden by the current filter', () => {
+    const saved = { 'segment:1': { x: 10, y: 20 }, 'dlo:1': { x: 1, y: 2 } };
+    const current = { 'dlo:1': { x: 5, y: 6 } };
+
+    expect(mergeSavedPositions(saved, current)).toEqual({
+      'segment:1': { x: 10, y: 20 },
+      'dlo:1': { x: 5, y: 6 },
+    });
+  });
+});
 import {
   applyAppearance,
   applyTheme,
@@ -12,14 +24,21 @@ import {
   getLoadOptionalFamilies,
   getFontSizePreference,
   getHiddenOrgs,
+  getModePreference,
+  getSelectedOrg,
+  getSidebarCollapsed,
   getThemePalette,
   getThemePreference,
+  mergeSavedPositions,
   resolveTheme,
   setDensityPreference,
   setDrawerFullWidth,
   setFontSizePreference,
   setHiddenOrgs,
   setLoadOptionalFamilies,
+  setModePreference,
+  setSelectedOrg,
+  setSidebarCollapsed,
   setThemePalette,
   setThemePreference,
 } from './preferences.ts';
@@ -198,5 +217,59 @@ describe('theme preferences', () => {
     system.setDark(false);
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(system.listenerCount()).toBe(0);
+  });
+});
+
+describe('throwing storage', () => {
+  const quotaStorage: Storage = {
+    get length() { return 0; },
+    clear: () => { throw new Error('QuotaExceededError'); },
+    getItem: () => { throw new Error('QuotaExceededError'); },
+    key: () => null,
+    removeItem: () => { throw new Error('QuotaExceededError'); },
+    setItem: () => { throw new Error('QuotaExceededError'); },
+  };
+
+  beforeEach(() => {
+    Object.defineProperty(window, 'localStorage', { value: quotaStorage, configurable: true });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('never throws from setters so boot effects survive a full/readonly storage', () => {
+    expect(() => {
+      setModePreference('live');
+      setSelectedOrg('prod-org');
+      setSelectedOrg(null);
+      setHiddenOrgs(['prod-org']);
+      setLoadOptionalFamilies(false);
+      setLoadOptionalFamilies(true);
+      setSidebarCollapsed(true);
+      setSidebarCollapsed(false);
+      setDrawerFullWidth(true);
+      setThemePreference('dark');
+      clearThemePreference();
+      setThemePalette('midnight');
+      clearThemePalette();
+      setFontSizePreference('large');
+      clearFontSizePreference();
+      setDensityPreference('compact');
+      clearDensityPreference();
+    }).not.toThrow();
+  });
+
+  it('returns defaults from getters when reads throw', () => {
+    expect(getModePreference()).toBeNull();
+    expect(getSelectedOrg()).toBeNull();
+    expect(getHiddenOrgs()).toEqual([]);
+    expect(getSidebarCollapsed()).toBe(false);
+    expect(getDrawerFullWidth()).toBe(false);
+    expect(getLoadOptionalFamilies()).toBe(true);
+    expect(getThemePreference()).toBe('system');
+    expect(getThemePalette()).toBe('forest');
+    expect(getFontSizePreference()).toBe('medium');
+    expect(getDensityPreference()).toBe('comfortable');
   });
 });

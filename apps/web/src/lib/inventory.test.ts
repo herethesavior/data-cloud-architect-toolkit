@@ -223,4 +223,12 @@ describe('inventory helpers', () => {
     ).toBe('/ssot/data-graphs/metadata');
     expect(discoverySummary(synthesized)).toMatchObject({ score: 100, label: 'Complete' });
   });
+
+  it('tolerates a live snapshot whose capabilities are missing entirely', () => {
+    const broken = structuredClone(demoInventory);
+    broken.mode = 'live';
+    broken.capabilities = undefined as unknown as typeof broken.capabilities;
+    expect(() => withFamilyDefaults(broken)).not.toThrow();
+    expect(Array.isArray(withFamilyDefaults(broken).capabilities)).toBe(true);
+  });
 });

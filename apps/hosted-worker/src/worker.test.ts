@@ -399,6 +399,144 @@ describe('hosted bridge relay', () => {
     });
   });
 
+  it('delivers the queued mode.set operation to an idle paired bridge on mode change', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const paired = await postJson<{ agentToken: string }>('/api/relay/pair', {
+      code: pairing.code,
+      cli,
+    }, {}, env);
+    await postJson('/api/relay/poll', { agentToken: paired.agentToken, cli }, {}, env);
+
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+
+    const poll = await postJson<{ tasks: Array<{ operation: { operation: string; mode?: string } }> }>(
+      '/api/relay/poll',
+      { agentToken: paired.agentToken, cli },
+      {},
+      env,
+    );
+    expect(poll.tasks).toMatchObject([{ operation: { operation: 'mode.set', mode: 'demo' } }]);
+  });
+
+  it('does not mint or persist a session for unauthenticated read-only GETs', async () => {
+    const kv = new FakeKV();
+    const env = makeEnv(kv);
+    for (let index = 0; index < 5; index += 1) {
+      const response = await app.request('/api/orgs', {}, env);
+      expect(response.status).toBe(200);
+    }
+    expect(kv.writes).toBe(0);
+  });
+
+  it('keeps the KV expirationTtl at or above the 60 second floor near session expiry', async () => {
+    const kv = new FakeKV();
+    const env = makeEnv(kv);
+    const session = await startSession(env);
+    const record = [...kv.store.values()].map((raw) => JSON.parse(raw) as { expiresAt?: number })[0]!;
+    record.expiresAt = Date.now() + 30_000;
+    kv.store.set(`session:${JSON.parse([...kv.store.values()][0]!).id}`, JSON.stringify(record));
+
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+
+    const ttls = kv.putOptions.map((options) => options?.expirationTtl).filter((ttl) => ttl !== undefined);
+    expect(ttls.length).toBeGreaterThan(0);
+    expect(Math.min(...ttls)).toBeGreaterThanOrEqual(60);
+  });
+
+  it('returns TRANSFORM_NOT_FOUND for prototype-member demo transform ids', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+    for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      const response = await app.request(`/api/orgs/demo-uat/data-transforms/${id}`, {
+        headers: session.headers,
+      }, env);
+      expect(response.status, id).toBe(404);
+      expect(await response.clone().json(), id).toMatchObject({ error: { code: 'TRANSFORM_NOT_FOUND' } });
+    }
+  });
+
+  it('reports BRIDGE_BUSY when queueing new work over a claimed-but-cancelled task', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const paired = await postJson<{ agentToken: string }>('/api/relay/pair', {
+      code: pairing.code,
+      cli,
+    }, {}, env);
+    const created = await postJson<{ id: string }>('/api/relay/requests', { operation: 'cli.status' }, session.headers, env);
+    // Bridge claims the task, then the browser cancels it mid-execution.
+    await postJson('/api/relay/poll', { agentToken: paired.agentToken, cli }, {}, env);
+    await postJson<{ cancelled: boolean }>('/api/relay/cancel', { requestId: created.id }, session.headers, env);
+
+    const response = await app.request('/api/relay/requests', {
+      method: 'POST',
+      headers: { ...session.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ operation: 'org.list' }),
+    }, env);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: 'BRIDGE_BUSY' } });
+  });
+
+  it('rejects malformed agent tokens before materializing a Durable Object', async () => {
+    const relayDo = new FakeRelayDO();
+    const env = makeTestEnv(new FakeKV(), relayDo);
+    for (let index = 0; index < 5; index += 1) {
+      const response = await postJson('/api/relay/poll', {
+        agentToken: `bogus-token-${index}-0123456789`,
+        cli,
+      }, {}, env).catch((error) => error) as unknown;
+      expect(response).toBeDefined();
+    }
+    const raw = await app.request('/api/relay/poll', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ agentToken: 'bogus-token-0123456789abcdef', cli }),
+    }, env);
+    expect(raw.status).toBe(401);
+    expect(relayDo.instances.size).toBe(0);
+  });
+
+  it('requires the CSRF token for the side-effecting bridge status check', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const paired = await postJson<{ agentToken: string }>('/api/relay/pair', {
+      code: pairing.code,
+      cli,
+    }, {}, env);
+    await postJson('/api/relay/poll', { agentToken: paired.agentToken, cli }, {}, env);
+
+    const denied = await app.request('/api/relay/status/check', { headers: { cookie: session.cookie } }, env);
+    expect(denied.status).toBe(401);
+
+    const allowed = await app.request('/api/relay/status/check', { headers: session.headers }, env);
+    expect(allowed.status).toBe(200);
+  });
+
+  it('retries bridge revocation so a transient DO failure cannot leave a zombie bridge', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    await postJson<{ agentToken: string }>('/api/relay/pair', { code: pairing.code, cli }, {}, env);
+
+    let unpairAttempts = 0;
+    env.RELAY_DO = stubRelayDo(async (request) => {
+      if (new URL(request.url).pathname === '/unpair') {
+        unpairAttempts += 1;
+        if (unpairAttempts === 1) throw new Error('DO temporarily unavailable');
+        return new Response(JSON.stringify({ paired: false }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const result = await postJson<{ paired: boolean }>('/api/relay/unpair', {}, session.headers, env);
+    expect(result).toEqual({ paired: false });
+    expect(unpairAttempts).toBe(2);
+  });
+
   it('keeps a concurrent mode change when a browser queues a request', async () => {
     const env = makeEnv();
     const session = await startSession(env);
@@ -1444,6 +1582,32 @@ describe('bridge npm update status', () => {
     expect(second.updateAvailable).toBe(true);
     expect(fetchMock).toHaveBeenCalledOnce();
   });
+
+  it('caches a failed registry check instead of refetching on every status', async () => {
+    const fetchMock = vi.fn(async () => new Response('unavailable', { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const session = pairedSession('0.1.4');
+
+    const first = await getBridgeUpdateStatus(session, 'https://dcat.example');
+    const second = await getBridgeUpdateStatus(session, 'https://dcat.example');
+
+    expect(first.latestVersion).toBeNull();
+    expect(second.latestVersion).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('bounds a hung registry check with a timeout instead of wedging the isolate', async () => {
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const session = pairedSession('0.1.4');
+
+    const status = await getBridgeUpdateStatus(session, 'https://dcat.example');
+
+    expect(status.latestVersion).toBeNull();
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  }, 15_000);
 
   it('shares one in-flight registry check across concurrent status requests', async () => {
     let releaseFetch!: (response: Response) => void;

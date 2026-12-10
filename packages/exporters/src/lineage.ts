@@ -930,12 +930,15 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     return left.label.localeCompare(right.label);
   });
 
-  const spaces = new Set<string>();
+  // Dedupe spaces case-insensitively (keeping the first spelling): the same
+  // space stamped with different casing must appear once in the filter list.
+  const spaces = new Map<string, string>();
   for (const space of inventory.dataSpaces) {
-    if (space.apiName.trim()) spaces.add(space.apiName.trim());
+    const trimmed = space.apiName.trim();
+    if (trimmed && !spaces.has(key(trimmed))) spaces.set(key(trimmed), trimmed);
   }
   for (const node of nodes) {
-    if (node.dataSpace) spaces.add(node.dataSpace);
+    if (node.dataSpace && !spaces.has(key(node.dataSpace))) spaces.set(key(node.dataSpace), node.dataSpace);
   }
 
   return {
@@ -948,7 +951,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     nodes,
     edges,
     gaps,
-    dataSpaces: [...spaces].sort((left, right) => left.localeCompare(right)),
+    dataSpaces: [...spaces.values()].sort((left, right) => left.localeCompare(right)),
   };
 }
 
@@ -971,7 +974,7 @@ export function filterLineageGraph(
     if (!kinds.includes(node.kind)) return false;
     // Unassigned objects stay visible as context; objects explicitly assigned
     // to another Data Space are hidden by the Data Space filter.
-    if (dataSpace && node.dataSpace && node.dataSpace !== dataSpace) return false;
+    if (dataSpace && node.dataSpace && key(node.dataSpace) !== key(dataSpace)) return false;
     return true;
   });
   const nodeIds = new Set(nodes.map((node) => node.id));

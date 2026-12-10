@@ -59,7 +59,7 @@ export function classifyRestFailure(status: number | null, message: string): {
   if (isOutputLimitMessage(message)) {
     return { status: 'error', message: OUTPUT_LIMIT_MESSAGE };
   }
-  if (status === 403) {
+  if (status === 403 || /\bFORBIDDEN\b|\bINSUFFICIENT_ACCESS\b/i.test(message)) {
     return {
       status: 'forbidden',
       message: `Access denied. The current user may need Data 360 permissions or API access. ${message}`.trim(),
@@ -67,7 +67,10 @@ export function classifyRestFailure(status: number | null, message: string): {
   }
   const disabledText = /\bFUNCTIONALITY_NOT_ENABLED\b|\bnot\s+(?:currently\s+)?enabled\s+for\s+this\s+(?:user\s+type\s+or\s+org|org)\b/i;
   const unsupportedText = /unsupported|not\s+(?:currently\s+)?enabled|unknown endpoint|(?:endpoint|resource|path|url)\s+not found/i;
-  if (status === 404 || unsupportedText.test(message)) {
+  // Bare errorCodes survive the adapter without a numeric status; an
+  // endpoint-level NOT_FOUND is still 'unsupported', not a generic error.
+  // (Word-boundary underscore form: prose like "user not found" stays error.)
+  if (status === 404 || /\bNOT_FOUND\b/.test(message) || unsupportedText.test(message)) {
     const reason = disabledText.test(message)
       ? 'Data 360 is not enabled for this user or org.'
       : 'This endpoint is unavailable for this org or API version.';

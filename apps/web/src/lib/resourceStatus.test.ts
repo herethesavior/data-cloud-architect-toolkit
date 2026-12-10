@@ -235,6 +235,20 @@ describe('unavailable Data 360 resources', () => {
     expect(data360NotEnabled(inventory)).toBe(true);
   });
 
+  it('does not label generic all-unsupported as Data 360 not enabled', () => {
+    const inventory = disabledInventory();
+    inventory.capabilities = inventory.capabilities.map((capability) => ({
+      ...capability,
+      message: 'This endpoint is unavailable for this org or API version.',
+    }));
+    inventory.warnings = inventory.warnings.map((warning) => ({
+      ...warning,
+      message: 'This endpoint is unavailable for this org or API version.',
+    }));
+
+    expect(data360NotEnabled(inventory)).toBe(false);
+  });
+
   it('keeps optional families quiet while core stages stay healthy', () => {
     const inventory = structuredClone(demoInventory);
     inventory.capabilities = inventory.capabilities.map((capability) =>

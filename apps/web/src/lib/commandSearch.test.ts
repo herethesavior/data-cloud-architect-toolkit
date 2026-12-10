@@ -61,12 +61,26 @@ describe('global command search', () => {
     expect(apiMatches.every((result) =>
       `${result.label} ${result.apiName} ${result.searchText ?? ''}`.toLowerCase().includes('account_dlo__dll'))).toBe(true);
 
-    expect(filterCommandResults(results, 'data stream').map((result) => result.id)).toContain('stream:Accounts_Stream');
-    expect(filterCommandResults(results, 'Demo Salesforce Org').map((result) => result.id)).toContain('stream:Accounts_Stream');
+    expect(filterCommandResults(results, 'data stream').map((result) => result.id)).toContain('stream:Accounts_Stream|Salesforce CRM|Account_DLO__dll');
+    expect(filterCommandResults(results, 'Demo Salesforce Org').map((result) => result.id)).toContain('stream:Accounts_Stream|Salesforce CRM|Account_DLO__dll');
     const spaceMatches = filterCommandResults(results, 'sales_space');
     expect(spaceMatches.map((result) => result.id)).toContain('space:sales_space');
     expect(spaceMatches.some((result) => result.dataSpace === 'sales_space')).toBe(true);
     expect(filterCommandResults(results, 'not-in-this-inventory')).toEqual([]);
+  });
+
+  it('gives duplicate-name streams distinct result ids from their row keys', () => {
+    const first = demoInventory.dataStreams[0]!;
+    const second = {
+      ...first,
+      sourceConnector: 'S3',
+      targetDlo: 'Order_DLO__dll',
+    };
+    const inventory = { ...demoInventory, dataStreams: [first, second] };
+    const streamResults = buildCommandResults(inventory).filter((result) => result.kind === 'stream');
+
+    expect(streamResults).toHaveLength(2);
+    expect(new Set(streamResults.map((result) => result.id)).size).toBe(2);
   });
 
   it('caps result lists', () => {

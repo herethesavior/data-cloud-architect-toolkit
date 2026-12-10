@@ -534,6 +534,90 @@ describe('progressive discovery', () => {
     expect(state.warnings.some((warning) => warning.code === 'RELATIONSHIP_QUERY_FAILED')).toBe(false);
   });
 
+  it('reports skipped DLO rows once with the cumulative count', async () => {
+    const cli = fakeCli({
+      [dloPath]: JSON.stringify({
+        records: [{ apiName: 'Good1_DLO__dll', fields: [] }, { fields: [] }],
+        pagination: { pageToken: '2', total: 4 },
+      }),
+      [`${dloPath}&pageToken=2`]: JSON.stringify({
+        records: [{ apiName: 'Good2_DLO__dll', fields: [] }, { fields: [] }, { fields: [] }],
+        pagination: { total: 4 },
+      }),
+    });
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+
+    const skipped = state.warnings.filter((warning) => warning.family === 'dlos' && warning.code === 'ITEMS_SKIPPED');
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]!.message).toMatch(/^3 item\(s\) were skipped/);
+  });
+
+  it('emits one mapping warning per failed DMO with the classified severity', async () => {
+    for (const [label, output, severity] of [
+      ['forbidden', 'ERROR running api request rest: status code 403 Forbidden', 'error'],
+      ['unsupported', 'ERROR running api request rest: (404) Not Found', 'warning'],
+    ] as const) {
+      const mappingErrors = Object.fromEntries(dmoNames.map((name) => [
+        buildMappingPath(name, '65.0', dmoSpaces[name]!), output,
+      ]));
+      const cli = fakeCli({}, {}, mappingErrors);
+      const state = await initializeProgressiveDiscovery({
+        cli,
+        alias: org.alias,
+        org,
+        retry,
+        apiVersionSelection: { mode: 'latest' },
+      });
+      await drain(state);
+
+      const mappingWarnings = state.warnings.filter((warning) => warning.family === 'mappings' && warning.code !== 'MAPPINGS_SKIPPED');
+      expect(mappingWarnings, label).toHaveLength(dmoNames.length);
+      expect(mappingWarnings.every((warning) => warning.code === 'MAPPING_QUERY_FAILED'), label).toBe(true);
+      expect(mappingWarnings.every((warning) => warning.severity === severity), label).toBe(true);
+    }
+  });
+
+  it('does not mark a family failed when abort cancels its page request', async () => {
+    const cli = fakeCli();
+    const original = cli.restGet.bind(cli);
+    const controller = new AbortController();
+    let cancelledOnce = false;
+    cli.restGet = async (alias, path, options) => {
+      if (path.includes('/data-lake-objects') && !cancelledOnce) {
+        cancelledOnce = true;
+        controller.abort();
+        // The real runner rejects aborts with exactly this error shape.
+        throw new CliError('TIMEOUT', 'Salesforce CLI command was cancelled.');
+      }
+      return original(alias, path, options);
+    };
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+      signal: controller.signal,
+    });
+
+    for (let batch = 0; batch < 20 && !controller.signal.aborted; batch += 1) {
+      await advanceProgressiveDiscovery(state);
+    }
+    // One more advance lets any retry of the cancelled page play out.
+    await advanceProgressiveDiscovery(state);
+
+    expect(cancelledOnce).toBe(true);
+    expect(state.families.dlos.failed).toBe(false);
+    expect(state.families.dlos.done).toBe(false);
+  });
+
   it('keeps outstanding mapping lookups within the configured batch', async () => {
     const names = Array.from({ length: 25 }, (_, index) => `Dmo_${String(index).padStart(2, '0')}__dlm`);
     const dmoPages: Record<string, string> = {};

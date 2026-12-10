@@ -476,8 +476,9 @@ export function filterErdEdges(
  * edges between visible nodes are kept.
  */
 export function narrowErdGraphByDataSpace(graph: ErdGraph, dataSpace: string): ErdGraph {
+  const wanted = dataSpace.trim().toLowerCase();
   const keep = new Set(graph.nodes
-    .filter((node) => node.data.dataSpace === null || node.data.dataSpace === dataSpace)
+    .filter((node) => node.data.dataSpace === null || node.data.dataSpace.trim().toLowerCase() === wanted)
     .map((node) => node.id));
   return {
     nodes: graph.nodes.filter((node) => keep.has(node.id)),

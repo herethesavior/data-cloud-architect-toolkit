@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
@@ -50,10 +50,19 @@ async function readStored(): Promise<StoredBridge> {
 }
 
 async function saveStored(value: StoredBridge): Promise<void> {
-  await mkdir(join(homedir(), '.dcat'), { recursive: true });
-  await writeFile(configPath, JSON.stringify(value, null, 2), { mode: 0o600 });
+  const dir = join(homedir(), '.dcat');
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  // Write-then-rename: truncating bridge.json in place would destroy the
+  // only copy of a consumed pairing if the process dies mid-write.
+  const tempPath = `${configPath}.tmp-${process.pid}`;
+  await writeFile(tempPath, JSON.stringify(value, null, 2), { mode: 0o600 });
+  await rename(tempPath, configPath);
   // writeFile's mode only applies to new files; tighten an existing file too.
-  await chmod(configPath, 0o600).catch(() => {});
+  // On POSIX a chmod failure must surface instead of silently leaving the
+  // token file world-readable; Windows ACLs make the mode a no-op there.
+  if (process.platform !== 'win32') {
+    await chmod(configPath, 0o600);
+  }
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2), signal?: AbortSignal): Promise<void> {

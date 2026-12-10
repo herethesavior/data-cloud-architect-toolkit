@@ -48,8 +48,11 @@ function remainingTtl(env: Env, session: SessionRecord): number {
 
 export async function persistSession(env: Env, session: SessionRecord): Promise<number> {
   const ttl = remainingTtl(env, session);
+  // Cloudflare KV rejects expirationTtl below 60 s; near expiry the logical
+  // expiresAt (enforced by loadSession) is what bounds the session, so the
+  // KV entry may outlive it by up to a minute while the cookie keeps ttl.
   await env.DCAT_SESSIONS.put(sessionKey(session.id), JSON.stringify(session), {
-    expirationTtl: ttl,
+    expirationTtl: Math.max(60, ttl),
   });
   return ttl;
 }
@@ -85,14 +88,26 @@ export function createSession(mode: ConnectorMode = 'live'): SessionRecord {
   };
 }
 
-/** Reuse the browser's session when present; create and set one on the first visit. */
-export async function resolveSession(context: Context, env: Env): Promise<SessionRecord> {
+/**
+ * Reuse the browser's session when present; create and set one on the first visit.
+ * Read-only routes pass `{ mint: false }`: an unauthenticated GET then reads an
+ * ephemeral, never-persisted session instead of spending a KV write per hit —
+ * at the free tier's 1,000 writes/day, a burst of anonymous GETs would exhaust
+ * the budget that pairing and mode saves depend on. Minting stays with
+ * GET /api/session (the client's bootstrap) and with mutating POSTs.
+ */
+export async function resolveSession(
+  context: Context,
+  env: Env,
+  options: { mint?: boolean } = {},
+): Promise<SessionRecord> {
   const id = getCookie(context, COOKIE_NAME);
   if (id) {
     const existing = await loadSession(env, id);
     if (existing) return existing;
   }
   const session = createSession();
+  if (options.mint === false) return session;
   await saveSession(context, env, session);
   return session;
 }

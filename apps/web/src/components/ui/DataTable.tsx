@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { PaginationControls, paginate, usePagination } from './Pagination.tsx';
+import { PaginationControls, paginate, usePagination, useRowSetResetSignal } from './Pagination.tsx';
 
 export interface DataTableColumn<T> {
   key: string;
@@ -26,9 +26,9 @@ interface DataTableProps<T> {
   pageSize?: number;
   /**
    * Extra identity for the visible row set. Changing it returns to page 1.
-   * When omitted, a signature of the row count and boundary keys is used, so
-   * filtering (which changes the set) resets the page for callers that pass
-   * freshly filtered rows.
+   * When omitted, the first row's key is the signature: filtering (which
+   * changes the set) resets the page, while a loading table that only
+   * appends rows keeps it.
    */
   resetSignal?: unknown;
 }
@@ -77,7 +77,8 @@ export function DataTable<T>({
         sort.direction,
       ))
     : rows;
-  const rowsSignature = `${rows.length}:${rows[0] ? getRowKey(rows[0]) : ''}:${rows[rows.length - 1] ? getRowKey(rows[rows.length - 1]) : ''}`;
+  const defaultResetSignal = useRowSetResetSignal(rows[0] ? getRowKey(rows[0]) : '', rows.length);
+  const rowsSignature = defaultResetSignal;
   const { page, totalPages, goPrevious, goNext } = usePagination(
     orderedRows.length,
     pageSize,

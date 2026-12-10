@@ -18,7 +18,14 @@ interface ResolvedCliCommand {
  */
 export function resolveSfShim(shimPath: string, depth = 0): ResolvedCliCommand | null {
   if (depth > 3 || !existsSync(shimPath)) return null;
-  const contents = readFileSync(shimPath, 'utf8');
+  let contents: string;
+  try {
+    contents = readFileSync(shimPath, 'utf8');
+  } catch {
+    // Deleted or unreadable between the exists check and the read (or not a
+    // file at all): degrade to "unresolved" so the next call can retry.
+    return null;
+  }
 
   const expand = (value: string): string => resolve(
     value
@@ -56,6 +63,8 @@ function resolveCliCommand(command: string): Promise<ResolvedCliCommand> {
   }
 
   // Share one shim lookup across concurrent discovery calls.
+  // A rejected resolution must not be cached forever: clear it so the next
+  // call retries instead of failing every later command in this process.
   windowsResolutionPromise ??= (async () => {
     // Retry a failed lookup: the CLI may be installed after the first attempt.
     if (windowsResolution === undefined || windowsResolution === null) {
@@ -72,7 +81,10 @@ function resolveCliCommand(command: string): Promise<ResolvedCliCommand> {
       windowsResolution = shim ? resolveSfShim(shim) : null;
     }
     return windowsResolution;
-  })();
+  })().catch((error: unknown) => {
+    windowsResolutionPromise = undefined;
+    throw error;
+  });
 
   return windowsResolutionPromise.then((resolved) => {
     // Allow a later call to retry if the CLI was not installed yet.
@@ -278,6 +290,7 @@ export class NodeProcessRunner implements ProcessRunner {
       let limitExceeded = false;
       let settled = false;
       let forceTimer: ReturnType<typeof setTimeout> | undefined;
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
 
       const errorFor = (kind: 'timeout' | 'abort' | 'limit'): CliError => {
         if (kind === 'abort') return new CliError('TIMEOUT', 'Salesforce CLI command was cancelled.');
@@ -302,6 +315,7 @@ export class NodeProcessRunner implements ProcessRunner {
         settled = true;
         clearTimeout(timer);
         if (forceTimer) clearTimeout(forceTimer);
+        if (killTimer) clearTimeout(killTimer);
         options.signal?.removeEventListener('abort', onAbort);
         stdout = Buffer.concat(stdoutChunks).toString('utf8');
         stderr = Buffer.concat(stderrChunks).toString('utf8');
@@ -315,6 +329,16 @@ export class NodeProcessRunner implements ProcessRunner {
         child.kill();
         child.stdout?.destroy();
         child.stderr?.destroy();
+        // Escalate past SIGTERM: a wedged CLI may ignore it, and an orphan
+        // holding stdio/auth state must not outlive the settled promise.
+        if (!killTimer) {
+          const grace = options.closeGraceMs ?? DEFAULT_CLOSE_GRACE_MS;
+          killTimer = setTimeout(() => {
+            try {
+              child.kill('SIGKILL');
+            } catch { /* Already gone. */ }
+          }, Math.max(1, Math.floor(grace / 2)));
+        }
         if (!forceTimer) {
           forceTimer = setTimeout(
             () => finish(() => reject(errorFor(kind))),
@@ -344,6 +368,13 @@ export class NodeProcessRunner implements ProcessRunner {
       collect(child.stderr, 'stderr');
 
       child.on('error', (error: NodeJS.ErrnoException) => {
+        // A cached Windows shim resolution whose node/run-script vanished
+        // (CLI upgraded in place) must re-resolve on the next call instead
+        // of failing every command until the bridge restarts.
+        if (error.code === 'ENOENT' && process.platform === 'win32' && this.command === 'sf') {
+          windowsResolution = undefined;
+          windowsResolutionPromise = undefined;
+        }
         finish(() =>
           reject(
             new CliError(

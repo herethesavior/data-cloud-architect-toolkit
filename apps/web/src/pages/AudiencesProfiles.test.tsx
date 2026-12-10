@@ -103,6 +103,16 @@ describe('Audiences & Profiles page', () => {
     expect(window.location.search).toContain('tab=actions');
   });
 
+  it('does not push a duplicate history entry when the active tab is re-clicked', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Segments results' });
+    const pushState = vi.spyOn(window.history, 'pushState');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Segments' }));
+
+    expect(pushState).not.toHaveBeenCalled();
+  });
+
   it('shows a quiet neutral state for an unsupported optional family, never an error', async () => {
     const inventory = structuredClone(demoInventory);
     inventory.segments = [];

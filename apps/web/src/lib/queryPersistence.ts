@@ -56,18 +56,45 @@ export function createPersistedCacheStorage(): StringStorage {
  */
 type PersistedClientData = Awaited<ReturnType<NonNullable<Parameters<typeof createAsyncStoragePersister>[0]['deserialize']>>>;
 
-function deserializePersistedClient(serialized: string): PersistedClientData {
-  const parsed = JSON.parse(serialized) as {
-    clientState?: { queries?: Array<{ state?: { data?: unknown } }> };
-  };
+function isValidPersistedSnapshot(data: unknown): data is InventorySnapshot {
+  if (!data || typeof data !== 'object') return false;
+  const record = data as { capabilities?: unknown; warnings?: unknown; org?: { alias?: unknown } };
+  return Array.isArray(record.capabilities)
+    && Array.isArray(record.warnings)
+    && typeof record.org?.alias === 'string';
+}
+
+export function deserializePersistedClient(serialized: string): PersistedClientData {
+  let parsed: { clientState?: { queries?: Array<{ queryKey?: unknown; state?: { data?: unknown } }> } };
+  try {
+    parsed = JSON.parse(serialized);
+  } catch {
+    // Corrupt storage must restore to an empty client (then refetch), never
+    // throw during boot or discard silently on every reload.
+    return { clientState: { queries: [] } } as unknown as PersistedClientData;
+  }
   const queries = parsed.clientState?.queries;
   if (Array.isArray(queries)) {
-    for (const query of queries) {
+    // Persisted entries are trusted only as far as their render contract:
+    // a wrong-shape snapshot hydrating as success crashes explorers on
+    // every reload (no error boundary) and is never overwritten, because
+    // rendering dies before any new persistable write. Drop malformed
+    // queries so they refetch instead.
+    parsed.clientState!.queries = queries.filter((query) => {
       const data = query.state?.data;
-      if (data && typeof data === 'object' && Array.isArray((data as { capabilities?: unknown }).capabilities)) {
-        query.state!.data = withFamilyDefaults(data as InventorySnapshot);
+      if (isOrgQueryKey((query.queryKey ?? []) as readonly unknown[])) {
+        return Array.isArray(data);
       }
-    }
+      if (isInventoryQueryKey((query.queryKey ?? []) as readonly unknown[])) {
+        if (!isValidPersistedSnapshot(data)) return false;
+        const capabilities = (data.capabilities as unknown[]).filter(
+          (entry) => entry !== null && typeof entry === 'object',
+        );
+        query.state!.data = withFamilyDefaults({ ...data, capabilities } as InventorySnapshot);
+        return true;
+      }
+      return false;
+    });
   }
   return parsed as PersistedClientData;
 }

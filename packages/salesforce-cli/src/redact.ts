@@ -1,6 +1,8 @@
 const REDACTED = '[REDACTED]';
 
-const sensitiveJsonValue = /("(?:accessToken|refreshToken|sfdxAuthUrl|authUrl|password|clientSecret|token|privateKey|jwt|secret)"\s*:\s*)"(?:\\.|[^"\\])*"/gi;
+const credentialKey = String.raw`(?:access[_-]?token|refresh[_-]?token|auth[_-]?token|sfdx[_-]?auth[_-]?url|auth[_-]?url|password|client[_-]?secret|api[_-]?key|id[_-]?token|session[_-]?id|token|private[_-]?key|jwt|secret)`;
+const sensitiveJsonValue = new RegExp(`("${credentialKey}"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"`, 'gi');
+const sensitiveAssignment = new RegExp(String.raw`\b(${credentialKey}\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',}\]]+)`, 'gi');
 const authUrl = /\b(?:force|sf):\/\/[^\s"'<>]+/gi;
 const bearerValue = /\b(?:Bearer|Authorization)\s*[:=]?\s*[A-Za-z0-9._~+/=-]{20,}/gi;
 const salesforceTokenShape = /\b(?:00D|AQEA)[A-Za-z0-9!_.-]{20,}\b/g;
@@ -25,6 +27,7 @@ export function stripCliNotices(text: string): string {
 export function redactSensitive(text: string): string {
   return text
     .replace(sensitiveJsonValue, `$1"${REDACTED}"`)
+    .replace(sensitiveAssignment, `$1${REDACTED}`)
     .replace(authUrl, REDACTED)
     .replace(bearerValue, REDACTED)
     .replace(salesforceTokenShape, REDACTED);

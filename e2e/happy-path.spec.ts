@@ -697,6 +697,9 @@ test('stored data controls clear caches, reset layouts, and gate a full erase', 
   await expect.poll(() => calls.orgs).toBeGreaterThan(orgsBeforeClear);
 
   await storedData.getByRole('button', { name: 'Reset saved layouts' }).click();
+  const resetDialog = page.getByRole('dialog');
+  await expect(resetDialog.getByRole('heading', { name: 'Reset saved layouts?' })).toBeVisible();
+  await resetDialog.getByRole('button', { name: 'Reset saved layouts' }).click();
   await expect(storedData.getByRole('status')).toContainText('Saved ERD and Lineage layouts reset');
   expect(await page.evaluate(() => [
     localStorage.getItem('dcat.erd.v1.demo:demo-uat'),

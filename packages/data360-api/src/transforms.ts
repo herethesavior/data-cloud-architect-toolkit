@@ -41,6 +41,8 @@ export interface FetchTransformBundleOptions {
   /** Transform metadata from the inventory list, used when detail retrieval fails. */
   seed?: DataTransform | null;
   maxPages?: number;
+  /** Cancellation forwarded to every detail/run-history/schedule read. */
+  signal?: AbortSignal;
 }
 
 interface SectionState {
@@ -261,13 +263,13 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
     let compacted = false;
     let decoded: unknown;
     try {
-      decoded = parseJsonResponse(await client.restGet(alias, detailPath), 'Transform Detail');
+      decoded = parseJsonResponse(await client.restGet(alias, detailPath, { signal: options.signal }), 'Transform Detail');
     } catch (error) {
       // Big includes the full visual graph. A fan-out transform can exceed the
       // CLI output cap before DCAT can trim it, so retry with Small metadata.
       if (!isOutputLimitMessage(safeErrorMessage(error))) throw error;
       detailPath = buildTransformDetailPath(id, apiVersion, true);
-      decoded = parseJsonResponse(await client.restGet(alias, detailPath), 'Transform Detail');
+      decoded = parseJsonResponse(await client.restGet(alias, detailPath, { signal: options.signal }), 'Transform Detail');
       compacted = true;
     }
     const record = unwrapRecord(decoded, 'Transform Detail');
@@ -312,6 +314,8 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
       undefined,
       false,
       ['histories'],
+      undefined,
+      options.signal,
     );
     runs = normalizeTransformRuns(fetched.entries, {
       ...base,
@@ -335,7 +339,7 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
   let schedule: TransformSchedule | null = null;
   let scheduleState: SectionState;
   try {
-    const decoded = parseJsonResponse(await client.restGet(alias, schedulePath), 'Transform Schedule');
+    const decoded = parseJsonResponse(await client.restGet(alias, schedulePath, { signal: options.signal }), 'Transform Schedule');
     if (hasEmptyCollection(decoded)) {
       scheduleState = {
         status: 'available',

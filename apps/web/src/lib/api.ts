@@ -511,9 +511,17 @@ async function progressiveInventory(
   return snapshot;
 }
 
-async function bridgeStatus(): Promise<BridgeStatus> {
-  if (isHosted()) return request<BridgeStatus>('/api/relay/status');
-  const [health, session] = await Promise.all([api.health(), getSession()]);
+async function bridgeStatus(options: { signal?: AbortSignal } = {}): Promise<BridgeStatus> {
+  if (isHosted()) {
+    return request<BridgeStatus>('/api/relay/status', { signal: options.signal, timeoutMs: SESSION_TIMEOUT_MS });
+  }
+  // Local parity with the hosted branch: the caller's signal and a hard
+  // timeout both apply (getSession's shared promise is not cancellable and
+  // is intentionally left to settle on its own).
+  const [health, session] = await Promise.all([
+    request<ConnectorHealth>('/api/health', { signal: options.signal, timeoutMs: SESSION_TIMEOUT_MS }),
+    getSession(),
+  ]);
   return {
     paired: true,
     mode: session.mode,
@@ -642,12 +650,12 @@ export const api = {
       timeoutMs: RELAY_OPERATION_TIMEOUT_MS['org.list'],
     }));
   },
-  refreshCli: async (): Promise<CliStatus> => {
+  refreshCli: async (options: { signal?: AbortSignal } = {}): Promise<CliStatus> => {
     if (isHosted()) {
-      const status = await bridgeStatus();
+      const status = await bridgeStatus(options);
       return status.cli;
     }
-    return postJson<CliStatus>('/api/cli/refresh', {}, { timeoutMs: RELAY_OPERATION_TIMEOUT_MS['cli.status'] });
+    return postJson<CliStatus>('/api/cli/refresh', {}, { signal: options.signal, timeoutMs: RELAY_OPERATION_TIMEOUT_MS['cli.status'] });
   },
   /**
    * Liveness check used by the UI. The hosted relay wakes the bridge's held
@@ -660,12 +668,12 @@ export const api = {
         ? Math.min(Math.max(requested, 250), BRIDGE_PROBE_MAX_TIMEOUT_MS)
         : BRIDGE_PROBE_TIMEOUT_MS;
       const query = timeoutMs === BRIDGE_PROBE_TIMEOUT_MS ? '' : `?timeoutMs=${encodeURIComponent(String(timeoutMs))}`;
-      return request<BridgeStatus>(`/api/relay/status/check${query}`, {
+      return requestWithToken<BridgeStatus>(`/api/relay/status/check${query}`, {
         signal: options.signal,
         timeoutMs: timeoutMs + 3_000,
       });
     }
-    return bridgeStatus();
+    return bridgeStatus(options);
   },
   compatibility: async (): Promise<ApiVersionStatus> => {
     if (isHosted()) return (await bridgeStatus()).compatibility ?? createApiVersionStatus();
@@ -720,6 +728,6 @@ export const api = {
     return normalizeOrg({ ...connected, instanceUrl: connected.instanceUrl ?? instanceUrl ?? null });
   },
   bridgeStatus,
-  relayPairing: (): Promise<RelayPairing> => requestWithToken<RelayPairing>('/api/relay/pairing', { method: 'POST' }),
-  unpairBridge: (): Promise<{ paired: false }> => postJson<{ paired: false }>('/api/relay/unpair', {}),
+  relayPairing: (): Promise<RelayPairing> => requestWithToken<RelayPairing>('/api/relay/pairing', { method: 'POST', timeoutMs: SESSION_TIMEOUT_MS }),
+  unpairBridge: (): Promise<{ paired: false }> => postJson<{ paired: false }>('/api/relay/unpair', {}, { timeoutMs: SESSION_TIMEOUT_MS }),
 };

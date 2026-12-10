@@ -323,6 +323,14 @@ describe('lineage graph model', () => {
     expect(derivedOnly.nodes.every((node) => node.degree > 0 || derivedOnly.edges.some((edge) =>
       edge.source === node.id || edge.target === node.id))).toBe(true);
 
+    const caseVariant = cloneDemo();
+    const webClickDlo = caseVariant.dlos.find((dlo) => dlo.apiName === 'WebClick_DLO__dll')!;
+    webClickDlo.dataSpace = 'SALES_SPACE';
+    const variantGraph = buildLineageGraph(caseVariant);
+    expect(variantGraph.dataSpaces.filter((space) => space.toLowerCase() === 'sales_space')).toHaveLength(1);
+    const variantSales = filterLineageGraph(variantGraph, { dataSpace: 'sales_space' });
+    expect(variantSales.nodes.some((node) => node.id === 'dlo:WebClick_DLO__dll')).toBe(true);
+
     const sales = filterLineageGraph(graph, { dataSpace: 'sales_space' });
     const account = sales.nodes.find((node) => node.id === 'dlo:Account_DLO__dll');
     const webClick = sales.nodes.find((node) => node.id === 'dlo:WebClick_DLO__dll');

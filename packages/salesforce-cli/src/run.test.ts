@@ -189,6 +189,30 @@ describe('NodeProcessRunner queue', () => {
     await expect(pending).resolves.toMatchObject({ stdout: '€', stderr: '' });
   });
 
+  it('returns null instead of throwing when the shim path cannot be read', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dcat-shim-unreadable-'));
+    // A directory passes existsSync but fails readFileSync (EISDIR): the
+    // delete/permission race between the two calls must degrade to null.
+    expect(resolveSfShim(dir)).toBeNull();
+  });
+
+  it('escalates to SIGKILL when a timed-out child ignores SIGTERM', async () => {
+    const children: FakeChild[] = [];
+    const spawner = (() => {
+      const child = fakeChild();
+      child.kill = vi.fn(() => true);
+      children.push(child);
+      return child;
+    }) as unknown as SpawnFn;
+    const runner = new NodeProcessRunner('sf', spawner, localResolver);
+
+    await expect(runner.run(['stuck'], { timeoutMs: 5, closeGraceMs: 60 }))
+      .rejects.toMatchObject({ code: 'TIMEOUT' });
+
+    const killSignals = vi.mocked(children[0]!.kill).mock.calls.map(([signal]) => signal);
+    expect(killSignals).toContain('SIGKILL');
+  });
+
   it('unwedges the queue when a killed CLI never emits close', async () => {
     const children: FakeChild[] = [];
     const spawner = (() => {

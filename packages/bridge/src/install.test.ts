@@ -15,12 +15,13 @@ interface Call {
   command: string;
   args: string[];
   env: NodeJS.ProcessEnv;
+  timeoutMs?: number;
 }
 
 function runnerWith(calls: Call[], responses: CommandResult[]): CommandRunner {
   return {
-    run: vi.fn(async (command, args, env) => {
-      calls.push({ command, args: [...args], env });
+    run: vi.fn(async (command, args, env, timeoutMs) => {
+      calls.push({ command, args: [...args], env, timeoutMs });
       return responses.shift() ?? { stdout: '', stderr: '', exitCode: 0 };
     }),
   };
@@ -78,6 +79,24 @@ describe('createNodeCommandRunner', () => {
     }
   });
 
+  it('escalates to SIGKILL when a stalled child ignores SIGTERM', async () => {
+    vi.useFakeTimers();
+    try {
+      const child = fakeChild();
+      const spawnFn = (() => child) as unknown as Parameters<typeof createNodeCommandRunner>[1];
+      const runner = createNodeCommandRunner(1_000, spawnFn);
+      const pending = runner.run('npm', ['install'], {});
+      const rejection = expect(pending).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      await rejection;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('caps captured output so a noisy installer cannot exhaust memory', async () => {
     const child = fakeChild();
     const spawnFn = (() => child) as unknown as Parameters<typeof createNodeCommandRunner>[1];
@@ -114,6 +133,8 @@ describe('ensureSalesforceCli', () => {
     expect(status).toEqual({ installed: true, version: '2.116.6', error: null });
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ command: 'sf', args: ['--version'] });
+    // The version probe is bounded at 30s, not the 10-minute install deadline.
+    expect(calls[0]!.timeoutMs).toBe(30_000);
     expect(env.PATH).toBe('/base');
   });
 

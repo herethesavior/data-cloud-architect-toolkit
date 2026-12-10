@@ -153,6 +153,26 @@ describe('SalesforceCliAdapter', () => {
       .rejects.toThrow(/FUNCTIONALITY_NOT_ENABLED: This feature is not currently enabled/);
   });
 
+  it('strips advisory notices from stdout on successful REST commands', async () => {
+    const runner = fakeRunner({
+      run: vi.fn(async () => ({ stdout: `${cliNotices}\n${orgListJson}`, stderr: '', exitCode: 0 })),
+    });
+    const adapter = new SalesforceCliAdapter(runner);
+
+    await expect(adapter.restGet('demo-uat', 'services/data/')).resolves.toBe(orgListJson);
+  });
+
+  it('still extracts the API error body when notices precede it on stdout', async () => {
+    const stdout = `${cliNotices}\n${JSON.stringify([{ message: 'The requested resource does not exist', errorCode: 'NOT_FOUND' }])}`;
+    const runner = fakeRunner({
+      run: vi.fn(async () => ({ stdout, stderr: '', exitCode: 1 })),
+    });
+    const adapter = new SalesforceCliAdapter(runner);
+
+    await expect(adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-spaces'))
+      .rejects.toThrow(/NOT_FOUND: The requested resource does not exist/);
+  });
+
   it('keeps real CLI errors when stripping advisory notices', async () => {
     expect(stripCliNotices(`${cliNotices}\nERROR running api request: authentication expired`))
       .toBe('ERROR running api request: authentication expired');

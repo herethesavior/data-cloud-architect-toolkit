@@ -21,7 +21,9 @@ export function trapDialogFocus(event: KeyboardEvent, container: HTMLElement | n
   const first = focusable[0]!;
   const last = focusable[focusable.length - 1]!;
   const active = document.activeElement;
-  if (event.shiftKey && (active === first || !container.contains(active))) {
+  // The container itself counts as the start: contains(self) is true, so
+  // without this Shift+Tab from the focused dialog shell escapes the modal.
+  if (event.shiftKey && (active === first || active === container || !container.contains(active))) {
     event.preventDefault();
     last.focus();
   } else if (!event.shiftKey && (active === last || !container.contains(active))) {

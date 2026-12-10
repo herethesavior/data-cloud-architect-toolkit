@@ -34,8 +34,8 @@ export function bridgeLastSeenTitle(status: BridgeStatus | undefined): string | 
  */
 export async function refreshBridgeDiagnostics(signal?: AbortSignal): Promise<BridgeStatus> {
   if (isHosted()) return checkBridgeStatusWithWake({ signal });
-  const cli = await api.refreshCli();
-  return { ...(await api.bridgeStatus()), cli };
+  const cli = await api.refreshCli({ signal });
+  return { ...(await api.bridgeStatus({ signal })), cli };
 }
 
 /** A paired bridge that is not known to be alive needs an explicit wake-up. */

@@ -29,7 +29,7 @@ import {
   versionsJson,
 } from '@dcat/test-fixtures';
 import { classifyRestFailure } from './capabilities.ts';
-import { discoverInventory, extractHttpStatus, fetchCollection } from './discover.ts';
+import { discoverInventory, extractHttpStatus, fetchCollection, isTransientRestFailure } from './discover.ts';
 import type { RestClient } from './discover.ts';
 import {
   buildConnectorCatalogPath,
@@ -140,8 +140,17 @@ describe('live Data 360 discovery', () => {
     expect(classifyRestFailure(extractHttpStatus('Exited with code 403.'), 'Exited with code 403.').status).toBe('forbidden');
     expect(classifyRestFailure(null, 'user not found for this org').status).toBe('error');
     expect(classifyRestFailure(null, 'endpoint not found').status).toBe('unsupported');
+    // Bare Salesforce errorCodes (no numeric status survives the adapter) are
+    // still endpoint-level answers, not generic failures.
+    expect(classifyRestFailure(null, 'NOT_FOUND: The requested resource does not exist').status).toBe('unsupported');
+    expect(classifyRestFailure(null, 'FORBIDDEN: The requested resource is not accessible').status).toBe('forbidden');
+    expect(classifyRestFailure(null, 'INSUFFICIENT_ACCESS: Insufficient access').status).toBe('forbidden');
     expect(classifyRestFailure(null, `Salesforce CLI command failed: FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`).status)
       .toBe('unsupported');
+    // Caller cancellation reuses the TIMEOUT code but is never transient:
+    // retrying it would fail families the user simply stopped.
+    expect(isTransientRestFailure(new CliError('TIMEOUT', 'Salesforce CLI command was cancelled.'))).toBe(false);
+    expect(isTransientRestFailure(new CliError('TIMEOUT', 'Salesforce CLI command timed out after 90000 ms.'))).toBe(true);
   });
 
   it('builds a complete normalized snapshot with provenance and certainty labels', async () => {
@@ -646,6 +655,55 @@ describe('live Data 360 discovery', () => {
     expect(inventory.capabilities.find((entry) => entry.family === 'dlos')?.status).toBe('partial');
     expect(inventory.warnings).toEqual(expect.arrayContaining([
       expect.objectContaining({ family: 'dlos', code: 'PAGINATION_LIMIT' }),
+    ]));
+  });
+
+  it('stops when a continuation token repeats instead of paging to the cap', async () => {
+    const page2Path = `${base}/data-lake-objects?limit=20&nextToken=abc`;
+    const loopingBody = JSON.stringify({
+      records: [{ apiName: 'Same_DLO__dll', fields: [] }],
+      nextToken: 'abc',
+    });
+    const cli = fakeCli({
+      [`${base}/data-lake-objects?limit=20`]: loopingBody,
+      [page2Path]: loopingBody,
+    });
+    const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
+
+    expect(pathCalls(cli, page2Path)).toBe(1);
+    expect(inventory.dlos.map((object) => object.apiName)).toEqual(['Same_DLO__dll']);
+    expect(inventory.capabilities.find((entry) => entry.family === 'dlos')?.status).toBe('partial');
+  });
+
+  it('keeps fetched pages when a continuation path would exceed the CLI path limit', async () => {
+    const longToken = 'x'.repeat(500);
+    const page1 = JSON.stringify({
+      records: [{ apiName: 'Page1_DLO__dll', fields: [] }],
+      nextPageUrl: `/${base}/data-lake-objects?limit=20&pageToken=${longToken}`,
+    });
+    const cli: RestClient = {
+      restGet: vi.fn(async () => page1),
+    };
+    const fetched = await fetchCollection(cli, org.alias, `${base}/data-lake-objects?limit=20`, 'dlos', 10);
+
+    expect(fetched.entries).toHaveLength(1);
+    expect(vi.mocked(cli.restGet)).toHaveBeenCalledTimes(1);
+    expect(fetched.warnings.join(' ')).toMatch(/continuation/i);
+  });
+
+  it('marks a family partial when the reported total exceeds the rows returned without a continuation', async () => {
+    const cli = fakeCli({
+      [`${base}/data-lake-objects?limit=20`]: JSON.stringify({
+        records: [{ apiName: 'Only_DLO__dll', fields: [] }],
+        totalSize: 40,
+      }),
+    });
+    const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
+
+    expect(inventory.dlos.map((object) => object.apiName)).toEqual(['Only_DLO__dll']);
+    expect(inventory.capabilities.find((entry) => entry.family === 'dlos')?.status).toBe('partial');
+    expect(inventory.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ family: 'dlos', code: 'COUNT_MISMATCH' }),
     ]));
   });
 

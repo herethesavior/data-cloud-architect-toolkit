@@ -228,6 +228,89 @@ test('stream target facts and data-space pagination keep clear separation', asyn
   expect(separation.borderBottomWidth).toBeGreaterThanOrEqual(1);
 });
 
+test('anchored About chapter lands below the sticky header at phone width', async ({ page }) => {
+  await mockDemo(page);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto('/about');
+  await expect(page.locator('h1')).toHaveText('About DCAT');
+  await page.locator('.chapter-index-link').nth(3).click();
+  // Let the smooth scroll settle before measuring; asserting mid-scroll
+  // would pass trivially while the heading is still below the fold.
+  await page.waitForTimeout(2000);
+  const geometry = await page.evaluate(() => {
+    const header = document.querySelector('.app-header');
+    const target = document.getElementById('story-scroll-flow');
+    if (!header || !target) return null;
+    const heading = target.querySelector('h2, h3');
+    return {
+      headerBottom: header.getBoundingClientRect().bottom,
+      headingTop: (heading ?? target).getBoundingClientRect().top,
+      targetTop: target.getBoundingClientRect().top,
+    };
+  });
+  expect(geometry).not.toBeNull();
+  expect(geometry!.headingTop).toBeGreaterThanOrEqual(geometry!.headerBottom - 1);
+});
+
+test('command palette reports loading during the first inventory load', async ({ page }) => {
+  await page.route('**/api/session', (route: Route) =>
+    route.fulfill({ json: { token: 'e2e-token', mode: 'demo' } }));
+  await page.route('**/api/mode', (route: Route) =>
+    route.fulfill({ json: { mode: 'demo' } }));
+  await page.route('**/api/health', (route: Route) =>
+    route.fulfill({
+      json: {
+        status: 'ok', mode: 'demo', version: '0.1.0', time: '2026-01-01T00:00:00.000Z',
+        cli: { installed: true, version: '2.116.6' }, compatibility: createApiVersionStatus(),
+      },
+    }));
+  await page.route('**/api/orgs**', async (route: Route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/orgs')) return route.fulfill({ json: demoOrgs });
+    // Hold the inventory for ~8s so the palette opens during first load
+    // even when parallel workers slow the page boot.
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    return route.fulfill({ json: { sessionId: 'regression-session', snapshot: demoInventory } });
+  });
+  await page.goto('/dlos');
+  // Ctrl+K toggles, so only press it when the palette is not open yet; retry
+  // until the palette is up so slow parallel boots cannot race the mount.
+  await expect.poll(async () => {
+    const dialog = page.getByRole('dialog');
+    if (await dialog.isVisible().catch(() => false)) {
+      return page.getByText('Loading inventory…').isVisible().catch(() => false);
+    }
+    await page.keyboard.press('Control+K');
+    return false;
+  }, { timeout: 12_000 }).toBe(true);
+  await page.keyboard.press('Escape');
+});
+
+test('keyboard navigation moves focus to the page main region', async ({ page }) => {
+  await mockDemo(page);
+  await page.goto('/dashboard');
+  await expect(page.locator('h1')).toHaveText('Dashboard');
+  const link = page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Spaces' });
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('h1')).toHaveText('Data Spaces');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id ?? '')).toBe('main-content');
+});
+
+test('erase confirmation stays on screen at short viewport heights', async ({ page }) => {
+  await mockDemo(page);
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Stored data' })).toBeVisible();
+  await page.getByRole('button', { name: 'Erase all local data' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const confirmBox = await dialog.getByRole('button', { name: 'Erase all local data' }).boundingBox();
+  expect(confirmBox).not.toBeNull();
+  expect(confirmBox!.y).toBeGreaterThanOrEqual(0);
+  expect(confirmBox!.y + confirmBox!.height).toBeLessThanOrEqual(375);
+});
+
 test('sidebar destinations are reachable without a sliced group at 900px height', async ({ page }) => {
   await mockDemo(page);
   await page.setViewportSize({ width: 1440, height: 900 });

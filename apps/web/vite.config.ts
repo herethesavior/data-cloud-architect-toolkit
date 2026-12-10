@@ -4,7 +4,13 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-const connectorPort = process.env.DCAT_PORT ?? '3847';
+// Mirror the connector's port rule (1024-65535, else 3847): proxying to a
+// raw invalid value (e.g. DCAT_PORT=80) pointed the dev UI at a dead port
+// while the connector silently listened on 3847.
+const parsedPort = Number(process.env.DCAT_PORT ?? '3847');
+const connectorPort = Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535
+  ? parsedPort
+  : 3847;
 
 export default defineConfig(({ mode }) => ({
   root: fromRoot('./'),

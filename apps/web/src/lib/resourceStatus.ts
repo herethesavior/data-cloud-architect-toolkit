@@ -109,7 +109,14 @@ export function data360NotEnabled(inventory: InventorySnapshot): boolean {
   const version = inventory.capabilities.find((capability) => capability.family === 'api-versions');
   const versionUnavailable = version?.status === 'unsupported' || version?.status === 'forbidden';
   if (versionUnavailable && families.length === 0) return true;
-  return families.length > 0 && (versionUnavailable || families.every((capability) => capability.status === 'unsupported'));
+  // All-unsupported alone is not proof of disablement (a pinned API version
+  // can 404 everything): require actual not-enabled evidence in a core
+  // capability, the version probe, or a warning before applying the label.
+  const evidence = [...families, ...(version ? [version] : [])]
+    .some((capability) => disabledText.test(capability.message ?? ''))
+    || inventory.warnings.some((warning) => disabledText.test(warning.message));
+  return families.length > 0 && evidence
+    && (versionUnavailable || families.every((capability) => capability.status === 'unsupported'));
 }
 
 /** Optional families an org/bridge cannot provide, for one quiet status line. */
@@ -153,7 +160,7 @@ export function findCapability(
   inventory: InventorySnapshot | null | undefined,
   family: ResourceFamily,
 ): ApiCapability | null {
-  return inventory?.capabilities.find((capability) => capability.family === family) ?? null;
+  return inventory?.capabilities?.find((capability) => capability.family === family) ?? null;
 }
 
 function aggregateState(capabilities: ApiCapability[], loading: boolean): ResourceStageState {

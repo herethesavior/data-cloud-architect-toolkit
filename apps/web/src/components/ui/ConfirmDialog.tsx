@@ -67,7 +67,7 @@ export function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="relative w-full max-w-lg rounded-xl border border-line bg-surface shadow-popover"
+        className="relative max-h-[calc(100dvh-3rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-surface shadow-popover"
       >
         <div className="border-b border-line px-5 py-4">
           <p className="label-xs mb-1.5 flex items-center gap-1.5 text-danger">
