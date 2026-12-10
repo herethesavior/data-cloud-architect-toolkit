@@ -126,7 +126,7 @@ const codeCopy: Record<string, UserError> = {
   },
   BRIDGE_TOO_OLD: {
     message: 'Your bridge or local connector is too old to load inventory.',
-    hint: 'Update it — Org Connections shows the latest version and the install command — then try again.',
+    hint: 'Update it to the latest version, then try again. Org Connections shows which version is running.',
     recovery: 'connect',
   },
   BRIDGE_NOT_CONNECTED: {

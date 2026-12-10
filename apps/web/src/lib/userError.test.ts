@@ -24,6 +24,14 @@ describe('describeError', () => {
     });
   });
 
+  it('points a too-old bridge at updating instead of retrying the load', () => {
+    expect(describeError(new ApiError('BRIDGE_TOO_OLD', 'raw detail'), 'inventory')).toEqual({
+      message: 'Your bridge or local connector is too old to load inventory.',
+      hint: 'Update it to the latest version, then try again. Org Connections shows which version is running.',
+      recovery: 'connect',
+    });
+  });
+
   it('names a busy bridge request without suggesting a reconnect', () => {
     expect(describeError(new ApiError('BRIDGE_BUSY', 'raw detail'), 'compatibility')).toEqual({
       message: 'Another bridge request is still running.',
