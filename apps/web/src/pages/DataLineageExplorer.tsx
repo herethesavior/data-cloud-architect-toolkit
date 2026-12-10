@@ -412,13 +412,16 @@ function DataLineageExplorerView({
       setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
       // A guarded (too-large) canvas can keep the target off screen even
       // though it exists; opt in for this session so focus can resolve.
-      if (showLineageGuard) setDrawAllAnyway(true);
+      // Decide from the widened (full) graph, not the current guard state:
+      // the filters being reset above may be exactly what was keeping the
+      // visible count under the limit until now.
+      if (exceedsLineageSoftLimit(fullGraph.nodes.length)) setDrawAllAnyway(true);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
       setMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, fullGraph, inventory, showLineageGuard]);
+  }, [focusObject, fullGraph, inventory]);
 
   useEffect(() => {
     const pending = pendingFocusRef.current;
@@ -530,7 +533,12 @@ function DataLineageExplorerView({
   const handleReset = () => {
     clearLineageViewState(contextId);
     const resetGraph = filterLineageGraph(fullGraph, {});
-    const resetFlow = buildLineageFlow(resetGraph, 'LR');
+    // Resetting while guarded must not run dagre over the full graph — the
+    // sync effect rebuilds the (possibly auto-narrowed) flow, or stays empty
+    // behind the guard, once the reset filters apply.
+    const resetFlow = exceedsLineageSoftLimit(resetGraph.nodes.length)
+      ? { nodes: [] as LineageFlowNode[], edges: [] as LineageFlowEdge[] }
+      : buildLineageFlow(resetGraph, 'LR');
     setKinds([...ALL_LINEAGE_NODE_KINDS]);
     setConfidences([...ALL_LINEAGE_CONFIDENCES]);
     setDataSpace(null);
@@ -547,7 +555,9 @@ function DataLineageExplorerView({
     setEdges(resetFlow.edges);
     setKindsMode('auto');
     layoutKeyRef.current = 'LR';
-    requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
+    if (resetFlow.nodes.length > 0) {
+      requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
+    }
     setMessage('Lineage view reset to the current snapshot.');
   };
 
@@ -855,7 +865,7 @@ function DataLineageExplorerView({
                   icon="route"
                   action={(
                     <span className="flex flex-wrap justify-center gap-2">
-                      <Button variant="secondary" onClick={() => setNameFilter(DEFAULT_NAME_PATTERN_FILTER)}>
+                      <Button variant="secondary" onClick={() => setNameFilter({ ...nameFilter, value: '' })}>
                         Clear name filter
                       </Button>
                       <Button variant="secondary" onClick={handleReset}>Reset view</Button>

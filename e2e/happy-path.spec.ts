@@ -1883,6 +1883,13 @@ test('Data Lineage guard asks to narrow the view when core steps alone exceed th
   await canvas.getByLabel('API name pattern').fill('Bulk_DLO_2');
   await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(31);
   await expect(page.getByText(/220 steps is too many to draw at once/)).toHaveCount(0);
+
+  // Clearing the pattern brings the guard back; drawing everything is an
+  // explicit session opt-in that mounts the full canvas again.
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.getByText(/220 steps is too many to draw at once/)).toBeVisible();
+  await page.getByRole('button', { name: 'Draw all 220 anyway' }).click();
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(220, { timeout: 15_000 });
 });
 
 test('Data Lineage name pattern isolates a step and its selection does not resurrect', async ({ page }) => {

@@ -1,5 +1,4 @@
 import {
-  DEFAULT_NAME_PATTERN_FILTER,
   NAME_MATCH_OPERATORS,
   describeNamePatternFilter,
   isNamePatternActive,
@@ -74,7 +73,7 @@ export function NamePatternFilterControl({
         <button
           type="button"
           className="btn-quiet px-2.5 text-xs"
-          onClick={() => onChange(DEFAULT_NAME_PATTERN_FILTER)}
+          onClick={() => onChange({ ...filter, value: '' })}
         >
           Clear
         </button>

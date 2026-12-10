@@ -189,11 +189,14 @@ function ErdExplorerView({
   const guardSpaces = useMemo(() => [...new Set(
     graph.nodes.flatMap((node) => node.data.dataSpace ? [node.data.dataSpace] : []),
   )].sort((left, right) => left.localeCompare(right)), [graph]);
+  // A chosen guard Data Space applies whenever it is selected — not only
+  // while the guard is active — so "draw all anyway" draws exactly the
+  // labelled subset (space ∩ pattern) and the summary line can explain it.
   const spaceNarrowedGraph = useMemo(
-    () => (guardActive && guardDataSpace !== 'all'
+    () => (guardDataSpace !== 'all'
       ? narrowErdGraphByDataSpace(graph, guardDataSpace)
       : graph),
-    [graph, guardActive, guardDataSpace],
+    [graph, guardDataSpace],
   );
   const namePatternMatchCount = useMemo(
     () => spaceNarrowedGraph.nodes.filter((node) => matchesNamePattern(node.data.apiName, nameFilter)).length,
@@ -488,7 +491,11 @@ function ErdExplorerView({
 
   const handleReset = () => {
     clearErdViewState(contextId);
-    const resetGraph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected', objectType: 'dmo' });
+    // The reset view is DMO-only; if that alone exceeds the draw limit, skip
+    // building its dagre layout here at all (the graph memo/effect owns it).
+    const resetGraph = exceedsErdSoftLimit(inventory.dmos.length)
+      ? null
+      : buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected', objectType: 'dmo' });
     setFilter('all');
     setCardinalityFilter('all');
     setObjectType('dmo');
@@ -502,10 +509,15 @@ function ErdExplorerView({
     setSearch('');
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
-    setNodes(resetGraph.nodes);
-    setEdges(filterErdEdges(resetGraph.edges, 'all', 'all'));
-    layoutKeyRef.current = 'LR:connected';
-    requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
+    // When the reset view is itself over the draw limit, don't seed the
+    // canvas state with it: the sync effect keeps the nodes behind the
+    // guard panel, and fitView has no mounted canvas to frame.
+    if (resetGraph) {
+      setNodes(resetGraph.nodes);
+      setEdges(filterErdEdges(resetGraph.edges, 'all', 'all'));
+      layoutKeyRef.current = 'LR:connected';
+      requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
+    }
     setMessage('Layout and view reset to the detected relationships.');
   };
 
@@ -775,7 +787,7 @@ function ErdExplorerView({
         </p>
       ) : null}
 
-      {guardActive && guardDataSpace !== 'all' && !showGuardPanel ? (
+      {guardDataSpace !== 'all' && !showGuardPanel ? (
         <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
           Showing {filteredGraph.nodes.length} of {graph.nodes.length} objects in {guardDataSpace}.
           <button
@@ -822,7 +834,7 @@ function ErdExplorerView({
                   <button
                     type="button"
                     className="btn-secondary px-3 py-1.5 text-xs"
-                    onClick={() => setNameFilter(DEFAULT_NAME_PATTERN_FILTER)}
+                    onClick={() => setNameFilter({ ...nameFilter, value: '' })}
                   >
                     Clear name filter
                   </button>
@@ -864,7 +876,7 @@ function ErdExplorerView({
                     className="btn-secondary px-3 py-1.5 text-xs"
                     onClick={() => setDrawAllAnyway(true)}
                   >
-                    Draw all {graph.nodes.length} anyway
+                    Draw all {namePatternMatchCount} anyway
                   </button>
                   <p className="mt-1 text-[11px] text-ink-faint">This may be slow.</p>
                 </div>
