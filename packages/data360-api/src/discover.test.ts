@@ -1102,4 +1102,79 @@ describe('measured page sizes: request-count table (Phase A6.1)', () => {
     expect(fetched.entries).toHaveLength(500);
     expect(cli.calls.length).toBeGreaterThan(100);
   });
+
+  it('loads optional families concurrently instead of one family at a time', async () => {
+    const inner = fakeCliAtVersion('65.0');
+    const optionalMarkers = [
+      '/calculated-insights', '/segments', '/activations', '/activation-targets',
+      '/identity-resolutions', '/data-graphs', '/data-actions', '/data-action-targets',
+    ];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const optionalCalls: string[] = [];
+    const cli: RestClient = {
+      restGet: async (alias, path, options) => {
+        const optional = optionalMarkers.some((marker) => path.includes(marker));
+        if (optional) {
+          optionalCalls.push(path);
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+        }
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return inner.restGet(alias, path, options);
+        } finally {
+          if (optional) inFlight -= 1;
+        }
+      },
+    };
+    const inventory = await discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
+
+    // One-family-at-a-time loading could never overlap optional reads.
+    expect(maxInFlight).toBeGreaterThanOrEqual(2);
+    expect(inventory.calculatedInsights).toHaveLength(1);
+    expect(inventory.segments).toHaveLength(1);
+    expect(inventory.dataActions).toHaveLength(1);
+    expect(optionalCalls.filter((path) => path === buildSegmentPath('65.0', 'default'))).toHaveLength(1);
+    expect(optionalCalls.filter((path) => path === buildSegmentPath('65.0', 'sales_space'))).toHaveLength(1);
+    expect(optionalCalls.filter((path) => path === buildDataActionPath('65.0', 'default'))).toHaveLength(1);
+    expect(inventory.warnings).toEqual([]);
+  });
+
+  it('starts the next mapping lookup as soon as a lane frees, not at a batch barrier', async () => {
+    const names = Array.from({ length: 5 }, (_, index) => `Refill_${index}__dlm`);
+    const mappingPaths = names.map((name) => buildMappingPath(name, '65.0', 'default'));
+    const overrides: Record<string, string> = {
+      [dmoPath]: JSON.stringify({
+        records: names.map((apiName) => ({
+          apiName, label: apiName, isCustom: true, dataSpace: 'default', fields: [],
+        })),
+      }),
+    };
+    for (const path of mappingPaths) overrides[path] = mappingsJson;
+    const inner = fakeCliAtVersion('65.0', overrides);
+    let release!: (value: string) => void;
+    const blocked = new Promise<string>((resolve) => { release = resolve; });
+    const started: string[] = [];
+    const cli: RestClient = {
+      restGet: async (alias, path, options) => {
+        if (mappingPaths.includes(path)) started.push(path);
+        if (path === mappingPaths[0]) return blocked;
+        return inner.restGet(alias, path, options);
+      },
+    };
+    const pending = discoverInventory({ cli, alias: org.alias, org, apiVersionSelection: { mode: 'latest' } });
+    // The fourth lookup may only start after the blocked first one finishes
+    // under batch-of-three scheduling; lane refill starts it immediately.
+    await vi.waitFor(() => expect(started).toContain(mappingPaths[3]));
+    release(mappingsJson);
+    const inventory = await pending;
+
+    for (const path of mappingPaths) {
+      expect(started.filter((candidate) => candidate === path)).toHaveLength(1);
+    }
+    expect(inventory.mappings).toHaveLength(2);
+    expect(inventory.capabilities.find((capability) => capability.family === 'mappings'))
+      .toMatchObject({ status: 'available' });
+  });
 });

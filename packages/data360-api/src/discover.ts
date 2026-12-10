@@ -386,6 +386,38 @@ export async function fetchCollection(
   return { entries, warnings };
 }
 
+/** In-flight lookups per batch phase; matches the CLI adapter's shared-read bound. */
+const LOOKUP_CONCURRENCY = 3;
+
+/**
+ * Run `fn` over items with at most `limit` promises in flight at this layer,
+ * refilling a lane as soon as one finishes instead of waiting for a whole
+ * batch (a barrier: the slowest call idles the other lanes). Input order is
+ * preserved in the results, so merging stays deterministic. Bounding here —
+ * rather than enqueueing every read into the CLI runner at once — keeps the
+ * adapter queue short enough that exclusive commands still interleave.
+ */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from(
+    { length: Math.max(0, Math.min(limit, items.length)) },
+    async () => {
+      while (next < items.length) {
+        const index = next;
+        next += 1;
+        results[index] = await fn(items[index]!, index);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return results;
+}
+
 /** One retry for transient failures only: no sleeps, no unbounded loops. */
 export const MAX_FAMILY_ATTEMPTS = 2;
 
@@ -601,7 +633,19 @@ async function retrieveOptionalChains<T>(
   let outputLimited = false;
   let retried = false;
 
-  for (const path of spec.chainPaths) {
+  // Chains are independent (one per data space) and each walks its own pages
+  // sequentially, so run them under the shared bound and merge the outcomes
+  // in chain order afterwards: rows, dedupe, warnings and failures keep the
+  // exact order a sequential pass produced.
+  type ChainOutcome = {
+    items: T[];
+    skipped: number;
+    retried: boolean;
+    warnings: RetrievalWarning[];
+    failure: { status: 'unsupported' | 'forbidden' | 'error'; message: string } | null;
+    outputLimited: boolean;
+  };
+  const outcomes = await mapWithConcurrency(spec.chainPaths, LOOKUP_CONCURRENCY, async (path): Promise<ChainOutcome> => {
     const context: NormalizeContext = { ...base, apiVersion, endpoint: path };
     try {
       const attempt = await withBoundedRetry(() => fetchCollection(
@@ -615,45 +659,61 @@ async function retrieveOptionalChains<T>(
         [],
         spec.maxOutputBytes,
       ));
-      retried ||= attempt.retried;
       const normalized = spec.normalizer(attempt.value.entries, context);
-      skipped += normalized.skipped;
-      for (const item of normalized.items) {
-        const key = optionalIdentity(item);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        items.push(item);
-      }
-      for (const message of attempt.value.warnings) {
-        warnings.push({
+      return {
+        items: normalized.items,
+        skipped: normalized.skipped,
+        retried: attempt.retried,
+        warnings: attempt.value.warnings.map((message) => ({
           family,
           code: fetchWarningCode(message),
           message,
           severity: fetchWarningSeverity(message),
-        });
-      }
+        })),
+        failure: null,
+        outputLimited: false,
+      };
     } catch (error) {
       const message = safeErrorMessage(error);
       if (isOptionalFamily(family) && isUnsupportedBridgeOperationMessage(message)) {
         const tooOld = bridgeTooOldMessage(family);
-        failures.push({ status: 'unsupported', message: tooOld });
-        warnings.push({ family, code: 'UNSUPPORTED', message: tooOld, severity: 'info' });
-        continue;
+        return {
+          items: [], skipped: 0, retried: false, outputLimited: false,
+          warnings: [{ family, code: 'UNSUPPORTED', message: tooOld, severity: 'info' }],
+          failure: { status: 'unsupported', message: tooOld },
+        };
       }
       if (spec.outputLimitMessage && isOutputLimitMessage(message)) {
-        outputLimited = true;
-        warnings.push({ family, code: 'OUTPUT_LIMIT', message: spec.outputLimitMessage, severity: 'warning' });
-        continue;
+        return {
+          items: [], skipped: 0, retried: false, outputLimited: true, failure: null,
+          warnings: [{ family, code: 'OUTPUT_LIMIT', message: spec.outputLimitMessage, severity: 'warning' }],
+        };
       }
       const classified = classifyRestFailure(extractHttpStatus(message), message);
-      failures.push({ status: classified.status, message: classified.message });
       const quiet = classified.status === 'unsupported' || classified.status === 'forbidden';
-      warnings.push({
-        family,
-        code: isOutputLimitMessage(message) ? 'OUTPUT_LIMIT' : classified.status.toUpperCase(),
-        message: classified.message,
-        severity: quiet ? 'info' : 'error',
-      });
+      return {
+        items: [], skipped: 0, retried: false, outputLimited: false,
+        warnings: [{
+          family,
+          code: isOutputLimitMessage(message) ? 'OUTPUT_LIMIT' : classified.status.toUpperCase(),
+          message: classified.message,
+          severity: quiet ? 'info' : 'error',
+        }],
+        failure: { status: classified.status, message: classified.message },
+      };
+    }
+  });
+  for (const outcome of outcomes) {
+    retried ||= outcome.retried;
+    skipped += outcome.skipped;
+    outputLimited ||= outcome.outputLimited;
+    if (outcome.failure) failures.push(outcome.failure);
+    warnings.push(...outcome.warnings);
+    for (const item of outcome.items) {
+      const key = optionalIdentity(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(item);
     }
   }
 
@@ -803,10 +863,10 @@ async function retrieveMappingsByDmo(
   let skipped = 0;
   let retriedQueries = 0;
 
-  // Per-DMO lookups run in small concurrent batches; each batch's results are
-  // merged in candidate order afterwards so output stays deterministic.
-  for (let start = 0; start < queried.length; start += 3) {
-    const outcomes = await Promise.all(queried.slice(start, start + 3).map(async (candidate) => {
+  // Per-DMO lookups run under the shared bound with lane refill (no batch
+  // barrier); outcomes stay in candidate order so output is deterministic.
+  {
+    const outcomes = await mapWithConcurrency(queried, LOOKUP_CONCURRENCY, async (candidate) => {
       const apiName = candidate.apiName;
       const path = buildMappingPath(apiName, apiVersion, candidate.dataspace);
       try {
@@ -843,7 +903,7 @@ async function retrieveMappingsByDmo(
           }],
         };
       }
-    }));
+    });
     for (const outcome of outcomes) {
       items.push(...outcome.items);
       skipped += outcome.skipped;
@@ -949,9 +1009,9 @@ async function retrieveRelationshipsByDmo(
   let failures = 0;
   let retried = 0;
 
-  // Small concurrent batches, merged in candidate order afterwards.
-  for (let start = 0; start < queried.length; start += 3) {
-    const outcomes = await Promise.all(queried.slice(start, start + 3).map(async (candidate) => {
+  // Bounded pool with lane refill, merged in candidate order afterwards.
+  {
+    const outcomes = await mapWithConcurrency(queried, LOOKUP_CONCURRENCY, async (candidate) => {
       if (!isValidDmoDeveloperName(candidate.apiName) || !isValidDataspace(candidate.dataspace)) {
         return {
           skippedQuery: true,
@@ -1006,7 +1066,7 @@ async function retrieveRelationshipsByDmo(
           }],
         };
       }
-    }));
+    });
     for (const outcome of outcomes) {
       if (outcome.skippedQuery) skippedQueries += 1;
       if (outcome.attempted) attempts += 1;
@@ -1176,9 +1236,10 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
 
   // Optional families load after the core five; they never gate the core
   // result above. Opted out means no optional requests at all.
-  const insights = options.includeOptionalFamilies === false
-    ? turnedOffFamily<CalculatedInsight>('calculated-insights', version)
-    : await retrieveFamily(cli, alias, 'calculated-insights', version, base, normalizeCalculatedInsights, maxPages);
+  const runInsights = (): Promise<FamilyResult<NormalizedCollection<CalculatedInsight>>> =>
+    options.includeOptionalFamilies === false
+      ? Promise.resolve(turnedOffFamily<CalculatedInsight>('calculated-insights', version))
+      : retrieveFamily(cli, alias, 'calculated-insights', version, base, normalizeCalculatedInsights, maxPages);
 
   const spaceInfos = spaces.result.items
     .flatMap((space) => {
@@ -1187,58 +1248,65 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     });
   const spaceNames = spaceInfos.map((space) => space.apiName);
   const extraSpaces = extraDataSpaceNames(spaceInfos);
-  const segments = options.includeOptionalFamilies === false
-    ? turnedOffFamily<Segment>('segments', version)
-    : await retrieveOptionalChains(cli, alias, version, base, {
+  const runSegments = (): Promise<FamilyResult<NormalizedCollection<Segment>>> =>
+    options.includeOptionalFamilies === false
+      ? Promise.resolve(turnedOffFamily<Segment>('segments', version))
+      : retrieveOptionalChains(cli, alias, version, base, {
         family: 'segments',
         chainPaths: (spaceNames.length > 0 ? spaceNames : [null]).map((space) => buildSegmentPath(version, space)),
         normalizer: normalizeSegments,
         offsetPageSize: SEGMENT_PAGE_SIZE,
       }, maxPages);
-  const activations = options.includeOptionalFamilies === false
-    ? turnedOffFamily<Activation>('activations', version)
-    : await retrieveOptionalChains(cli, alias, version, base, {
+  const runActivations = (): Promise<FamilyResult<NormalizedCollection<Activation>>> =>
+    options.includeOptionalFamilies === false
+      ? Promise.resolve(turnedOffFamily<Activation>('activations', version))
+      : retrieveOptionalChains(cli, alias, version, base, {
         family: 'activations',
         chainPaths: [buildActivationPath(version, null), ...extraSpaces.map((space) => buildActivationPath(version, space))],
         normalizer: normalizeActivations,
         offsetPageSize: ACTIVATION_PAGE_SIZE,
       }, maxPages);
-  const identityResolutions = options.includeOptionalFamilies === false
-    ? turnedOffFamily<IdentityResolution>('identity-resolutions', version)
-    : await retrieveOptionalChains(cli, alias, version, base, {
+  const runIdentityResolutions = (): Promise<FamilyResult<NormalizedCollection<IdentityResolution>>> =>
+    options.includeOptionalFamilies === false
+      ? Promise.resolve(turnedOffFamily<IdentityResolution>('identity-resolutions', version))
+      : retrieveOptionalChains(cli, alias, version, base, {
         family: 'identity-resolutions',
         chainPaths: [buildIdentityResolutionPath(version, null), ...extraSpaces.map((space) => buildIdentityResolutionPath(version, space))],
         normalizer: normalizeIdentityResolutions,
         outputLimitMessage: 'Identity resolution metadata is larger than one response can carry; some rulesets were not read.',
       }, maxPages);
-  const dataGraphs = options.includeOptionalFamilies === false
-    ? turnedOffFamily<DataGraph>('data-graphs', version)
-    : await retrieveOptionalChains(cli, alias, version, base, {
+  const runDataGraphs = (): Promise<FamilyResult<NormalizedCollection<DataGraph>>> =>
+    options.includeOptionalFamilies === false
+      ? Promise.resolve(turnedOffFamily<DataGraph>('data-graphs', version))
+      : retrieveOptionalChains(cli, alias, version, base, {
         family: 'data-graphs',
         chainPaths: (spaceNames.length > 0 ? spaceNames : [null]).map((space) => buildDataGraphMetadataPath(version, space)),
         normalizer: normalizeDataGraphs,
         maxOutputBytes: DATA_GRAPH_MAX_OUTPUT_BYTES,
         outputLimitMessage: 'Data graph metadata is larger than 8 MB; some graphs were not read.',
       }, maxPages);
-  const dataActions = options.includeOptionalFamilies === false
-    ? turnedOffFamily<DataAction>('data-actions', version)
-    : await retrieveOptionalChains(cli, alias, version, base, {
+  const runDataActions = (): Promise<FamilyResult<NormalizedCollection<DataAction>>> =>
+    options.includeOptionalFamilies === false
+      ? Promise.resolve(turnedOffFamily<DataAction>('data-actions', version))
+      : retrieveOptionalChains(cli, alias, version, base, {
         family: 'data-actions',
         chainPaths: (spaceNames.length > 0 ? spaceNames : [null]).map((space) => buildDataActionPath(version, space)),
         normalizer: normalizeDataActions,
         outputLimitMessage: 'Data action metadata is larger than one response can carry; some actions were not read.',
       }, maxPages);
-  const dataActionTargets = options.includeOptionalFamilies === false
-    ? turnedOffFamily<DataActionTarget>('data-action-targets', version)
-    : await retrieveOptionalChains(cli, alias, version, base, {
+  const runDataActionTargets = (): Promise<FamilyResult<NormalizedCollection<DataActionTarget>>> =>
+    options.includeOptionalFamilies === false
+      ? Promise.resolve(turnedOffFamily<DataActionTarget>('data-action-targets', version))
+      : retrieveOptionalChains(cli, alias, version, base, {
         family: 'data-action-targets',
         chainPaths: [buildDataActionTargetPath(version)],
         normalizer: normalizeDataActionTargets,
         outputLimitMessage: 'Data action target metadata is larger than one response can carry; some targets were not read.',
       }, maxPages);
-  const activationTargets = options.includeOptionalFamilies === false
-    ? turnedOffFamily<ActivationTarget>('activation-targets', version)
-    : await retrieveOptionalChains(cli, alias, version, base, {
+  const runActivationTargets = (): Promise<FamilyResult<NormalizedCollection<ActivationTarget>>> =>
+    options.includeOptionalFamilies === false
+      ? Promise.resolve(turnedOffFamily<ActivationTarget>('activation-targets', version))
+      : retrieveOptionalChains(cli, alias, version, base, {
         family: 'activation-targets',
         chainPaths: [buildActivationTargetPath(version)],
         normalizer: normalizeActivationTargets,
@@ -1256,22 +1324,54 @@ export async function discoverInventory(options: DiscoverOptions): Promise<Inven
     apiName: dmo.apiName,
     dataspace: dmo.dataSpace ?? defaultDataspace,
   }));
-  const mappings = dmos.result.items.length === 0
-    ? skippedMappings(version, base, dmos.capability)
-    : mappingCandidates.length === 0
-      ? skippedMappings(version, base, dmos.capability, 'no-eligible-dmos')
-      : await retrieveMappingsByDmo(cli, alias, version, base, mappingCandidates, maxPages);
-  const relationshipQueries = mappingCandidates.length === 0
-    ? { edges: [], warnings: [] }
-    : await retrieveRelationshipsByDmo(cli, alias, version, base, mappingCandidates, maxPages);
-
-  const enrichedStreams = await enrichStreamConnectors({
+  const runMappings = (): Promise<FamilyResult<NormalizedCollection<DataMapping>>> =>
+    dmos.result.items.length === 0
+      ? Promise.resolve(skippedMappings(version, base, dmos.capability))
+      : mappingCandidates.length === 0
+        ? Promise.resolve(skippedMappings(version, base, dmos.capability, 'no-eligible-dmos'))
+        : retrieveMappingsByDmo(cli, alias, version, base, mappingCandidates, maxPages);
+  const runRelationshipQueries = (): Promise<RelationshipQueryResult> =>
+    mappingCandidates.length === 0
+      ? Promise.resolve({ edges: [], warnings: [] })
+      : retrieveRelationshipsByDmo(cli, alias, version, base, mappingCandidates, maxPages);
+  const runEnrichment = () => enrichStreamConnectors({
     cli,
     alias,
     apiVersion: version,
     streams: streams.result.items,
     retrievedAt: generatedAt,
   });
+
+  // Optional families, per-DMO lookups and connector enrichment depend only
+  // on the core results above, so they run under one bound instead of one
+  // family at a time. Results are collected by index; assembly below keeps
+  // the original capability and warning order.
+  const pooled = await mapWithConcurrency<() => Promise<unknown>, unknown>(
+    [
+      runInsights, runSegments, runActivations, runIdentityResolutions, runDataGraphs,
+      runDataActions, runDataActionTargets, runActivationTargets, runMappings,
+      runRelationshipQueries, runEnrichment,
+    ],
+    LOOKUP_CONCURRENCY,
+    (run) => run(),
+  );
+  const [
+    insights, segments, activations, identityResolutions, dataGraphs,
+    dataActions, dataActionTargets, activationTargets, mappings,
+    relationshipQueries, enrichedStreams,
+  ] = pooled as unknown as [
+    FamilyResult<NormalizedCollection<CalculatedInsight>>,
+    FamilyResult<NormalizedCollection<Segment>>,
+    FamilyResult<NormalizedCollection<Activation>>,
+    FamilyResult<NormalizedCollection<IdentityResolution>>,
+    FamilyResult<NormalizedCollection<DataGraph>>,
+    FamilyResult<NormalizedCollection<DataAction>>,
+    FamilyResult<NormalizedCollection<DataActionTarget>>,
+    FamilyResult<NormalizedCollection<ActivationTarget>>,
+    FamilyResult<NormalizedCollection<DataMapping>>,
+    RelationshipQueryResult,
+    Awaited<ReturnType<typeof enrichStreamConnectors>>,
+  ];
 
   capabilities.push(
     spaces.capability,

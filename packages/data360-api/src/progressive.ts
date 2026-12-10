@@ -125,8 +125,12 @@ const MAPPING_CONCURRENCY = 3;
 const RELATIONSHIP_CONCURRENCY = 3;
 /** Relationship rounds per advance before mapping/optional phases interleave again. */
 const RELATIONSHIP_DRAIN_MAX_ROUNDS = 10;
+/** Mapping pages drained per advance before relationship/optional phases interleave again. */
+const MAPPING_DRAIN_MAX_PAGES = MAPPING_CONCURRENCY * 10;
 /** Optional per-space tasks fetched per advance; the CLI layer bounds the rest. */
 const OPTIONAL_TASK_CONCURRENCY = 4;
+/** Optional task pages drained per advance before the next tick interleaves other work. */
+const OPTIONAL_DRAIN_MAX_PAGES = OPTIONAL_TASK_CONCURRENCY * 3;
 /**
  * Mapping discovery is one lookup per eligible DMO. Large orgs routinely have
  * more than 500 DMOs, so an old 500-query ceiling cut mappings off mid-org.
@@ -2061,6 +2065,7 @@ async function probeMissingExpectedTotals(
   options: AdvanceDiscoveryOptions,
 ): Promise<void> {
   if (!state.apiVersion || state.signal?.aborted) return;
+  const pending: Array<{ family: NonMappingFamily; path: string }> = [];
   for (const family of NON_MAPPING_FAMILIES) {
     const cursor = state.families[family];
     if (cursor.pageIndex === 0 || cursor.failed || cursor.expectedTotal !== null) continue;
@@ -2068,6 +2073,16 @@ async function probeMissingExpectedTotals(
     const path = buildExpectedCountPath(family, state.apiVersion);
     if (!path) continue;
     cursor.countProbeAttempts += 1;
+    pending.push({ family, path });
+  }
+  if (pending.length === 0) return;
+  // Probes are independent one-shot reads; fetch them concurrently and apply
+  // the outcomes in family order afterwards so totals, warnings and progress
+  // publishes keep the sequential pass's exact order.
+  type ProbeOutcome =
+    | { family: NonMappingFamily; ok: true; total: number | null; entries: number; hasMore: boolean; retried: boolean }
+    | { family: NonMappingFamily; ok: false; error: unknown };
+  const outcomes = await Promise.all(pending.map(async ({ family, path }): Promise<ProbeOutcome> => {
     try {
       const attempt = await withPageRetry(async () => {
         const raw = await state.cli.restGet(state.alias, path, { signal: state.signal });
@@ -2076,25 +2091,36 @@ async function probeMissingExpectedTotals(
       const decoded = attempt.value;
       const entries = extractCollection(decoded, family);
       const continuation = extractContinuation(decoded);
-      if (continuation.total !== null) {
+      return {
+        family, ok: true, total: continuation.total, entries: entries.length,
+        hasMore: continuation.hasMore, retried: attempt.retried,
+      };
+    } catch (error) {
+      return { family, ok: false, error };
+    }
+  }));
+  for (const outcome of outcomes) {
+    if (state.signal?.aborted) return;
+    const cursor = state.families[outcome.family];
+    if (outcome.ok) {
+      if (outcome.total !== null) {
         setExpectedTotal(
           state,
-          family,
+          outcome.family,
           cursor,
-          continuation.total,
+          outcome.total,
           'preflight',
-          entries.length,
-          continuation.hasMore,
+          outcome.entries,
+          outcome.hasMore,
         );
       }
-      if (attempt.retried) {
-        pushWarning(state, family, 'COUNT_PROBE_RETRY_SUCCEEDED',
+      if (outcome.retried) {
+        pushWarning(state, outcome.family, 'COUNT_PROBE_RETRY_SUCCEEDED',
           'The expected count was read after a bounded transient retry.', 'info');
       }
-    } catch (error) {
-      if (state.signal?.aborted) return;
-      pushWarning(state, family, 'COUNT_PROBE_FAILED',
-        `Expected count unavailable for ${family}; progress will use batch completion. ${safeErrorMessage(error)}`,
+    } else {
+      pushWarning(state, outcome.family, 'COUNT_PROBE_FAILED',
+        `Expected count unavailable for ${outcome.family}; progress will use batch completion. ${safeErrorMessage(outcome.error)}`,
         'info');
     }
     notifyProgress(state, options);
@@ -2295,39 +2321,87 @@ export async function advanceProgressiveDiscovery(
   // relationships behind primary pagination; they are numerous and would delay
   // the mapping results this change is meant to surface early.
   if (!stopped()) syncMappingTasks(state);
-  const tasks = stopped() ? [] : state.mappings.tasks
-    .filter((task) => !task.done && !task.failed)
-    .slice(0, primarySettled ? MAPPING_CONCURRENCY : 1);
-  if (tasks.length > 0) notifyProgress(state, options);
-  const taskResults = await Promise.all(tasks.map(async (task) => {
-    const result = await fetchMappingTaskPage(state, task);
-    notifyProgress(state, options);
-    return result;
-  }));
-  changedFlags.push(...taskResults);
+  // Drain a bounded number of mapping pages per advance with lane refill over
+  // the tasks queued above. Lookups enqueue only after this tick's core
+  // pages, so a full lane set cannot delay those pages; fetching just one
+  // wave would idle lanes until the slowest lookup lands, on every tick.
+  // The queue itself is not refilled mid-drain: candidates beyond the
+  // outstanding-query budget stay pending for the next poll, as before.
+  if (!stopped()) {
+    const inFlight = new Map<MappingTask, Promise<boolean>>();
+    let pages = 0;
+    let announced = false;
+    while (!stopped()) {
+      while (inFlight.size < MAPPING_CONCURRENCY && pages + inFlight.size < MAPPING_DRAIN_MAX_PAGES) {
+        const task = state.mappings.tasks.find((candidate) =>
+          !candidate.done && !candidate.failed && !inFlight.has(candidate));
+        if (!task) break;
+        if (!announced) {
+          notifyProgress(state, options);
+          announced = true;
+        }
+        inFlight.set(task, (async () => {
+          const result = await fetchMappingTaskPage(state, task);
+          notifyProgress(state, options);
+          return result;
+        })());
+      }
+      if (inFlight.size === 0) break;
+      const [doneTask, result] = await Promise.race(
+        [...inFlight.entries()].map(async ([task, promise]) => [task, await promise] as const),
+      );
+      inFlight.delete(doneTask);
+      pages += 1;
+      changedFlags.push(result);
+    }
+    if (inFlight.size > 0) {
+      changedFlags.push(...await Promise.all(inFlight.values()));
+    }
+  }
 
   if (primarySettled && !stopped()) {
     syncRelationshipTasks(state);
-    // Drain queued relationship lookups within this advance (bounded rounds
-    // so mapping/optional phases still interleave between ticks) instead of
+    // Drain queued relationship lookups within this advance instead of
     // pacing them one page per tick behind every other phase: a tick is
     // dominated by its slowest family fetch, which starved relationship
-    // completion for long stretches on large orgs. Rounds stop between
-    // pages on cancel/suspend/interrupt, and progress publishes after each
-    // page so the browser sees steady completion.
-    for (let round = 0; round < RELATIONSHIP_DRAIN_MAX_ROUNDS; round += 1) {
-      const relationshipTasks = state.relationshipQueries.tasks
-        .filter((task) => !task.done && !task.failed)
-        .slice(0, RELATIONSHIP_CONCURRENCY);
-      if (relationshipTasks.length === 0 || stopped() || state.relationshipQueries.degraded) break;
-      notifyProgress(state, options);
-      const relationshipResults = await Promise.all(relationshipTasks.map(async (task) => {
-        const result = await fetchRelationshipTaskPage(state, task);
-        notifyProgress(state, options);
-        return result;
-      }));
-      changedFlags.push(...relationshipResults);
+    // completion for long stretches on large orgs. The drain refills a lane
+    // the moment a page lands (earliest queued task first, progress
+    // publishing per page) instead of waiting for the slowest page in a
+    // round, and stops starting new pages on cancel/suspend/interrupt so
+    // mapping/optional phases still interleave between ticks. The page
+    // bound per advance is unchanged.
+    const maxPages = RELATIONSHIP_DRAIN_MAX_ROUNDS * RELATIONSHIP_CONCURRENCY;
+    const inFlight = new Map<RelationshipTask, Promise<boolean>>();
+    let pages = 0;
+    let announced = false;
+    while (!stopped() && !state.relationshipQueries.degraded) {
       syncRelationshipTasks(state);
+      while (inFlight.size < RELATIONSHIP_CONCURRENCY && pages + inFlight.size < maxPages) {
+        const task = state.relationshipQueries.tasks.find((candidate) =>
+          !candidate.done && !candidate.failed && !inFlight.has(candidate));
+        if (!task) break;
+        if (!announced) {
+          notifyProgress(state, options);
+          announced = true;
+        }
+        inFlight.set(task, (async () => {
+          const result = await fetchRelationshipTaskPage(state, task);
+          notifyProgress(state, options);
+          return result;
+        })());
+      }
+      if (inFlight.size === 0) break;
+      const [doneTask, result] = await Promise.race(
+        [...inFlight.entries()].map(async ([task, promise]) => [task, await promise] as const),
+      );
+      inFlight.delete(doneTask);
+      pages += 1;
+      changedFlags.push(result);
+    }
+    // Stopped (or degraded) mid-drain: pages already started settle on their
+    // own cursors exactly as they would have at a round boundary.
+    if (inFlight.size > 0) {
+      changedFlags.push(...await Promise.all(inFlight.values()));
     }
   }
 
@@ -2336,19 +2410,44 @@ export async function advanceProgressiveDiscovery(
   // An opt-out flip mid-flight takes effect here: no new chains, no fetches.
   if (primarySettled && state.options.includeOptionalFamilies && !stopped()) {
     syncOptionalTasks(state);
-    const activeTasks = OPTIONAL_FAMILIES.flatMap((family) =>
-      state.optionalFamilies[family].started
-        ? state.optionalFamilies[family].tasks
-          .filter((task) => !task.done && !task.failed)
-          .map((task) => ({ family, task }))
-        : []);
-    if (activeTasks.length > 0) notifyProgress(state, options);
-    const optionalResults = await Promise.all(activeTasks.slice(0, OPTIONAL_TASK_CONCURRENCY).map(async ({ family, task }) => {
-      const result = await fetchOptionalTaskPage(state, family, task);
-      notifyProgress(state, options);
-      return result;
-    }));
-    changedFlags.push(...optionalResults);
+    // Bounded refill drain like mappings/relationships: a lane starts the
+    // next optional page as soon as one lands instead of waiting for the
+    // slowest page in a wave. Selection keeps family order, and the loop
+    // rechecks the opt-out/stop state before starting each page, so a
+    // mid-flight flip-off (which marks tasks done) starts nothing new.
+    const inFlight = new Map<OptionalTask, Promise<boolean>>();
+    let pages = 0;
+    let announced = false;
+    while (!stopped() && state.options.includeOptionalFamilies) {
+      while (inFlight.size < OPTIONAL_TASK_CONCURRENCY && pages + inFlight.size < OPTIONAL_DRAIN_MAX_PAGES) {
+        const next = OPTIONAL_FAMILIES.flatMap((family) =>
+          state.optionalFamilies[family].started
+            ? state.optionalFamilies[family].tasks
+              .filter((task) => !task.done && !task.failed && !inFlight.has(task))
+              .map((task) => ({ family, task }))
+            : [])[0];
+        if (!next) break;
+        if (!announced) {
+          notifyProgress(state, options);
+          announced = true;
+        }
+        inFlight.set(next.task, (async () => {
+          const result = await fetchOptionalTaskPage(state, next.family, next.task);
+          notifyProgress(state, options);
+          return result;
+        })());
+      }
+      if (inFlight.size === 0) break;
+      const [doneTask, result] = await Promise.race(
+        [...inFlight.entries()].map(async ([task, promise]) => [task, await promise] as const),
+      );
+      inFlight.delete(doneTask);
+      pages += 1;
+      changedFlags.push(result);
+    }
+    if (inFlight.size > 0) {
+      changedFlags.push(...await Promise.all(inFlight.values()));
+    }
   }
 
   const changed = changedFlags.some(Boolean) || enrichmentChanged;
