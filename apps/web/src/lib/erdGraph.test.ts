@@ -277,6 +277,10 @@ describe('ERD graph model', () => {
     expect(erdConnectedApiNames({
       ...demoInventory, relationships: [], mappings: [], dataTransforms: [],
     }).size).toBe(0);
+    // View-relative: restricted to one endpoint, its connections to objects
+    // outside the subset do not count.
+    expect(erdConnectedApiNames(demoInventory, new Set(['account_dmo__dlm'])).size).toBe(0);
+    expect(erdConnectedApiNames(demoInventory, new Set(['account_dmo__dlm', 'order_dmo__dlm'])).size).toBeGreaterThan(0);
   });
 
   it('narrows to the strict API-name family subset with only internal edges', () => {

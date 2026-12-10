@@ -518,23 +518,35 @@ export function narrowErdGraphByNamePattern(graph: ErdGraph, filter: NamePattern
  * transform inputs/outputs. This is the raw-inventory counterpart of the
  * built graph's connectionCount, used by the connected-only narrowing
  * before any layout runs.
+ *
+ * With `withinApiNames` (lower-cased), only connections whose both ends are
+ * in the set count — i.e. connected *within the current subset*, matching
+ * the Lineage connected filter's view-relative semantics.
  */
-export function erdConnectedApiNames(inventory: InventorySnapshot): Set<string> {
+export function erdConnectedApiNames(
+  inventory: InventorySnapshot,
+  withinApiNames?: ReadonlySet<string>,
+): Set<string> {
   const connected = new Set<string>();
-  const add = (apiName: string | null | undefined) => {
-    if (apiName) connected.add(apiName.trim().toLowerCase());
+  const key = (apiName: string) => apiName.trim().toLowerCase();
+  const addPair = (left: string | null | undefined, right: string | null | undefined) => {
+    if (!left || !right) return;
+    if (withinApiNames && (!withinApiNames.has(key(left)) || !withinApiNames.has(key(right)))) return;
+    connected.add(key(left));
+    connected.add(key(right));
   };
   for (const relationship of inventory.relationships) {
-    add(relationship.source);
-    add(relationship.target);
+    addPair(relationship.source, relationship.target);
   }
   for (const mapping of inventory.mappings) {
-    add(mapping.sourceObject);
-    add(mapping.targetObject);
+    addPair(mapping.sourceObject, mapping.targetObject);
   }
   for (const transform of inventory.dataTransforms) {
-    for (const input of transform.inputs ?? []) add(input);
-    for (const output of transform.outputs ?? []) add(output);
+    const inputs = (transform.inputs ?? []).filter((name) => !withinApiNames || withinApiNames.has(key(name)));
+    const outputs = (transform.outputs ?? []).filter((name) => !withinApiNames || withinApiNames.has(key(name)));
+    if (inputs.length === 0 || outputs.length === 0) continue;
+    for (const input of inputs) connected.add(key(input));
+    for (const output of outputs) connected.add(key(output));
   }
   return connected;
 }

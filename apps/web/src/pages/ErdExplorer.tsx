@@ -42,6 +42,7 @@ import type { Page } from '../navigation.ts';
 import {
   applyErdPositions,
   buildErdGraph,
+  erdConnectedApiNames,
   countErdCardinalities,
   erdMinimapNodeColor,
   exceedsErdSoftLimit,
@@ -68,6 +69,7 @@ import {
 } from '../lib/graphNameFilter.ts';
 import type { NamePatternFilter } from '../lib/graphNameFilter.ts';
 import { NamePatternFilterControl } from '../components/NamePatternFilterControl.tsx';
+import { ConnectedOnlyToggle } from '../components/ConnectedOnlyToggle.tsx';
 import { clearErdViewState, loadErdViewState, saveErdViewState } from '../lib/erdPreferences.ts';
 import type { ErdViewState } from '../lib/erdPreferences.ts';
 import { mergeSavedPositions } from '../lib/preferences.ts';
@@ -153,6 +155,7 @@ function ErdExplorerView({
   // Session-only by design (like the guard Data Space and Find search): a
   // persisted pattern could make a later visit look like an empty org.
   const [nameFilter, setNameFilter] = useState<NamePatternFilter>(DEFAULT_NAME_PATTERN_FILTER);
+  const [connectedOnly, setConnectedOnly] = useState(false);
   const [direction, setDirection] = useState<ErdLayoutDirection>(initial.direction);
   const [sortMode, setSortMode] = useState<ErdSortMode>(initial.sortMode);
   const [grid, setGrid] = useState(initial.grid);
@@ -225,6 +228,16 @@ function ErdExplorerView({
       dmos = dmos.filter((object) => matchesNamePattern(object.apiName, nameFilter));
     }
     const afterPatternCount = dlos.length + dmos.length;
+    let afterConnectedCount = afterPatternCount;
+    if (connectedOnly) {
+      // View-relative (like Lineage): connected within the space+pattern
+      // subset being drawn, not merely somewhere in the org.
+      const subsetNames = new Set([...dlos, ...dmos].map((object) => object.apiName.toLowerCase()));
+      const connectedNames = erdConnectedApiNames(inventory, subsetNames);
+      dlos = dlos.filter((object) => connectedNames.has(object.apiName.toLowerCase()));
+      dmos = dmos.filter((object) => connectedNames.has(object.apiName.toLowerCase()));
+      afterConnectedCount = dlos.length + dmos.length;
+    }
     // The guard panel suggests searching to narrow the view; while guarded,
     // a search must actually narrow the drawn subset to its matches instead
     // of merely dimming a canvas that never mounts.
@@ -242,11 +255,12 @@ function ErdExplorerView({
       typeCount,
       afterSpaceCount,
       afterPatternCount,
+      afterConnectedCount,
       narrowedCount,
       suggestions,
       guardSkipped: overLimit && exceedsErdSoftLimit(narrowedCount),
     };
-  }, [inventory, objectType, guardDataSpace, nameFilter, search, drawAllAnyway]);
+  }, [inventory, objectType, guardDataSpace, nameFilter, connectedOnly, search, drawAllAnyway]);
 
   const graph = useMemo(
     () => (narrowed.guardSkipped
@@ -271,6 +285,44 @@ function ErdExplorerView({
     && narrowed.narrowedCount === 0;
   const erdNamePatternMiss = isNamePatternActive(nameFilter) && narrowed.afterPatternCount === 0
     && narrowed.typeCount > 0;
+  const erdConnectedMiss = connectedOnly && narrowed.afterPatternCount > 0
+    && narrowed.narrowedCount === 0 && narrowed.typeCount > 0;
+  // Per-space counts for the guard select: what selecting a space draws,
+  // which includes objects with no Data Space (they always stay visible).
+  const guardSpaceCounts = useMemo(() => {
+    let spaceless = 0;
+    const perSpace = new Map<string, number>();
+    for (const object of [...(objectType === 'dmo' ? [] : inventory.dlos), ...(objectType === 'dlo' ? [] : inventory.dmos)]) {
+      if (!object.dataSpace) spaceless += 1;
+      else perSpace.set(object.dataSpace, (perSpace.get(object.dataSpace) ?? 0) + 1);
+    }
+    return { spaceless, perSpace };
+  }, [inventory, objectType]);
+
+  // Fit-after-narrow: narrowing changes the drawn subset's coordinates, so
+  // a viewport framed for the full graph can leave the subset tiny or
+  // off-screen. Discrete changes (clear, toggles, Enter, guard lifting)
+  // reframe; typing a pattern does not, so the viewport never jumps
+  // mid-keystroke.
+  const fitDrawnView = useCallback(() => {
+    if (showGuardPanel) return;
+    requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
+  }, [flow, showGuardPanel]);
+  const prevShowGuardPanelRef = useRef(showGuardPanel);
+  useEffect(() => {
+    const wasShowing = prevShowGuardPanelRef.current;
+    prevShowGuardPanelRef.current = showGuardPanel;
+    if (wasShowing && !showGuardPanel) fitDrawnView();
+  }, [showGuardPanel, fitDrawnView]);
+  const handleNameFilterChange = (next: NamePatternFilter) => {
+    const wasActive = isNamePatternActive(nameFilter);
+    setNameFilter(next);
+    if (wasActive && !isNamePatternActive(next)) fitDrawnView();
+  };
+  const handleConnectedOnlyChange = (next: boolean) => {
+    setConnectedOnly(next);
+    fitDrawnView();
+  };
   const erdLoading = objectType === 'dlo'
     ? isFamilyLoading(inventory, 'dlos')
     : objectType === 'dmo'
@@ -436,6 +488,7 @@ function ErdExplorerView({
       }
       setSearch('');
       setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
+      setConnectedOnly(false);
       // A guard Data Space (or the >150 guard) can keep the target off the
       // mounted canvas even though it exists in the graph; widen both so
       // the pending focus can actually resolve.
@@ -583,6 +636,7 @@ function ErdExplorerView({
     setDrawAllAnyway(false);
     setGuardDataSpace('all');
     setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
+    setConnectedOnly(false);
     setDirection('LR');
     setSortMode('connected');
     setGrid(true);
@@ -778,7 +832,7 @@ function ErdExplorerView({
               ? [...(objectType === 'dmo' ? [] : inventory.dlos), ...(objectType === 'dlo' ? [] : inventory.dmos)]
                 .map((object) => object.label ?? object.apiName)
               : graph.nodes.map((node) => node.data.label)
-            ).map((label, index) => <option key={`${label}-${index}`} value={label} />)}
+            ).slice(0, 200).map((label, index) => <option key={`${label}-${index}`} value={label} />)}
           </datalist>
           {search ? (
             <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-ink-faint">
@@ -790,9 +844,20 @@ function ErdExplorerView({
         <NamePatternFilterControl
           idPrefix="erd-toolbar"
           filter={nameFilter}
-          onChange={setNameFilter}
+          onChange={handleNameFilterChange}
           matchCount={namePatternMatchCount}
           totalCount={narrowed.afterSpaceCount}
+          onEnter={fitDrawnView}
+          belowStatus={connectedOnly && narrowed.afterConnectedCount < narrowed.afterPatternCount ? (
+            <span className="text-xs text-ink-soft">
+              {narrowed.afterPatternCount - narrowed.afterConnectedCount} unconnected hidden
+            </span>
+          ) : undefined}
+        />
+        <ConnectedOnlyToggle
+          id="erd-connected-only"
+          checked={connectedOnly}
+          onChange={handleConnectedOnlyChange}
         />
 
         <label className="flex items-center gap-2 text-xs text-ink-soft">
@@ -895,6 +960,8 @@ function ErdExplorerView({
               <EmptyState
                 title={erdNamePatternMiss
                   ? `No API names match “${nameFilter.value.trim()}”`
+                  : erdConnectedMiss
+                  ? 'No connected objects'
                   : erdSearchMiss
                   ? `No objects match “${search.trim()}”`
                   : erdLoading
@@ -906,6 +973,8 @@ function ErdExplorerView({
                         : 'No data model objects available'}
                 description={erdNamePatternMiss
                   ? `${describeNamePatternFilter(nameFilter)} in this view. Try a different pattern, or clear it to return to all ${narrowed.typeCount} objects.`
+                  : erdConnectedMiss
+                  ? 'Every object matching these filters is unconnected. Turn off Connected only to see them.'
                   : erdSearchMiss
                   ? 'Try a different search, or clear it to return to the full list.'
                   : erdLoading
@@ -922,6 +991,14 @@ function ErdExplorerView({
                     onClick={() => setNameFilter({ ...nameFilter, value: '' })}
                   >
                     Clear name filter
+                  </button>
+                ) : erdConnectedMiss ? (
+                  <button
+                    type="button"
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                    onClick={() => setConnectedOnly(false)}
+                  >
+                    Show all objects
                   </button>
                 ) : undefined}
               />
@@ -943,18 +1020,33 @@ function ErdExplorerView({
                   >
                     <option value="all">All Data Spaces</option>
                     {guardSpaces.map((space) => (
-                      <option key={space} value={space}>{space}</option>
+                      <option key={space} value={space}>
+                        {space} ({(guardSpaceCounts.perSpace.get(space) ?? 0) + guardSpaceCounts.spaceless})
+                      </option>
                     ))}
                   </select>
                 </label>
                 <NamePatternFilterControl
                   idPrefix="erd-guard"
                   filter={nameFilter}
-                  onChange={setNameFilter}
+                  onChange={handleNameFilterChange}
                   matchCount={namePatternMatchCount}
                   totalCount={narrowed.afterSpaceCount}
                   suggestions={namePrefixSuggestions}
+                  onEnter={fitDrawnView}
+                  belowStatus={connectedOnly && narrowed.afterConnectedCount < narrowed.afterPatternCount ? (
+                    <span className="text-xs text-ink-soft">
+                      {narrowed.afterPatternCount - narrowed.afterConnectedCount} unconnected hidden
+                    </span>
+                  ) : undefined}
                 />
+                <div className="flex justify-center">
+                  <ConnectedOnlyToggle
+                    id="erd-guard-connected-only"
+                    checked={connectedOnly}
+                    onChange={handleConnectedOnlyChange}
+                  />
+                </div>
                 <div>
                   <button
                     type="button"

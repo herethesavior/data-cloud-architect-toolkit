@@ -50,6 +50,7 @@ import {
   applyLineagePositions,
   buildLineageFlow,
   exceedsLineageSoftLimit,
+  filterLineageGraphToConnected,
   getLineagePositions,
   lineageMinimapNodeColor,
   lineageNodeMatchesSearch,
@@ -59,10 +60,12 @@ import {
   DEFAULT_NAME_PATTERN_FILTER,
   describeNamePatternFilter,
   isNamePatternActive,
+  matchesNamePattern,
   suggestNamePrefixes,
 } from '../lib/graphNameFilter.ts';
 import type { NamePatternFilter } from '../lib/graphNameFilter.ts';
 import { NamePatternFilterControl } from '../components/NamePatternFilterControl.tsx';
+import { ConnectedOnlyToggle } from '../components/ConnectedOnlyToggle.tsx';
 import type { LineageFlowEdge, LineageFlowNode } from '../lib/lineageGraph.ts';
 import {
   familiesForFocusKind,
@@ -191,6 +194,8 @@ function DataLineageExplorerView({
   // Session-only by design (mirrors the ERD guard): a persisted pattern could
   // make a later visit look empty. The guard opt-in is session-only too.
   const [nameFilter, setNameFilter] = useState<NamePatternFilter>(DEFAULT_NAME_PATTERN_FILTER);
+  const [keepPaths, setKeepPaths] = useState(false);
+  const [connectedOnly, setConnectedOnly] = useState(false);
   const [drawAllAnyway, setDrawAllAnyway] = useState(false);
   const [message, setMessage] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -229,16 +234,90 @@ function DataLineageExplorerView({
   }, [discoveryRunning, dataSpace, fullGraph.dataSpaces]);
   const patternBaseGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds: effectiveKinds, confidences, dataSpace: activeDataSpace }),
     [fullGraph, effectiveKinds, confidences, activeDataSpace]);
-  const visibleGraph = useMemo(
-    () => narrowLineageGraphByNamePattern(patternBaseGraph, nameFilter),
+  const patternMatchCount = useMemo(
+    () => patternBaseGraph.nodes.filter((node) => matchesNamePattern(node.apiName, nameFilter)).length,
     [patternBaseGraph, nameFilter],
   );
+  const patternNarrowedGraph = useMemo(
+    () => narrowLineageGraphByNamePattern(patternBaseGraph, nameFilter, { keepPathsBetweenMatches: keepPaths }),
+    [patternBaseGraph, nameFilter, keepPaths],
+  );
+  const visibleGraph = useMemo(
+    () => (connectedOnly ? filterLineageGraphToConnected(patternNarrowedGraph) : patternNarrowedGraph),
+    [patternNarrowedGraph, connectedOnly],
+  );
+  const pathStepCount = patternNarrowedGraph.nodes.length - patternMatchCount;
+  // Per-space counts for the Data Space selects: what selecting a space
+  // draws, which includes steps with no Data Space (they stay visible).
+  const dataSpaceCounts = useMemo(() => {
+    let spaceless = 0;
+    const perSpace = new Map<string, number>();
+    for (const node of fullGraph.nodes) {
+      if (!node.dataSpace) spaceless += 1;
+      else perSpace.set(node.dataSpace, (perSpace.get(node.dataSpace) ?? 0) + 1);
+    }
+    return { spaceless, perSpace };
+  }, [fullGraph]);
+  const spaceOptionLabel = (space: string) =>
+    `${space} (${(dataSpaceCounts.perSpace.get(space) ?? 0) + dataSpaceCounts.spaceless})`;
   // Large-graph guard, mirroring the ERD: above the soft limit the canvas is
   // not mounted (and dagre does not run on the full graph) until the view is
   // narrowed or the user opts in for this session. Auto-hidden optional
   // kinds usually keep the visible count under the limit; when core kinds
   // alone exceed it, this panel is the backstop.
   const showLineageGuard = !drawAllAnyway && exceedsLineageSoftLimit(visibleGraph.nodes.length);
+
+  // Fit-after-narrow, mirroring the ERD: discrete narrowing changes
+  // (clear, toggles, Enter, guard lifting) reframe the canvas on the drawn
+  // subset; typing a pattern does not, so the viewport never jumps
+  // mid-keystroke.
+  const fitDrawnView = useCallback(() => {
+    if (showLineageGuard) return;
+    requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
+  }, [flow, showLineageGuard]);
+  const prevShowGuardRef = useRef(showLineageGuard);
+  useEffect(() => {
+    const wasShowing = prevShowGuardRef.current;
+    prevShowGuardRef.current = showLineageGuard;
+    if (wasShowing && !showLineageGuard) fitDrawnView();
+  }, [showLineageGuard, fitDrawnView]);
+  const handleNameFilterChange = (next: NamePatternFilter) => {
+    const wasActive = isNamePatternActive(nameFilter);
+    setNameFilter(next);
+    if (wasActive && !isNamePatternActive(next)) fitDrawnView();
+  };
+  const handleKeepPathsChange = (next: boolean) => {
+    setKeepPaths(next);
+    fitDrawnView();
+  };
+  const handleConnectedOnlyChange = (next: boolean) => {
+    setConnectedOnly(next);
+    fitDrawnView();
+  };
+  const pathsToggle = isNamePatternActive(nameFilter) ? (
+    <>
+      <label className="flex items-center gap-2 text-xs text-ink-soft">
+        <input
+          type="checkbox"
+          checked={keepPaths}
+          onChange={(event) => handleKeepPathsChange(event.target.checked)}
+          className="size-4 accent-brand"
+          aria-label="Keep paths between matches"
+        />
+        Keep paths between matches
+      </label>
+      {keepPaths && pathStepCount > 0 ? (
+        <span className="text-xs text-ink-soft">
+          +<span className="tabular-nums">{pathStepCount}</span> path step{pathStepCount === 1 ? '' : 's'} kept
+        </span>
+      ) : null}
+      {connectedOnly && patternNarrowedGraph.nodes.length > visibleGraph.nodes.length ? (
+        <span className="text-xs text-ink-soft">
+          {patternNarrowedGraph.nodes.length - visibleGraph.nodes.length} unconnected hidden
+        </span>
+      ) : null}
+    </>
+  ) : undefined;
   const namePrefixSuggestions = useMemo(
     () => suggestNamePrefixes(patternBaseGraph.nodes.map((node) => node.apiName)),
     [patternBaseGraph],
@@ -411,6 +490,8 @@ function DataLineageExplorerView({
       setDataSpace(null);
       setSearch('');
       setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
+      setKeepPaths(false);
+      setConnectedOnly(false);
       // A guarded (too-large) canvas can keep the target off screen even
       // though it exists; opt in for this session so focus can resolve.
       // Decide from the widened (full) graph, not the current guard state:
@@ -549,6 +630,8 @@ function DataLineageExplorerView({
     setMinimap(true);
     setSearch('');
     setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
+    setKeepPaths(false);
+    setConnectedOnly(false);
     setDrawAllAnyway(false);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
@@ -745,7 +828,7 @@ function DataLineageExplorerView({
               value={activeDataSpace ?? ''}
             >
               <option value="">All spaces</option>
-              {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{space}</option>)}
+              {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
             </select>
           </label>
         ) : null}
@@ -753,9 +836,16 @@ function DataLineageExplorerView({
         <NamePatternFilterControl
           idPrefix="lineage-toolbar"
           filter={nameFilter}
-          onChange={setNameFilter}
-          matchCount={visibleGraph.nodes.length}
+          onChange={handleNameFilterChange}
+          matchCount={patternMatchCount}
           totalCount={patternBaseGraph.nodes.length}
+          onEnter={fitDrawnView}
+          belowStatus={pathsToggle}
+        />
+        <ConnectedOnlyToggle
+          id="lineage-connected-only"
+          checked={connectedOnly}
+          onChange={handleConnectedOnlyChange}
         />
 
         <label className="flex items-center gap-2 text-xs text-ink-soft">
@@ -873,6 +963,20 @@ function DataLineageExplorerView({
                     </span>
                   )}
                 />
+              ) : connectedOnly && patternNarrowedGraph.nodes.length > 0 ? (
+                <EmptyState
+                  title="No connected steps"
+                  description="Every step matching these filters is unconnected. Turn off Connected only to see them."
+                  icon="route"
+                  action={(
+                    <span className="flex flex-wrap justify-center gap-2">
+                      <Button variant="secondary" onClick={() => setConnectedOnly(false)}>
+                        Show all steps
+                      </Button>
+                      <Button variant="secondary" onClick={handleReset}>Reset view</Button>
+                    </span>
+                  )}
+                />
               ) : (
                 <EmptyState
                   title="No lineage steps match these filters"
@@ -899,18 +1003,27 @@ function DataLineageExplorerView({
                       value={activeDataSpace ?? ''}
                     >
                       <option value="">All spaces</option>
-                      {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{space}</option>)}
+                      {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
                     </select>
                   </label>
                 ) : null}
                 <NamePatternFilterControl
                   idPrefix="lineage-guard"
                   filter={nameFilter}
-                  onChange={setNameFilter}
-                  matchCount={visibleGraph.nodes.length}
+                  onChange={handleNameFilterChange}
+                  matchCount={patternMatchCount}
                   totalCount={patternBaseGraph.nodes.length}
                   suggestions={namePrefixSuggestions}
+                  onEnter={fitDrawnView}
+                  belowStatus={pathsToggle}
                 />
+                <div className="flex justify-center">
+                  <ConnectedOnlyToggle
+                    id="lineage-guard-connected-only"
+                    checked={connectedOnly}
+                    onChange={handleConnectedOnlyChange}
+                  />
+                </div>
                 <p className="text-[11px] text-ink-faint">
                   Step-type toggles above the canvas also narrow the view.
                 </p>
