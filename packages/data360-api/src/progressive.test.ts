@@ -2022,4 +2022,132 @@ describe('progressive discovery', () => {
       expect.objectContaining({ code: 'DISCOVERY_INTERRUPTED' }),
     ]));
   });
+
+  it('fetches missing expected counts concurrently, applying them in family order', async () => {
+    const dloProbePath = buildExpectedCountPath('dlos', '65.0')!;
+    const streamProbePath = buildExpectedCountPath('data-streams', '65.0')!;
+    const records = Array.from({ length: 8 }, (_, index) => ({
+      apiName: `Unknown_Total_DLO_${String(index + 1).padStart(3, '0')}__dll`,
+      fields: [],
+    }));
+    const cli = fakeCli({
+      [dloPath]: JSON.stringify({ records, pagination: { pageToken: '2' } }),
+      [`${dloPath}&pageToken=2`]: JSON.stringify({ records: [] }),
+      [`${base}/data-streams?limit=10`]: JSON.stringify({
+        dataStreams: [{ name: 'Account_Stream', dataLakeObjectInfo: { name: 'Account_DLO__dll' } }],
+      }),
+    });
+    const probePaths = [dloProbePath, streamProbePath];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const probeCalls: string[] = [];
+    const inner = cli.restGet.bind(cli);
+    cli.restGet = async (alias, path, options) => {
+      const probe = probePaths.includes(path);
+      if (probe) {
+        probeCalls.push(path);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+      }
+      try {
+        if (probe) await new Promise((resolve) => setTimeout(resolve, 10));
+        return inner(alias, path, options);
+      } finally {
+        if (probe) inFlight -= 1;
+      }
+    };
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+
+    // Sequential probes could never be in flight together.
+    expect(maxInFlight).toBeGreaterThanOrEqual(2);
+    expect(probeCalls.filter((path) => path === dloProbePath)).toHaveLength(1);
+    expect(probeCalls.filter((path) => path === streamProbePath)).toHaveLength(1);
+  });
+
+  it('starts the next mapping lookup as soon as a lane frees during an advance', async () => {
+    const names = Array.from({ length: 4 }, (_, index) => `Refill_${index}__dlm`);
+    const mappingPaths = names.map((name) => buildMappingPath(name, '65.0', 'default'));
+    const overrides: Record<string, string> = {
+      [dmoPath]: JSON.stringify({
+        records: names.map((apiName) => ({
+          apiName, label: apiName, isCustom: true, dataSpace: 'default', fields: [],
+        })),
+      }),
+    };
+    names.forEach((name, index) => {
+      overrides[mappingPaths[index]!] = JSON.stringify({
+        records: [{
+          apiName: `Map_${index}`,
+          sourceObject: `Dlo_${index}__dll`,
+          targetObject: name,
+          fieldMappings: [{ sourceField: 'Id', targetField: 'Id' }],
+        }],
+      });
+    });
+    const cli = fakeCli(overrides);
+    let release!: (value: string) => void;
+    const blocked = new Promise<string>((resolve) => { release = resolve; });
+    const started: string[] = [];
+    const inner = cli.restGet.bind(cli);
+    cli.restGet = async (alias, path, options) => {
+      if (mappingPaths.includes(path)) started.push(path);
+      if (path === mappingPaths[0]) return blocked;
+      return inner(alias, path, options);
+    };
+    const pending = createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    // A wave-barrier implementation would not start the fourth lookup until
+    // the blocked first lookup finishes.
+    await vi.waitFor(() => expect(started).toContain(mappingPaths[3]));
+    release(overrides[mappingPaths[0]!]!);
+    const state = await pending;
+
+    expect(progressiveSnapshot(state).mappings).toHaveLength(4);
+    for (const path of mappingPaths) {
+      expect(started.filter((candidate) => candidate === path)).toHaveLength(1);
+    }
+  });
+
+  it('starts the next relationship lookup as soon as a lane frees during the drain', async () => {
+    const names = Array.from({ length: 4 }, (_, index) => `Refill_${index}__dlm`);
+    const relationshipPaths = names.map((name) => buildDmoRelationshipsPath(name, '65.0', 'default'));
+    const overrides: Record<string, string> = {
+      [dloPath]: JSON.stringify({ records: [{ apiName: 'Only_DLO__dll', fields: [] }] }),
+      [dmoPath]: JSON.stringify({
+        records: names.map((apiName) => ({
+          apiName, label: apiName, isCustom: true, dataSpace: 'default', fields: [],
+        })),
+      }),
+    };
+    names.forEach((name, index) => {
+      overrides[buildMappingPath(name, '65.0', 'default')] = JSON.stringify({
+        records: [{
+          apiName: `Map_${index}`,
+          sourceObject: `Dlo_${index}__dll`,
+          targetObject: name,
+          fieldMappings: [{ sourceField: 'Id', targetField: 'Id' }],
+        }],
+      });
+    });
+    const cli = fakeCli(overrides);
+    let release!: (value: string) => void;
+    const blocked = new Promise<string>((resolve) => { release = resolve; });
+    const started: string[] = [];
+    const inner = cli.restGet.bind(cli);
+    cli.restGet = async (alias, path, options) => {
+      if (relationshipPaths.includes(path)) started.push(path);
+      if (path === relationshipPaths[0]) return blocked;
+      return inner(alias, path, options);
+    };
+    const pending = createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await vi.waitFor(() => expect(started).toContain(relationshipPaths[3]));
+    release('');
+    const state = await pending;
+    await drain(state);
+
+    for (const path of relationshipPaths) {
+      expect(started.filter((candidate) => candidate === path)).toHaveLength(1);
+    }
+    expect(progressiveSnapshot(state).progress?.state).toBe('complete');
+  });
 });
