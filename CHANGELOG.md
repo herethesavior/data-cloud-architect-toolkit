@@ -25,6 +25,15 @@ by release train rather than by individual unpublished versions.
   the operation drains the progressive session to completion (#105). Prepared
   version bumps: app packages 0.2.5, bridge 0.4.5 (tags pending).
 
+### Removed
+
+- The `inventory.get` relay operation, the web's all-at-once fallback, and the
+  local `GET .../inventory` route (#104 stage 2). Every published bridge since
+  0.1.5 supports session-based loading (verified against the published npm
+  bundles); bridges ≤0.1.4, published for a few hours on 2026-11-18, now
+  receive a clear "update your bridge" error (`BRIDGE_TOO_OLD`) instead of a
+  load. Ships in the same untagged 0.2.5 / bridge 0.4.5 bump.
+
 ### Performance
 
 - Lane-refill scheduling instead of batch barriers in both discovery engines

@@ -7,7 +7,7 @@ import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
 import { createInventoryProgressReporter, familyScope, formatDuration } from '../bridge-logging.ts';
 import { clearDiscoverySessions, getDiscoverySession, startDiscoverySession } from '../discovery-sessions.ts';
 import type { AppState } from '../state.ts';
-import { hasSessionToken, requireSessionToken } from '../security.ts';
+import { requireSessionToken } from '../security.ts';
 import { sendRouteError } from './shared.ts';
 
 const ORGS_CACHE_TTL_MS = 60_000;
@@ -81,8 +81,8 @@ const INVENTORY_DRAIN_MAX_SESSIONS = 3;
  * Wait for a discovery session to settle and return its final snapshot. The
  * session runner is the only driver of the state machine; this just polls
  * the snapshot it publishes per page, so a caller that needs the finished
- * inventory (the `inventory.get` fallback and cold-cache transform detail)
- * shares one load with every other consumer instead of running a second
+ * inventory (cold-cache transform detail) shares one load with every other
+ * consumer instead of running a second
  * engine for the same org. The cache is maintained by the session publish
  * path (partial-aware), so no separate cache write happens here.
  */
@@ -280,49 +280,6 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       }
       return state.mode === 'demo' ? found : state.cli.displayOrg(alias);
     } catch (error) {
-      return sendRouteError(reply, error);
-    }
-  });
-
-  app.get('/api/orgs/:alias/inventory', async (request, reply) => {
-    let startedAt: number | null = null;
-    let startedAlias: string | null = null;
-    try {
-      const alias = validateAlias((request.params as { alias: string }).alias);
-      const org = await findOrg(state, alias);
-      if (!org) {
-        return reply.code(404).send({ error: { code: 'ORG_NOT_FOUND', message: 'Org alias is not authenticated.' } });
-      }
-      const query = request.query as { refresh?: string };
-      const force = query.refresh === '1' || query.refresh === 'true';
-      // An <img> or fetch from another page can reach a loopback GET without a
-      // token. Force-refresh spawns slow CLI processes, so require the token.
-      if (force && !hasSessionToken(state.config, request.headers['x-dcat-token'])) {
-        return reply.code(401).send({
-          error: { code: 'INVALID_SESSION_TOKEN', message: 'Inventory refresh requires a session token.' },
-        });
-      }
-      startedAt = Date.now();
-      startedAlias = alias;
-      state.logger?.info('inventory loading started', { alias, families: 'all' });
-      const inventory = await resolveInventory(state, org, force);
-      if (inventory.progress) {
-        reportInventory(state, alias, inventory, startedAt);
-      } else {
-        state.logger?.info('inventory loading finished state=complete', {
-          alias,
-          duration: formatDuration(Date.now() - startedAt),
-        });
-      }
-      return inventory;
-    } catch (error) {
-      if (startedAt !== null) {
-        state.logger?.warn('inventory loading failed', {
-          alias: startedAlias ?? undefined,
-          duration: formatDuration(Date.now() - startedAt),
-          error: safeErrorMessage(error),
-        });
-      }
       return sendRouteError(reply, error);
     }
   });

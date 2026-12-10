@@ -329,10 +329,6 @@ function resultFor(state: HostedState, operation: RelayOperation): unknown {
       if (!state.orgs.some((entry) => entry.alias === org.alias)) state.orgs = [...state.orgs, org];
       return org;
     }
-    case 'inventory.get': {
-      const snapshot = state.inventories[operation.alias] ?? liveInventory(demoOrgs[0]!, 'Live Account DLO');
-      return stripOptionalFamiliesForOldBridge(snapshot, state.agentVersion);
-    }
     case 'inventory.start': {
       const scripted = state.inventorySequence?.[0];
       const snapshot = stripOptionalFamiliesForOldBridge(

@@ -124,6 +124,11 @@ const codeCopy: Record<string, UserError> = {
     hint: 'Open Org Connections, create a new pairing code, and run the setup command again.',
     recovery: 'connect',
   },
+  BRIDGE_TOO_OLD: {
+    message: 'Your bridge or local connector is too old to load inventory.',
+    hint: 'Update it to the latest version, then try again. Org Connections shows which version is running.',
+    recovery: 'connect',
+  },
   BRIDGE_NOT_CONNECTED: {
     message: 'The bridge is not connected.',
     hint: 'Open Org Connections and run the bridge setup command shown there.',

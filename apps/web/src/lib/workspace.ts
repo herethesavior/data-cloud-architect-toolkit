@@ -93,7 +93,7 @@ export function invalidateDiagnosticsState(queryClient: QueryClient): void {
 /**
  * Bridge changes affect setup, diagnostics, and cached inventory, but must not
  * re-enqueue `org.list`: a pairing refresh could then slip between `org.connect`
- * and the first `inventory.get`. Active observers refetch immediately; inactive
+ * and the first inventory load. Active observers refetch immediately; inactive
  * views are marked stale and refetch when opened.
  */
 export function invalidateBridgeState(queryClient: QueryClient): void {
