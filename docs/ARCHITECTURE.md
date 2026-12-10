@@ -94,7 +94,7 @@ flowchart LR
 2. `apps/local-connector/src/app.ts` registers routes for health, session, compatibility, orgs, and transforms. `apps/local-connector/src/security.ts` binds to loopback and validates Host and Origin.
 3. `apps/local-connector/src/state.ts` holds connector state and discovery sessions (`discovery-sessions.ts`). Salesforce CLI calls are serialized because the CLI shares auth/config state.
 4. `packages/salesforce-cli/src/run.ts` spawns fixed commands with an argument array and `shell: false`. It resolves the Windows `sf.cmd` shim to its Node entry point so the same code works cross-platform. `redact.ts` strips tokens and noisy update output before results leave the connector.
-5. `packages/data360-api/src/discover.ts` and `progressive.ts` probe families independently. `pagination.ts` follows Salesforce `nextPageUrl` values and reads measured offset pages (DMOs 25 rows) where no continuation cursor exists; oversized pages step down a fixed ladder instead of failing the family. `connectors.ts` resolves connector and connection labels; `transforms.ts` fetches lazy transform detail through three allowlisted GET candidates.
+5. `packages/data360-api/src/progressive.ts` is the single discovery engine: the session API drives it incrementally in both modes, and the `inventory.get` fallback (older bridges/connectors) and the local `GET .../inventory` route drain the same session to completion instead of running a second engine. `discover.ts` keeps only shared primitives — the paginated collection reader also used for transform run history, transient-failure classification, and snapshot validation. `pagination.ts` follows Salesforce `nextPageUrl` values and reads measured offset pages (DMOs 25 rows) where no continuation cursor exists; oversized pages step down a fixed ladder instead of failing the family. `connectors.ts` resolves connector and connection labels; `transforms.ts` fetches lazy transform detail through three allowlisted GET candidates.
 6. The browser receives snapshots through `apps/web/src/lib/api.ts`. `useInventory.ts` merges partial results into an IndexedDB-backed React Query cache so rows appear as batches arrive.
 
 Local mode deliberately has no bridge pairing step. The browser and connector share a loopback origin, the connector validates Host and Origin and issues a per-run session token from `/api/session`, and starting `npm start` is the trust decision. Pairing in hosted mode exists for a different boundary: a remote Worker must bind one outbound agent to one browser session. The local connector logs org, inventory, transform, and CLI operations to its terminal with the same bounded inventory reporter as the bridge, so `npm start` previews those calls without a separate bridge process.
@@ -193,7 +193,7 @@ Hosted production uses Cloudflare account `eb30896906e2d4ac8fa6e06054bad6ad`, Pa
 | --- | --- |
 | What shape is the inventory? | `packages/core/src/domain.ts` |
 | What can cross the relay boundary? | `packages/core/src/relay.ts` |
-| How does discovery work? | `packages/data360-api/src/discover.ts`, `progressive.ts`, `pagination.ts` |
+| How does discovery work? | `packages/data360-api/src/progressive.ts`, `discover.ts` (shared primitives), `pagination.ts` |
 | How does the browser load and cache it? | `apps/web/src/lib/api.ts`, `useInventory.ts`, `inventoryMerge.ts` |
 | How does the local API work? | `apps/local-connector/src/app.ts`, `state.ts` |
 | How does the hosted relay work? | `apps/hosted-worker/src/pages.ts`, `relay-do.ts`, `session.ts` |
