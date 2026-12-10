@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   NAME_MATCH_OPERATORS,
   describeNamePatternFilter,
@@ -28,6 +29,10 @@ interface NamePatternFilterControlProps {
   totalCount: number;
   /** Frequent family prefixes offered as one-click starts-with filters (guard only). */
   suggestions?: NamePrefixSuggestion[];
+  /** Called when Enter is pressed in the pattern input (e.g. fit the view). */
+  onEnter?: () => void;
+  /** Extra status-line content shown while the pattern is active (e.g. a paths toggle). */
+  belowStatus?: ReactNode;
 }
 
 /**
@@ -44,6 +49,8 @@ export function NamePatternFilterControl({
   matchCount,
   totalCount,
   suggestions = [],
+  onEnter,
+  belowStatus,
 }: NamePatternFilterControlProps) {
   const active = isNamePatternActive(filter);
   return (
@@ -67,6 +74,7 @@ export function NamePatternFilterControl({
           placeholder={PLACEHOLDERS[filter.operator]}
           value={filter.value}
           onChange={(event) => onChange({ ...filter, value: event.target.value })}
+          onKeyDown={(event) => { if (event.key === 'Enter') onEnter?.(); }}
         />
       </label>
       {active ? (
@@ -84,6 +92,9 @@ export function NamePatternFilterControl({
           <span className="tabular-nums">{totalCount}</span> match{matchCount === 1 ? '' : 'es'}
           {matchCount === 0 ? '. Try a different pattern or clear it.' : ''}
         </p>
+      ) : null}
+      {active && belowStatus ? (
+        <div className="flex basis-full flex-wrap items-center gap-2">{belowStatus}</div>
       ) : null}
       {suggestions.length > 0 ? (
         <p className="flex basis-full flex-wrap items-center justify-center gap-1.5 text-xs text-ink-soft">

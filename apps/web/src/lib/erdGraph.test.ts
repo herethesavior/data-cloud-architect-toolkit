@@ -5,6 +5,7 @@ import {
   buildErdGraph,
   countErdCardinalities,
   ERD_NODE_SOFT_LIMIT,
+  erdConnectedApiNames,
   erdMinimapNodeColor,
   erdSourceHandleId,
   erdTargetHandleId,
@@ -264,6 +265,18 @@ describe('ERD graph model', () => {
     const ids = new Set(narrowed.nodes.map((node) => node.id));
     // WebClick lives in sales_space; the space filter casing must not hide it.
     expect(ids.has('dlo:WebClick_DLO__dll')).toBe(true);
+  });
+
+  it('collects connected API names from relationships, mappings, and transforms', () => {
+    const connected = erdConnectedApiNames(demoInventory);
+    // Relationship endpoint, mapping target, and transform input/output.
+    expect(connected.has('account_dmo__dlm')).toBe(true);
+    expect(connected.has('account_dlo__dll')).toBe(true);
+    expect(connected.has('account_clean_dlo__dll')).toBe(true);
+    // With no relationships, mappings, or transforms, nothing is connected.
+    expect(erdConnectedApiNames({
+      ...demoInventory, relationships: [], mappings: [], dataTransforms: [],
+    }).size).toBe(0);
   });
 
   it('narrows to the strict API-name family subset with only internal edges', () => {

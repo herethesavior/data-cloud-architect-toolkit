@@ -187,13 +187,73 @@ export function exceedsLineageSoftLimit(stepCount: number): boolean {
  * the strict family subset. Only links between surviving steps are kept, and
  * gaps anchored to a surviving step stay; gaps for removed steps go with
  * them, matching `filterLineageGraph`.
+ *
+ * With `keepPathsBetweenMatches`, steps on a directed path between two
+ * matching steps (e.g. the transform bridging two `EDP_` objects) are kept
+ * as well, so the family reads as end-to-end flows instead of islands. A
+ * step survives when it is reachable from a match and can reach a match;
+ * side branches off the path are still excluded. Iterative walks only, so
+ * deep chains cannot overflow the stack.
  */
 export function narrowLineageGraphByNamePattern(
   graph: LineageGraph,
   filter: NamePatternFilter,
+  options: { keepPathsBetweenMatches?: boolean } = {},
 ): LineageGraph {
   if (!isNamePatternActive(filter)) return graph;
-  const nodes = graph.nodes.filter((node) => matchesNamePattern(node.apiName, filter));
+  const matchedIds = new Set(
+    graph.nodes.filter((node) => matchesNamePattern(node.apiName, filter)).map((node) => node.id),
+  );
+  let keep = matchedIds;
+  if (options.keepPathsBetweenMatches && matchedIds.size > 0) {
+    const forward = new Map<string, string[]>();
+    const backward = new Map<string, string[]>();
+    for (const edge of graph.edges) {
+      forward.set(edge.source, [...(forward.get(edge.source) ?? []), edge.target]);
+      backward.set(edge.target, [...(backward.get(edge.target) ?? []), edge.source]);
+    }
+    const walk = (adjacency: Map<string, string[]>): Set<string> => {
+      const seen = new Set(matchedIds);
+      const stack = [...matchedIds];
+      while (stack.length > 0) {
+        const current = stack.pop()!;
+        for (const next of adjacency.get(current) ?? []) {
+          if (!seen.has(next)) {
+            seen.add(next);
+            stack.push(next);
+          }
+        }
+      }
+      return seen;
+    };
+    const downstream = walk(forward);
+    const upstream = walk(backward);
+    keep = new Set(graph.nodes
+      .filter((node) => downstream.has(node.id) && upstream.has(node.id))
+      .map((node) => node.id));
+  }
+  const nodes = graph.nodes.filter((node) => keep.has(node.id));
+  return {
+    ...graph,
+    nodes,
+    edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
+    gaps: graph.gaps.filter((gap) => !gap.focusNodeId || keep.has(gap.focusNodeId)),
+  };
+}
+
+/**
+ * Drop steps with no link inside this graph (isolates). Degree is computed
+ * from the graph at hand, so a step whose only links were filtered away
+ * upstream counts as unconnected here. Gaps anchored to surviving steps
+ * stay, matching `filterLineageGraph`.
+ */
+export function filterLineageGraphToConnected(graph: LineageGraph): LineageGraph {
+  const connected = new Set<string>();
+  for (const edge of graph.edges) {
+    connected.add(edge.source);
+    connected.add(edge.target);
+  }
+  const nodes = graph.nodes.filter((node) => connected.has(node.id));
   const keep = new Set(nodes.map((node) => node.id));
   return {
     ...graph,

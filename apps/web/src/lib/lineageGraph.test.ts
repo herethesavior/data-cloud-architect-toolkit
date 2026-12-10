@@ -6,6 +6,7 @@ import {
   applyLineagePositions,
   buildLineageFlow,
   exceedsLineageSoftLimit,
+  filterLineageGraphToConnected,
   getLineagePositions,
   lineageDash,
   lineageHandlePosition,
@@ -135,6 +136,53 @@ describe('lineage flow model', () => {
     expect(flow.nodes).toHaveLength(deepGraph.nodes.length);
     expect(flow.nodes.every((node) => Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
     expect(new Set(flow.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBeGreaterThan(1000);
+  });
+
+  it('keeps paths between matches only when asked, excluding side branches', () => {
+    const dloTemplate = demoInventory.dlos[0]!;
+    const transformTemplate = demoInventory.dataTransforms[0]!;
+    const makeDlo = (apiName: string) => ({ ...dloTemplate, apiName, label: apiName });
+    const inventory = {
+      ...demoInventory,
+      dlos: ['EDP_A__dll', 'MID__dll', 'EDP_B__dll', 'SIDE__dll', 'EDP_ISO__dll'].map(makeDlo),
+      dmos: [],
+      mappings: [],
+      relationships: [],
+      dataStreams: [],
+      dataTransforms: [
+        { ...transformTemplate, apiName: 'T1__dtm', label: 'T1', inputs: ['EDP_A__dll'], outputs: ['MID__dll'] },
+        { ...transformTemplate, apiName: 'T2__dtm', label: 'T2', inputs: ['MID__dll'], outputs: ['EDP_B__dll'] },
+        { ...transformTemplate, apiName: 'T3__dtm', label: 'T3', inputs: ['MID__dll'], outputs: ['SIDE__dll'] },
+      ],
+      segments: [], activations: [], activationTargets: [], identityResolutions: [],
+      dataGraphs: [], calculatedInsights: [], dataActions: [], dataActionTargets: [],
+    };
+    const chain = buildLineageGraph(inventory);
+    const pattern = { operator: 'starts-with' as const, value: 'EDP_' };
+
+    const strict = narrowLineageGraphByNamePattern(chain, pattern);
+    expect(strict.nodes.map((node) => node.apiName).sort()).toEqual(['EDP_A__dll', 'EDP_B__dll', 'EDP_ISO__dll']);
+    expect(strict.edges).toHaveLength(0);
+
+    const withPaths = narrowLineageGraphByNamePattern(chain, pattern, { keepPathsBetweenMatches: true });
+    const kept = withPaths.nodes.map((node) => node.apiName).sort();
+    // The bridge transform+DLO between the matches survives; the side
+    // branch and its transform do not.
+    expect(kept).toEqual(['EDP_A__dll', 'EDP_B__dll', 'EDP_ISO__dll', 'MID__dll', 'T1__dtm', 'T2__dtm']);
+    expect(withPaths.edges).toHaveLength(4);
+    expect(withPaths.edges.every((edge) => kept.includes(
+      chain.nodes.find((node) => node.id === edge.source)!.apiName,
+    ))).toBe(true);
+  });
+
+  it('drops isolated steps with the connected-only filter', () => {
+    const connected = filterLineageGraphToConnected(graph);
+    const ids = new Set(connected.nodes.map((node) => node.id));
+    expect(connected.nodes.length).toBeLessThan(graph.nodes.length);
+    expect(connected.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))).toBe(true);
+    expect(connected.nodes.every((node) => connected.edges.some(
+      (edge) => edge.source === node.id || edge.target === node.id,
+    ))).toBe(true);
   });
 
   it('enforces the lineage soft limit strictly above it', () => {

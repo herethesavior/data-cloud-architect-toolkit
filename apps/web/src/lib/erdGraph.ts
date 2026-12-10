@@ -512,6 +512,33 @@ export function narrowErdGraphByNamePattern(graph: ErdGraph, filter: NamePattern
   };
 }
 
+/**
+ * Lower-cased API names of objects that participate in at least one drawn
+ * ERD connection: relationship endpoints, mapping source/targets, and
+ * transform inputs/outputs. This is the raw-inventory counterpart of the
+ * built graph's connectionCount, used by the connected-only narrowing
+ * before any layout runs.
+ */
+export function erdConnectedApiNames(inventory: InventorySnapshot): Set<string> {
+  const connected = new Set<string>();
+  const add = (apiName: string | null | undefined) => {
+    if (apiName) connected.add(apiName.trim().toLowerCase());
+  };
+  for (const relationship of inventory.relationships) {
+    add(relationship.source);
+    add(relationship.target);
+  }
+  for (const mapping of inventory.mappings) {
+    add(mapping.sourceObject);
+    add(mapping.targetObject);
+  }
+  for (const transform of inventory.dataTransforms) {
+    for (const input of transform.inputs ?? []) add(input);
+    for (const output of transform.outputs ?? []) add(output);
+  }
+  return connected;
+}
+
 /** Counts per cardinality filter value over relationship edges (flow edges excluded). */
 export function countErdCardinalities(edges: ErdRelationshipEdge[]): Record<ErdCardinalityFilter, number> {
   const counts: Record<ErdCardinalityFilter, number> = {
