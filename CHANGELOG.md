@@ -77,6 +77,8 @@ proven by a failing test or browser check first:
   each arrived transform's detail, run history, and schedule are fetched
   through the same bundle call the drawer uses, progress is reported beside
   the loading families, and warming never delays inventory settlement.
+- Release commit bumping the app packages to 0.2.3 so the published local app
+  contains the warming change (#100); bridge unchanged.
 
 ## [0.2.2] — 2026-12-10
 
@@ -194,7 +196,7 @@ proven by a failing test or browser check first:
 
 - Inventory loads complete rather than stopping at partial batches, and
   hosted bridge status is actively probed (#64); bridge logs and hosted setup
-  state clarified (#65).
+  state clarified (#65); release commit for bridge 0.2.0 (#66).
 
 ## [bridge 0.1.9] — 2026-11-27
 
@@ -269,8 +271,7 @@ is 0.2.0 above.
 - Help page rewrite with tab navigation (#13); About DCAT story, presentation
   mode, and SEO-ready paths (#17, #19, deck iterations #23–#35); global
   appearance settings for palette, type, and density (#36, #37).
-- Bridge self-update flow (#41 builds on the staged publishing above); CI
-  pipeline for typecheck, tests, e2e, and builds.
+- Bridge self-update flow; CI pipeline for typecheck, tests, e2e, and builds.
 - Settings data controls (clear caches, reset layouts, erase) (#15).
 
 ### Changed
