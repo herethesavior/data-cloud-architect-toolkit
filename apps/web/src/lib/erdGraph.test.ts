@@ -307,6 +307,30 @@ describe('ERD graph model', () => {
     }
   });
 
+  it('survives a deep chain that overflows dagre recursive layout', () => {
+    // A 3000-long relationship chain overflows dagre's recursive rank walk
+    // (RangeError). The builder must degrade to fallback positions instead
+    // of throwing during render.
+    const template = demoInventory.dmos[0]!;
+    const count = 3000;
+    const dmos = Array.from({ length: count }, (_, index) => ({
+      ...template,
+      apiName: `Deep_${String(index).padStart(4, '0')}__dlm`,
+      label: `Deep ${index}`,
+      fields: template.fields.slice(0, 3),
+    }));
+    const relationships = Array.from({ length: count - 1 }, (_, index) => ({
+      ...demoInventory.relationships[0]!,
+      id: `deep-rel-${index}`,
+      source: dmos[index]!.apiName,
+      target: dmos[index + 1]!.apiName,
+    }));
+    const graph = buildErdGraph({ ...demoInventory, dmos, relationships }, { direction: 'LR', sortMode: 'connected' });
+    expect(graph.nodes).toHaveLength(count);
+    expect(graph.nodes.every((node) => Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
+    expect(new Set(graph.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBeGreaterThan(1000);
+  });
+
   it('applies only valid persisted positions and matches search text', () => {
     const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected' });
     const node = graph.nodes[0]!;

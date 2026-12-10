@@ -46,14 +46,13 @@ import {
   exceedsErdSoftLimit,
   filterErdEdges,
   getErdPositions,
-  narrowErdGraphByDataSpace,
-  narrowErdGraphByNamePattern,
   nodeMatchesSearch,
   perspectiveCardinality,
   relatedNodeIds,
 } from '../lib/erdGraph.ts';
 import type {
   ErdCardinalityFilter,
+  ErdGraph,
   ErdObjectNode,
   ErdObjectType,
   ErdRelationshipEdge,
@@ -75,7 +74,7 @@ import { isFamilyLoading } from '../lib/inventoryDisplay.ts';
 import { getThemePalette } from '../lib/theme.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
-import { cardinalityWords } from '@dcat/core';
+import { cardinalityWords, normalizeCardinality } from '@dcat/core';
 import type { InventorySnapshot } from '@dcat/core';
 
 const filters: { value: ErdCertaintyFilter; label: string }[] = [
@@ -103,6 +102,15 @@ const formatLabels = { svg: 'SVG', mermaid: 'Mermaid', json: 'JSON', markdown: '
 type ExportFormat = keyof typeof formatLabels;
 
 const nodeTypes: NodeTypes = { erdObject: ErdObjectNodeComponent };
+
+/** Placeholder graph while the large-graph guard is showing: no layout has run. */
+const EMPTY_ERD_GRAPH: ErdGraph = { nodes: [], edges: [], skippedFlowReferences: 0 };
+
+/** Cheap object count for a selector mode — lengths only, no graph build. */
+function erdObjectCount(inventory: InventorySnapshot, objectType: ErdObjectType): number {
+  return (objectType !== 'dmo' ? inventory.dlos.length : 0)
+    + (objectType !== 'dlo' ? inventory.dmos.length : 0);
+}
 
 const ariaLabelConfig: Partial<AriaLabelConfig> = {
   'node.a11yDescription.default': 'Press Enter to inspect this object and its relationships.',
@@ -157,11 +165,13 @@ function ErdExplorerView({
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const layoutKeyRef = useRef(`${initial.direction}:${initial.sortMode}`);
   const flow = useReactFlow<ErdObjectNode, ErdRelationshipEdge>();
-  const [initialGraph] = useState(() => buildErdGraph(inventory, {
-    direction: initial.direction,
-    sortMode: initial.sortMode,
-    objectType: initial.objectType,
-  }));
+  const [initialGraph] = useState(() => (exceedsErdSoftLimit(erdObjectCount(inventory, initial.objectType))
+    ? EMPTY_ERD_GRAPH
+    : buildErdGraph(inventory, {
+      direction: initial.direction,
+      sortMode: initial.sortMode,
+      objectType: initial.objectType,
+    })));
 
   const [nodes, setNodes, onNodesChange] = useNodesState(
     applyErdPositions(initialGraph.nodes, initial.positions),
@@ -174,64 +184,92 @@ function ErdExplorerView({
     ),
   );
 
+  // Narrowing happens on raw inventory objects BEFORE any dagre layout.
+  // The large-org guard previously only avoided mounting ReactFlow — the
+  // layout itself ran on the full graph first, which costs hundreds of ms
+  // per progressive snapshot at scale and can overflow dagre's recursive
+  // rank walk entirely on deep graphs. Now the guard decision is made from
+  // cheap counts/filters, and buildErdGraph only ever sees the subset that
+  // will actually be drawn (or the full set after an explicit draw-all).
   // The first graph seeds React Flow state, but progressive snapshots keep
-  // arriving after mount. Always rebuild from the current inventory so the canvas
-  // cannot fall behind exports or the rest of the inventory views.
-  const graph = useMemo(
-    () => buildErdGraph(inventory, { direction, sortMode, objectType }),
-    [inventory, direction, sortMode, objectType],
-  );
-
-  // Large-org guard: above the soft limit we do not mount the canvas until
-  // the view is narrowed by Data Space (objects with no space stay visible,
-  // matching the Lineage filter rule) or the user draws everything anyway.
-  const guardActive = !drawAllAnyway && exceedsErdSoftLimit(graph.nodes.length);
-  const guardSpaces = useMemo(() => [...new Set(
-    graph.nodes.flatMap((node) => node.data.dataSpace ? [node.data.dataSpace] : []),
-  )].sort((left, right) => left.localeCompare(right)), [graph]);
-  // A chosen guard Data Space applies whenever it is selected — not only
-  // while the guard is active — so "draw all anyway" draws exactly the
-  // labelled subset (space ∩ pattern) and the summary line can explain it.
-  const spaceNarrowedGraph = useMemo(
-    () => (guardDataSpace !== 'all'
-      ? narrowErdGraphByDataSpace(graph, guardDataSpace)
-      : graph),
-    [graph, guardDataSpace],
-  );
-  const namePatternMatchCount = useMemo(
-    () => spaceNarrowedGraph.nodes.filter((node) => matchesNamePattern(node.data.apiName, nameFilter)).length,
-    [spaceNarrowedGraph, nameFilter],
-  );
-  const namePrefixSuggestions = useMemo(
-    () => suggestNamePrefixes(spaceNarrowedGraph.nodes.map((node) => node.data.apiName)),
-    [spaceNarrowedGraph],
-  );
-  const filteredGraph = useMemo(() => {
+  // arriving after mount, so the narrowed inventory always tracks the
+  // current snapshot.
+  const narrowed = useMemo(() => {
+    const typeDlos = objectType === 'dmo' ? [] : inventory.dlos;
+    const typeDmos = objectType === 'dlo' ? [] : inventory.dmos;
+    const typeCount = typeDlos.length + typeDmos.length;
+    const overLimit = exceedsErdSoftLimit(typeCount) && !drawAllAnyway;
+    let dlos = typeDlos;
+    let dmos = typeDmos;
+    // A chosen guard Data Space applies whenever it is selected — not only
+    // while the guard is active — so "draw all anyway" draws exactly the
+    // labelled subset (space ∩ pattern) and the summary line can explain it.
+    // Objects with no Data Space stay visible (the Lineage filter rule).
+    if (guardDataSpace !== 'all') {
+      const wanted = guardDataSpace.trim().toLowerCase();
+      const inSpace = (object: { dataSpace?: string | null }) =>
+        !object.dataSpace || object.dataSpace.trim().toLowerCase() === wanted;
+      dlos = dlos.filter(inSpace);
+      dmos = dmos.filter(inSpace);
+    }
+    const afterSpaceCount = dlos.length + dmos.length;
+    const suggestions = suggestNamePrefixes(
+      [...dlos, ...dmos].map((object) => object.apiName),
+    );
     // The name pattern narrows at any graph size (isolating one naming
     // family); below the guard limit it is a filter, above it, it is also
     // the way back under the draw limit.
-    let narrowed = narrowErdGraphByNamePattern(spaceNarrowedGraph, nameFilter);
-    // The guard panel suggests searching to narrow the view; while guarded,
-    // a search must actually narrow the drawn graph to its matches instead
-    // of merely dimming a canvas that never mounts.
-    if (guardActive && search.trim()) {
-      const matched = narrowed.nodes.filter((node) => nodeMatchesSearch(node, search));
-      const matchedIds = new Set(matched.map((node) => node.id));
-      narrowed = {
-        ...narrowed,
-        nodes: matched,
-        edges: narrowed.edges.filter((edge) => matchedIds.has(edge.source) && matchedIds.has(edge.target)),
-      };
+    if (isNamePatternActive(nameFilter)) {
+      dlos = dlos.filter((object) => matchesNamePattern(object.apiName, nameFilter));
+      dmos = dmos.filter((object) => matchesNamePattern(object.apiName, nameFilter));
     }
-    return narrowed;
-  }, [spaceNarrowedGraph, nameFilter, guardActive, search]);
-  const showGuardPanel = guardActive && exceedsErdSoftLimit(filteredGraph.nodes.length);
+    const afterPatternCount = dlos.length + dmos.length;
+    // The guard panel suggests searching to narrow the view; while guarded,
+    // a search must actually narrow the drawn subset to its matches instead
+    // of merely dimming a canvas that never mounts.
+    if (overLimit && search.trim()) {
+      const needle = search.trim().toLowerCase();
+      const matchesSearch = (object: (typeof inventory.dlos)[number]) =>
+        [object.label ?? '', object.apiName, ...object.fields.flatMap((field) => [field.label ?? '', field.apiName])]
+          .some((value) => value.toLowerCase().includes(needle));
+      dlos = dlos.filter(matchesSearch);
+      dmos = dmos.filter(matchesSearch);
+    }
+    const narrowedCount = dlos.length + dmos.length;
+    return {
+      inventory: { ...inventory, dlos, dmos },
+      typeCount,
+      afterSpaceCount,
+      afterPatternCount,
+      narrowedCount,
+      suggestions,
+      guardSkipped: overLimit && exceedsErdSoftLimit(narrowedCount),
+    };
+  }, [inventory, objectType, guardDataSpace, nameFilter, search, drawAllAnyway]);
+
+  const graph = useMemo(
+    () => (narrowed.guardSkipped
+      ? EMPTY_ERD_GRAPH
+      : buildErdGraph(narrowed.inventory, { direction, sortMode, objectType })),
+    [narrowed, direction, sortMode, objectType],
+  );
+
+  const guardActive = !drawAllAnyway && exceedsErdSoftLimit(narrowed.typeCount);
+  const guardSpaces = useMemo(() => [...new Set(
+    [...(objectType === 'dmo' ? [] : inventory.dlos), ...(objectType === 'dlo' ? [] : inventory.dmos)]
+      .flatMap((object) => object.dataSpace ? [object.dataSpace] : []),
+  )].sort((left, right) => left.localeCompare(right)), [inventory, objectType]);
+  const namePatternMatchCount = narrowed.afterPatternCount;
+  const namePrefixSuggestions = narrowed.suggestions;
+  const filteredGraph = graph;
+  const showGuardPanel = narrowed.guardSkipped;
   const canvasMounted = !showGuardPanel && filteredGraph.nodes.length > 0;
   // Empty-canvas reasons must not be conflated: a guard search miss and a
   // still-loading family are not an org with no objects.
-  const erdSearchMiss = guardActive && search.trim() !== '' && graph.nodes.length > 0;
-  const erdNamePatternMiss = isNamePatternActive(nameFilter) && graph.nodes.length > 0
-    && filteredGraph.nodes.length === 0;
+  const erdSearchMiss = guardActive && search.trim() !== '' && narrowed.typeCount > 0
+    && narrowed.narrowedCount === 0;
+  const erdNamePatternMiss = isNamePatternActive(nameFilter) && narrowed.afterPatternCount === 0
+    && narrowed.typeCount > 0;
   const erdLoading = objectType === 'dlo'
     ? isFamilyLoading(inventory, 'dlos')
     : objectType === 'dmo'
@@ -364,9 +402,28 @@ function ErdExplorerView({
   // the rebuilt canvas contains the id.
   useEffect(() => {
     if (!focusObject || (focusObject.kind !== 'relationship' && focusObject.kind !== 'dmo' && focusObject.kind !== 'dlo')) return;
-    const targetId = focusObject.kind === 'relationship'
-      ? graph.edges.find((edge) => sameFocusKey(edge.id, focusObject.apiName))?.id
-      : graph.nodes.find((node) => sameFocusKey(node.data.apiName, focusObject.apiName))?.id;
+    // Resolve against raw inventory, not the built graph: while the guard
+    // is skipping the layout there is no graph to find the target in, and
+    // deriving the would-be node/edge id lets the pending focus resolve as
+    // soon as the widened graph mounts. Object-type scoping matches what
+    // the built graph would have contained.
+    let targetId: string | null = null;
+    if (focusObject.kind === 'relationship') {
+      if (objectType !== 'dlo') {
+        const relationship = inventory.relationships.find((edge) => sameFocusKey(edge.id, focusObject.apiName));
+        const dmoKeys = new Set(inventory.dmos.map((object) => object.apiName.trim().toLowerCase()));
+        if (relationship
+          && dmoKeys.has(relationship.source.trim().toLowerCase())
+          && dmoKeys.has(relationship.target.trim().toLowerCase())) {
+          targetId = relationship.id;
+        }
+      }
+    } else if (focusObject.kind === 'dlo' ? objectType !== 'dmo' : objectType !== 'dlo') {
+      const kind = focusObject.kind;
+      const object = (kind === 'dlo' ? inventory.dlos : inventory.dmos)
+        .find((candidate) => sameFocusKey(candidate.apiName, focusObject.apiName));
+      if (object) targetId = kind === 'dlo' ? `dlo:${object.apiName}` : object.apiName;
+    }
     if (targetId) {
       pendingFocusRef.current = {
         kind: focusObject.kind === 'relationship' ? 'relationship' : 'dmo',
@@ -382,7 +439,7 @@ function ErdExplorerView({
       // mounted canvas even though it exists in the graph; widen both so
       // the pending focus can actually resolve.
       setGuardDataSpace('all');
-      if (guardActive) setDrawAllAnyway(true);
+      if (exceedsErdSoftLimit(narrowed.typeCount)) setDrawAllAnyway(true);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
       // Saved view prefs must not veto a cross-link: a relationship cannot
@@ -399,7 +456,7 @@ function ErdExplorerView({
       setMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, graph, inventory, objectType, guardActive]);
+  }, [focusObject, inventory, objectType, narrowed.typeCount]);
 
   useEffect(() => {
     const pending = pendingFocusRef.current;
@@ -459,7 +516,24 @@ function ErdExplorerView({
     persist({ cardinality: next });
   };
 
-  const cardinalityCounts = useMemo(() => countErdCardinalities(graph.edges), [graph]);
+  const cardinalityCounts = useMemo(() => {
+    if (!narrowed.guardSkipped) return countErdCardinalities(graph.edges);
+    // Guarded: no graph was built, so count cardinalities straight from the
+    // snapshot relationships (DMO endpoints only, as buildErdGraph does).
+    const counts: Record<ErdCardinalityFilter, number> = {
+      all: 0, '1:1': 0, '1:N': 0, 'N:1': 0, 'M:N': 0, none: 0,
+    };
+    const dmoKeys = new Set(inventory.dmos.map((object) => object.apiName.trim().toLowerCase()));
+    for (const relationship of inventory.relationships) {
+      if (!dmoKeys.has(relationship.source.trim().toLowerCase())
+        || !dmoKeys.has(relationship.target.trim().toLowerCase())) continue;
+      counts.all += 1;
+      const canonical = normalizeCardinality(relationship.cardinality).canonical;
+      if (canonical) counts[canonical] += 1;
+      else counts.none += 1;
+    }
+    return counts;
+  }, [graph, narrowed.guardSkipped, inventory]);
 
   const handleObjectType = (next: ErdObjectType) => {
     setObjectType(next);
@@ -469,7 +543,13 @@ function ErdExplorerView({
   };
 
   const applyLayout = useCallback((nextDirection: ErdLayoutDirection, nextSortMode: ErdSortMode) => {
-    const nextGraph = buildErdGraph(inventory, { direction: nextDirection, sortMode: nextSortMode, objectType });
+    // While guarded there is no canvas to re-layout; building the graph
+    // would run dagre over the very subset the guard exists to avoid.
+    if (narrowed.guardSkipped) {
+      persist({ direction: nextDirection, sortMode: nextSortMode });
+      return;
+    }
+    const nextGraph = buildErdGraph(narrowed.inventory, { direction: nextDirection, sortMode: nextSortMode, objectType });
     const positions = getErdPositions(nextGraph.nodes);
     setNodes((current) => applyErdPositions(nextGraph.nodes, positions).map((node) => ({
       ...node,
@@ -477,7 +557,7 @@ function ErdExplorerView({
     })));
     persist({ direction: nextDirection, sortMode: nextSortMode, positions });
     requestAnimationFrame(() => void flow.fitView({ padding: 0.16, maxZoom: 1, duration: 250 }));
-  }, [flow, inventory, objectType, persist, setNodes]);
+  }, [flow, narrowed, objectType, persist, setNodes]);
 
   const handleDirection = (next: ErdLayoutDirection) => {
     setDirection(next);
@@ -672,7 +752,7 @@ function ErdExplorerView({
         }
         meta={
           <>
-            <Badge tone="brand">{filteredGraph.nodes.length} objects</Badge>
+            <Badge tone="brand">{narrowed.narrowedCount} objects</Badge>
             <Badge tone="neutral">{edges.length} visible edges</Badge>
           </>
         }
@@ -693,7 +773,11 @@ function ErdExplorerView({
             value={search}
           />
           <datalist id="erd-object-list">
-            {graph.nodes.map((node) => <option key={node.id} value={node.data.label} />)}
+            {(narrowed.guardSkipped
+              ? [...(objectType === 'dmo' ? [] : inventory.dlos), ...(objectType === 'dlo' ? [] : inventory.dmos)]
+                .map((object) => object.label ?? object.apiName)
+              : graph.nodes.map((node) => node.data.label)
+            ).map((label, index) => <option key={`${label}-${index}`} value={label} />)}
           </datalist>
           {search ? (
             <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-ink-faint">
@@ -707,7 +791,7 @@ function ErdExplorerView({
           filter={nameFilter}
           onChange={setNameFilter}
           matchCount={namePatternMatchCount}
-          totalCount={spaceNarrowedGraph.nodes.length}
+          totalCount={narrowed.afterSpaceCount}
         />
 
         <label className="flex items-center gap-2 text-xs text-ink-soft">
@@ -789,7 +873,7 @@ function ErdExplorerView({
 
       {guardDataSpace !== 'all' && !showGuardPanel ? (
         <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-          Showing {filteredGraph.nodes.length} of {graph.nodes.length} objects in {guardDataSpace}.
+          Showing {narrowed.narrowedCount} of {narrowed.typeCount} objects in {guardDataSpace}.
           <button
             type="button"
             className="btn-quiet px-2 py-1 text-xs"
@@ -805,7 +889,7 @@ function ErdExplorerView({
         className="panel erd-canvas-shell relative overflow-hidden"
       >
         <div className="erd-stage">
-          {filteredGraph.nodes.length === 0 ? (
+          {filteredGraph.nodes.length === 0 && !showGuardPanel ? (
             <div className="grid h-full place-items-center px-6 py-8">
               <EmptyState
                 title={erdNamePatternMiss
@@ -820,7 +904,7 @@ function ErdExplorerView({
                         ? 'No data lake or data model objects available'
                         : 'No data model objects available'}
                 description={erdNamePatternMiss
-                  ? `${describeNamePatternFilter(nameFilter)} in this view. Try a different pattern, or clear it to return to all ${graph.nodes.length} objects.`
+                  ? `${describeNamePatternFilter(nameFilter)} in this view. Try a different pattern, or clear it to return to all ${narrowed.typeCount} objects.`
                   : erdSearchMiss
                   ? 'Try a different search, or clear it to return to the full list.'
                   : erdLoading
@@ -845,7 +929,7 @@ function ErdExplorerView({
             <div className="grid h-full place-items-center px-6 text-center">
               <div className="max-w-xl space-y-3">
                 <p className="text-sm font-medium text-ink">
-                  {graph.nodes.length} objects is too many to draw at once. Narrow the view by
+                  {narrowed.narrowedCount} objects is too many to draw at once. Narrow the view by
                   choosing a Data Space, an API name pattern, or searching for an object.
                 </p>
                 <label className="flex items-center justify-center gap-2 text-xs text-ink-soft">
@@ -867,7 +951,7 @@ function ErdExplorerView({
                   filter={nameFilter}
                   onChange={setNameFilter}
                   matchCount={namePatternMatchCount}
-                  totalCount={spaceNarrowedGraph.nodes.length}
+                  totalCount={narrowed.afterSpaceCount}
                   suggestions={namePrefixSuggestions}
                 />
                 <div>

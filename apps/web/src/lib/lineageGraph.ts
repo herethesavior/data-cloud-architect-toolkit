@@ -83,18 +83,22 @@ export function buildLineageFlow(
   for (const edge of graph.edges) {
     layout.setEdge(edge.source, edge.target, {}, edge.id);
   }
-  dagre.layout(layout);
+  try {
+    dagre.layout(layout);
+  } catch {
+    // Same deep-graph overflow guard as the ERD builder: fall back to a
+    // grid for unplaced nodes instead of crashing the render.
+  }
 
   const labels = new Map(graph.nodes.map((node) => [node.id, node.label]));
-  const nodes: LineageFlowNode[] = graph.nodes.map((node) => {
+  const nodes: LineageFlowNode[] = graph.nodes.map((node, index) => {
     const placed = layout.node(node.id) as { x?: number; y?: number } | undefined;
     return {
       id: node.id,
       type: 'lineageStep',
-      position: {
-        x: (placed?.x ?? LINEAGE_NODE_WIDTH / 2) - LINEAGE_NODE_WIDTH / 2,
-        y: (placed?.y ?? LINEAGE_NODE_HEIGHT / 2) - LINEAGE_NODE_HEIGHT / 2,
-      },
+      position: placed?.x != null && placed?.y != null && Number.isFinite(placed.x) && Number.isFinite(placed.y)
+        ? { x: placed.x - LINEAGE_NODE_WIDTH / 2, y: placed.y - LINEAGE_NODE_HEIGHT / 2 }
+        : { x: (index % 6) * (LINEAGE_NODE_WIDTH + 60), y: Math.floor(index / 6) * (LINEAGE_NODE_HEIGHT + 60) },
       sourcePosition: lineageHandlePosition(direction, 'source'),
       targetPosition: lineageHandlePosition(direction, 'target'),
       data: {

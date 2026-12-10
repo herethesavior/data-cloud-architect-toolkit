@@ -328,19 +328,24 @@ export function buildErdGraph(
   for (const flow of flowDescriptors) {
     graph.setEdge(flow.source, flow.target, {}, flow.id);
   }
-  dagre.layout(graph);
+  try {
+    dagre.layout(graph);
+  } catch {
+    // Dagre's recursive rank walk overflows the stack on very deep graphs.
+    // Nodes without a laid-out position fall back to a grid below instead
+    // of crashing the render (the explorer guard keeps this path rare).
+  }
 
-  const nodes: ErdObjectNode[] = objects.map(({ kind, object }) => {
+  const nodes: ErdObjectNode[] = objects.map(({ kind, object }, index) => {
     const nodeId = erdNodeId(kind, object.apiName);
     const laidOut = graph.node(nodeId) as { x?: number; y?: number } | undefined;
     const height = erdNodeHeight(object.fields.length);
     return {
       id: nodeId,
       type: 'erdObject',
-      position: {
-        x: (laidOut?.x ?? ERD_NODE_WIDTH / 2) - ERD_NODE_WIDTH / 2,
-        y: (laidOut?.y ?? height / 2) - height / 2,
-      },
+      position: laidOut?.x != null && laidOut?.y != null && Number.isFinite(laidOut.x) && Number.isFinite(laidOut.y)
+        ? { x: laidOut.x - ERD_NODE_WIDTH / 2, y: laidOut.y - height / 2 }
+        : { x: (index % 8) * (ERD_NODE_WIDTH + 64), y: Math.floor(index / 8) * 340 },
       sourcePosition: erdHandlePosition(options.direction, 'source'),
       targetPosition: erdHandlePosition(options.direction, 'target'),
       data: {

@@ -81,6 +81,48 @@ describe('lineage flow model', () => {
     expect(narrowLineageGraphByNamePattern(graph, { operator: 'contains', value: '' })).toBe(graph);
   });
 
+  it('survives a deep transform chain that overflows dagre recursive layout', () => {
+    // DLO -> transform -> DLO -> ... chains make dagre's rank walk recursive
+    // over the longest path; the flow builder must degrade to fallback
+    // positions instead of throwing (draw-all on huge graphs reaches here).
+    const dloTemplate = demoInventory.dlos[0]!;
+    const transformTemplate = demoInventory.dataTransforms[0]!;
+    const count = 1200;
+    const dlos = Array.from({ length: count }, (_, index) => ({
+      ...dloTemplate,
+      apiName: `Deep_DLO_${index}__dll`,
+      label: `Deep DLO ${index}`,
+    }));
+    const dataTransforms = Array.from({ length: count - 1 }, (_, index) => ({
+      ...transformTemplate,
+      apiName: `Deep_Transform_${index}__dtm`,
+      label: `Deep Transform ${index}`,
+      inputs: [dlos[index]!.apiName],
+      outputs: [dlos[index + 1]!.apiName],
+    }));
+    const deepGraph = buildLineageGraph({
+      ...demoInventory,
+      dlos,
+      dmos: [],
+      mappings: [],
+      relationships: [],
+      dataStreams: [],
+      dataTransforms,
+      segments: [],
+      activations: [],
+      activationTargets: [],
+      identityResolutions: [],
+      dataGraphs: [],
+      calculatedInsights: [],
+      dataActions: [],
+      dataActionTargets: [],
+    });
+    const flow = buildLineageFlow(deepGraph, 'LR');
+    expect(flow.nodes).toHaveLength(deepGraph.nodes.length);
+    expect(flow.nodes.every((node) => Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
+    expect(new Set(flow.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBeGreaterThan(1000);
+  });
+
   it('enforces the lineage soft limit strictly above it', () => {
     expect(exceedsLineageSoftLimit(200)).toBe(false);
     expect(exceedsLineageSoftLimit(201)).toBe(true);

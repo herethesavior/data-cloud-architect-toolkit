@@ -1644,6 +1644,38 @@ test('ERD guard name pattern narrows two naming families under the draw limit', 
   await expect(page.getByText(/API name starts with “EDP_” — 120 of 240 matches/)).toBeVisible();
 });
 
+test('ERD guard stays responsive on a deep 3000-object graph instead of crashing in layout', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dmos = Array.from({ length: 3000 }, (_, index) => ({
+    ...structuredClone(demoInventory.dmos[0]!),
+    apiName: `Deep_${String(index).padStart(4, '0')}__dlm`,
+    label: `Deep ${index}`,
+  }));
+  synthetic.relationships = Array.from({ length: 2999 }, (_, index) => ({
+    ...structuredClone(demoInventory.relationships[0]!),
+    id: `deep-rel-${index}`,
+    source: synthetic.dmos[index]!.apiName,
+    target: synthetic.dmos[index + 1]!.apiName,
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  // The guard decision is made from cheap counts: no dagre layout runs (and
+  // none can overflow its recursive rank walk) before the panel paints.
+  await page.goto('/erd');
+  await expect(page.getByText(/3000 objects is too many to draw at once/)).toBeVisible();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(0);
+
+  const canvas = page.getByRole('region', { name: 'ERD canvas' });
+  await canvas.getByLabel('Name match').selectOption('starts-with');
+  await canvas.getByLabel('API name pattern').fill('Deep_000');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(10);
+});
+
 test('ERD and Lineage do not present still-loading inventories as empty', async ({ page }) => {
   const state = createConnectorState();
   state.mode = 'live';
