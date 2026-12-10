@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { PaginationControls, paginate, usePagination } from './Pagination.tsx';
+import { PaginationControls, paginate, usePagination, useRowSetResetSignal } from './Pagination.tsx';
 
 interface PaginatedListProps<T> {
   items: readonly T[];
@@ -13,7 +13,7 @@ interface PaginatedListProps<T> {
   focusKey?: string | null;
   /**
    * Extra identity for the visible item set. Changing it returns to page 1.
-   * When omitted, a signature of the item count and boundary keys is used.
+   * When omitted, the first item's key is the signature (see DataTable).
    */
   resetSignal?: unknown;
   /**
@@ -51,7 +51,7 @@ export function PaginatedList<T>({
   useEffect(() => {
     if (focusKey && focusPage) setHandledFocusKey(focusKey);
   }, [focusKey, focusPage]);
-  const itemsSignature = `${items.length}:${items[0] ? getKey(items[0], 0) : ''}:${items[items.length - 1] ? getKey(items[items.length - 1], items.length - 1) : ''}`;
+  const itemsSignature = useRowSetResetSignal(items[0] ? getKey(items[0], 0) : '', items.length);
   const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize, String(resetSignal ?? itemsSignature), effectiveFocusPage);
 
   if (items.length === 0) {

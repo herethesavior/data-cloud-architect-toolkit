@@ -364,6 +364,15 @@ function pushWarning(
   severity: RetrievalWarning['severity'],
 ): void {
   const warning: RetrievalWarning = { family, code, message, severity };
+  // Aggregate-count warnings are recomputed on every snapshot publish: keep
+  // only the latest count per (family, code) instead of accumulating one
+  // stale entry per recompute.
+  if (code === 'ITEMS_SKIPPED' || code === 'RETRY_SUCCEEDED') {
+    for (let index = state.warnings.length - 1; index >= 0; index -= 1) {
+      const entry = state.warnings[index]!;
+      if (entry.family === family && entry.code === code) state.warnings.splice(index, 1);
+    }
+  }
   const duplicate = state.warnings.some((entry) =>
     entry.family === family && entry.code === code && entry.message === message);
   if (!duplicate) state.warnings.push(warning);
@@ -1215,6 +1224,9 @@ async function requestPage<T>(
     applyContinuation(state, family, cursor, continuation, loadedForFamily(state, family));
     return cursor.pageIndex > before || cursor.done !== false;
   } catch (error) {
+    // Caller cancellation leaves the cursor pending for resume: no retry
+    // value, no failure marking (mirrors the relationship-task guard).
+    if (state.signal?.aborted) return true;
     if (family === 'mappings' && isMappingAbsence(error)) {
       cursor.done = true;
       return true;
@@ -1329,8 +1341,15 @@ async function fetchMappingTaskPage(state: ProgressiveDiscoveryState, task: Mapp
   if (task.failed) {
     state.mappings.failedQueries += 1;
     const detail = task.error ?? 'Mapping lookup failed.';
+    // markFailure already pushed a generic classified warning for this
+    // failure; replace it with the single mapping-specific warning at the
+    // classified severity (batch-engine parity), not a second error entry.
+    const genericIndex = state.warnings.findIndex((warning) =>
+      warning.family === 'mappings' && warning.message === detail);
+    if (genericIndex >= 0) state.warnings.splice(genericIndex, 1);
     pushWarning(state, 'mappings', 'MAPPING_QUERY_FAILED',
-      `Mapping lookup for DMO ${task.dmoName} failed. ${detail}`, 'error');
+      `Mapping lookup for DMO ${task.dmoName} failed. ${detail}`,
+      task.errorStatus === 'unsupported' ? 'warning' : 'error');
   }
   if (task.retried > 0) state.mappings.retried += 1;
   state.mappings.pageIndex += task.pageIndex - before;
@@ -2254,6 +2273,7 @@ export async function advanceProgressiveDiscovery(
       apiVersion: state.apiVersion,
       streams: state.families['data-streams'].items as InventorySnapshot['dataStreams'],
       retrievedAt: state.generatedAt,
+      signal: state.signal,
     });
     state.families['data-streams'].items = enriched.streams;
     enrichmentChanged = enriched.streams.length > 0;

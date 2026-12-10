@@ -100,7 +100,8 @@ const OPTIONAL_FAMILY_ENDPOINTS: Record<string, string> = {
  */
 function withMissingOptionalCapabilities(snapshot: InventorySnapshot): InventorySnapshot {
   if (snapshot.mode !== 'live') return snapshot;
-  const present = new Set(snapshot.capabilities.map((capability) => capability.family as string));
+  const capabilities = Array.isArray(snapshot.capabilities) ? snapshot.capabilities : [];
+  const present = new Set(capabilities.map((capability) => capability.family as string));
   const missing = OPTIONAL_FAMILIES.filter((family) => !present.has(family));
   if (missing.length === 0) return snapshot;
   const synthesized: ApiCapability[] = missing.map((family) => ({
@@ -112,7 +113,7 @@ function withMissingOptionalCapabilities(snapshot: InventorySnapshot): Inventory
     durationMs: null,
     itemCount: null,
   }));
-  return { ...snapshot, capabilities: [...snapshot.capabilities, ...synthesized] };
+  return { ...snapshot, capabilities: [...capabilities, ...synthesized] };
 }
 
 export function withFamilyDefaults(snapshot: InventorySnapshot): InventorySnapshot {

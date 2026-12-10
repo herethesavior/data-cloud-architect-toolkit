@@ -30,22 +30,35 @@ export const RELAY_VERSION = '0.1.0';
 const SELF_UPDATE_MIN_VERSION = '0.1.4';
 const NPM_LATEST_URL = 'https://registry.npmjs.org/@dcat-toolkit/bridge/latest';
 const NPM_VERSION_TTL_MS = 60 * 60 * 1000;
+const NPM_FETCH_TIMEOUT_MS = 5_000;
 let cachedNpmVersion: { version: string; checkedAt: number } | null = null;
 let npmVersionCheck: Promise<string | null> | null = null;
+let npmFailureAt = 0;
 
 type NpmFetch = (input: RequestInfo | URL, init?: RequestInit & { cf?: { cacheTtl: number } }) => Promise<Response>;
 
 async function fetchLatestBridgeVersion(fetchFn: NpmFetch): Promise<string | null> {
   try {
-    const response = await fetchFn(NPM_LATEST_URL, { cf: { cacheTtl: 3600 } });
-    if (!response.ok) return cachedNpmVersion?.version ?? null;
+    // Bounded: a hung registry fetch must not poison this isolate's
+    // single-flight promise and wedge every later status check.
+    const response = await fetchFn(NPM_LATEST_URL, {
+      cf: { cacheTtl: 3600 },
+      signal: AbortSignal.timeout(NPM_FETCH_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      npmFailureAt = Date.now();
+      return cachedNpmVersion?.version ?? null;
+    }
     const payload = (await response.json()) as { version?: unknown };
     if (typeof payload.version !== 'string' || !/^\d+\.\d+\.\d+/.test(payload.version)) {
+      npmFailureAt = Date.now();
       return cachedNpmVersion?.version ?? null;
     }
     cachedNpmVersion = { version: payload.version, checkedAt: Date.now() };
+    npmFailureAt = 0;
     return cachedNpmVersion.version;
   } catch {
+    npmFailureAt = Date.now();
     return cachedNpmVersion?.version ?? null;
   }
 }
@@ -58,6 +71,11 @@ async function latestBridgeVersion(fetchFn: NpmFetch = fetch): Promise<string | 
   if (cachedNpmVersion && Date.now() - cachedNpmVersion.checkedAt < NPM_VERSION_TTL_MS) {
     return cachedNpmVersion.version;
   }
+  // Negative cache: during a registry outage, serve the last known answer
+  // (or null) for the TTL window instead of refetching on every status.
+  if (npmFailureAt && Date.now() - npmFailureAt < NPM_VERSION_TTL_MS) {
+    return cachedNpmVersion?.version ?? null;
+  }
   npmVersionCheck ??= fetchLatestBridgeVersion(fetchFn).finally(() => {
     npmVersionCheck = null;
   });
@@ -68,6 +86,7 @@ async function latestBridgeVersion(fetchFn: NpmFetch = fetch): Promise<string | 
 export function resetNpmVersionCache(): void {
   cachedNpmVersion = null;
   npmVersionCheck = null;
+  npmFailureAt = 0;
 }
 
 function parseVersion(value: string | null | undefined): number[] | null {
@@ -279,15 +298,23 @@ function isExplicitlyUnpaired(body: AgentStateBody | null, status: number): bool
   return status === 200 && body?.paired === false;
 }
 
-/** Best-effort revocation: a dead DO must not prevent local session recovery. */
+/**
+ * Best-effort revocation: a dead DO must not prevent local session recovery,
+ * but a transient failure gets retries — otherwise the old token stays
+ * authorized in the DO until its session deadline (up to 30 days) even
+ * though the browser believes the bridge was unpaired.
+ */
 async function revokeAgentToken(env: Env, session: SessionRecord): Promise<void> {
   const token = session.relay.agentToken;
   if (!token) return;
-  try {
-    await relayFetch(env, token, '/unpair', { agentToken: token, sessionId: session.id });
-  } catch {
-    // The browser session is reset regardless; an obsolete bridge is harmless
-    // once its token is no longer present in KV.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await relayFetch(env, token, '/unpair', { agentToken: token, sessionId: session.id });
+      return;
+    } catch {
+      // Fall through to the next attempt; the browser session is reset
+      // regardless once attempts are exhausted.
+    }
   }
 }
 
@@ -424,7 +451,13 @@ export function relayRoutes() {
 
   async function statusResponse(context: Context<{ Bindings: Env }>, probe = false): Promise<Response> {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
+      // The probe side-effects (wakes the bridge poll, spins the DO): like
+      // every other mutation it requires the CSRF token the session issued.
+      // A cross-site top-level navigation carries the Lax cookie but no token.
+      if (probe && !hasValidCsrf(context, session)) {
+        return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
+      }
       const requestedTimeout = Number(context.req.query('timeoutMs'));
       const timeoutMs = Number.isFinite(requestedTimeout) ? requestedTimeout : undefined;
       return context.json(await bridgeStatusForSession(
@@ -645,7 +678,7 @@ export function relayRoutes() {
 
   app.get('/api/relay/requests/:id', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!hasValidCsrf(context, session)) {
         return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
       }

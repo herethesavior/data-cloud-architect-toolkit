@@ -4,6 +4,21 @@ import { useEffect, useState } from 'react';
  * Client-side paging shared by tables and card lists. The page is clamped while
  * rendering so a filter that shrinks the result set never flashes an empty page.
  */
+/**
+ * Default reset signature for paged row sets: changes when the first row
+ * changes (a filter/search replaced the set) or when the set shrinks (a
+ * filter narrowed it), but not when a still-loading set merely grows by
+ * appending rows — progressive inventories do that on every poll, and
+ * yanking the reader back to page 1 on each batch is a bug, not a feature.
+ */
+export function useRowSetResetSignal(firstKey: string, length: number): string {
+  const [previousLength, setPreviousLength] = useState(length);
+  const [shrinkEpoch, setShrinkEpoch] = useState(0);
+  if (length < previousLength) setShrinkEpoch((epoch) => epoch + 1);
+  if (length !== previousLength) setPreviousLength(length);
+  return `${firstKey}|${shrinkEpoch}`;
+}
+
 export function usePagination(
   itemCount: number,
   pageSize?: number,

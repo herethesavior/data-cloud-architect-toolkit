@@ -10,6 +10,7 @@ import type {
 export class FakeKV implements KVNamespaceLike {
   readonly store = new Map<string, string>();
   readonly puts: string[] = [];
+  readonly putOptions: Array<{ expirationTtl?: number } | undefined> = [];
   readonly deletes: string[] = [];
   reads = 0;
   writes = 0;
@@ -20,9 +21,10 @@ export class FakeKV implements KVNamespaceLike {
     return this.store.get(key) ?? null;
   }
 
-  async put(key: string, value: string): Promise<void> {
+  async put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void> {
     this.writes += 1;
     this.puts.push(key);
+    this.putOptions.push(options);
     this.store.set(key, value);
   }
 

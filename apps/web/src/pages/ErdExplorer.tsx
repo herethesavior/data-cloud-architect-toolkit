@@ -60,6 +60,7 @@ import type {
 } from '../lib/erdGraph.ts';
 import { clearErdViewState, loadErdViewState, saveErdViewState } from '../lib/erdPreferences.ts';
 import type { ErdViewState } from '../lib/erdPreferences.ts';
+import { mergeSavedPositions } from '../lib/preferences.ts';
 import { isFamilyLoading } from '../lib/inventoryDisplay.ts';
 import { getThemePalette } from '../lib/theme.ts';
 import { useInventory } from '../lib/useInventory.ts';
@@ -216,6 +217,7 @@ function ErdExplorerView({
 
   const preferencesRef = useRef({ filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap });
   preferencesRef.current = { filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap };
+  const savedPositionsRef = useRef(initial.positions);
 
   useEffect(() => {
     const layoutKey = `${direction}:${sortMode}`;
@@ -248,11 +250,17 @@ function ErdExplorerView({
   }, []);
 
   const persist = useCallback((overrides: Partial<ErdViewState> = {}) => {
+    const { positions: overridePositions, viewport: overrideViewport, ...restOverrides } = overrides;
+    const positions = mergeSavedPositions(savedPositionsRef.current, {
+      ...getErdPositions(flow.getNodes() as ErdObjectNode[]),
+      ...overridePositions,
+    });
+    savedPositionsRef.current = positions;
     saveErdViewState(contextId, {
       ...preferencesRef.current,
-      positions: getErdPositions(flow.getNodes() as ErdObjectNode[]),
-      viewport: flow.getViewport(),
-      ...overrides,
+      ...restOverrides,
+      positions,
+      viewport: overrideViewport ?? flow.getViewport(),
     });
   }, [contextId, flow]);
 

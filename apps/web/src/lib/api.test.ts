@@ -37,6 +37,46 @@ describe('web API session handling', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('bounds pairing and unpair requests with a timeout', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+      if (path === '/api/session') return jsonResponse(session);
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pairing = api.relayPairing();
+    const pairingAssertion = expect(pairing).rejects.toMatchObject({ code: 'TIMEOUT' });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await pairingAssertion;
+
+    const unpair = api.unpairBridge();
+    const unpairAssertion = expect(unpair).rejects.toMatchObject({ code: 'TIMEOUT' });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await unpairAssertion;
+  });
+
+  it('honours the caller signal for local bridge-status checks', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+      if (path === '/api/session') return jsonResponse(session);
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+
+    const pending = api.checkBridgeStatus({ signal: controller.signal });
+    const assertion = expect(pending).rejects.toMatchObject({ code: 'ABORTED' });
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(16_000);
+    await assertion;
+  });
+
   it('uses a fixed, encoded path for read-only transform bundles', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ transform: null }));
     vi.stubGlobal('fetch', fetchMock);
@@ -129,23 +169,31 @@ describe('web API session handling', () => {
       canRepairPairing: false,
       pairing: null,
     };
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(status));
+    const fetchMock = vi.fn(async (path: string) => {
+      if (path === '/api/session') return jsonResponse(session);
+      return jsonResponse(status);
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(api.checkBridgeStatus()).resolves.toEqual(status);
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/relay/status/check');
+    // The side-effecting probe carries the CSRF token like every mutation.
+    const checkCall = fetchMock.mock.calls.find(([path]) => path.startsWith('/api/relay/status/check'));
+    expect(checkCall).toBeDefined();
+    expect(((checkCall as unknown[])[1] as RequestInit).headers).toMatchObject({ 'x-dcat-token': 'old-token' });
   });
 
   it('passes an explicit probe timeout to the hosted relay check', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ paired: false }));
+    const fetchMock = vi.fn(async (path: string) => {
+      if (path === '/api/session') return jsonResponse(session);
+      return jsonResponse({ paired: false });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     await api.checkBridgeStatus({ timeoutMs: 5_000 });
 
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/relay/status/check?timeoutMs=5000');
+    expect(fetchMock.mock.calls.some(([path]) => path === '/api/relay/status/check?timeoutMs=5000')).toBe(true);
   });
 
   it('uses the current time for hosted health checks', async () => {

@@ -62,7 +62,7 @@ interface SettingsProps {
   onClearCachedMetadata: () => Promise<void>;
   onResetSavedLayouts: () => void;
   onEraseLocalData: () => Promise<void>;
-  onRefreshInventory?: () => void;
+  onRefreshInventory?: () => Promise<void>;
 }
 
 export function Settings({
@@ -71,7 +71,7 @@ export function Settings({
   onClearCachedMetadata,
   onResetSavedLayouts,
   onEraseLocalData,
-  onRefreshInventory = () => undefined,
+  onRefreshInventory = () => Promise.resolve(),
 }: SettingsProps) {
   const queryClient = useQueryClient();
   const [refreshError, setRefreshError] = useState('');
@@ -80,6 +80,7 @@ export function Settings({
   const [dataNotice, setDataNotice] = useState('');
   const [dataError, setDataError] = useState('');
   const [eraseOpen, setEraseOpen] = useState(false);
+  const [resetLayoutsOpen, setResetLayoutsOpen] = useState(false);
   const [erasing, setErasing] = useState(false);
   const [loadOptionalFamilies, setLoadOptionalFamiliesState] = useState(() => getLoadOptionalFamilies());
 
@@ -125,11 +126,20 @@ export function Settings({
   });
   const saveCompatibility = useMutation({
     mutationFn: (selection: ApiVersionSelection) => api.setCompatibility(selection),
-    onSuccess: () => {
-      setCompatibilityError('');
-      setCompatibilityNotice('API version saved. DCAT is refreshing metadata.');
+    onSuccess: async () => {
       invalidateDiagnosticsState(queryClient);
-      onRefreshInventory();
+      try {
+        // Await the refresh: with no org selected (or a network failure) it
+        // rejects, and claiming a refresh that never happens misleads.
+        await onRefreshInventory();
+        setCompatibilityError('');
+        setCompatibilityNotice('API version saved. DCAT is refreshing metadata.');
+      } catch (error) {
+        setCompatibilityNotice('');
+        setCompatibilityError(
+          `API version saved, but refreshing metadata failed. ${describeError(error, 'inventory').message}`,
+        );
+      }
     },
     onError: (error: Error) => {
       setCompatibilityNotice('');
@@ -547,7 +557,7 @@ export function Settings({
                   preferences stay.
                 </p>
               </div>
-              <Button variant="secondary" onClick={resetLayouts} icon={<Icon name="graph" size={15} />}>
+              <Button variant="secondary" onClick={() => { setDataNotice(''); setDataError(''); setResetLayoutsOpen(true); }} icon={<Icon name="graph" size={15} />}>
                 Reset saved layouts
               </Button>
             </div>
@@ -579,6 +589,25 @@ export function Settings({
           </ul>
         </Panel>
       </div>
+
+      {resetLayoutsOpen ? (
+        <ConfirmDialog
+          title="Reset saved layouts?"
+          description="This deletes the saved ERD and Lineage filters, node positions, and viewports for every org in this browser. You would need to drag nodes and set filters again to recreate them."
+          consequences={
+            <p className="text-sm text-ink-soft">
+              Metadata and other preferences stay. This cannot be undone.
+            </p>
+          }
+          confirmLabel="Reset saved layouts"
+          cancelLabel="Keep layouts"
+          onConfirm={() => {
+            setResetLayoutsOpen(false);
+            resetLayouts();
+          }}
+          onClose={() => setResetLayoutsOpen(false)}
+        />
+      ) : null}
 
       {eraseOpen ? (
         <ConfirmDialog

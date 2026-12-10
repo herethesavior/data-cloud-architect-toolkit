@@ -70,6 +70,7 @@ import {
   saveLineageViewState,
 } from '../lib/lineagePreferences.ts';
 import type { LineageViewState } from '../lib/lineagePreferences.ts';
+import { mergeSavedPositions } from '../lib/preferences.ts';
 import { PAGE_TITLES, pageHref } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 import { getThemePalette } from '../lib/theme.ts';
@@ -232,6 +233,10 @@ function DataLineageExplorerView({
 
   const preferencesRef = useRef({ kinds, kindsMode, confidences, dataSpace, direction, traceMode, grid, minimap });
   preferencesRef.current = { kinds, kindsMode, confidences, dataSpace, direction, traceMode, grid, minimap };
+  // Last saved positions, including nodes the current filter hides: merging
+  // against this keeps their dragged spots instead of wiping them on the
+  // next control toggle.
+  const savedPositionsRef = useRef(initial.positions);
 
   useEffect(() => {
     const reapplyLayout = layoutKeyRef.current !== direction;
@@ -257,11 +262,17 @@ function DataLineageExplorerView({
   }, []);
 
   const persist = useCallback((overrides: Partial<LineageViewState> = {}) => {
+    const { positions: overridePositions, viewport: overrideViewport, ...restOverrides } = overrides;
+    const positions = mergeSavedPositions(savedPositionsRef.current, {
+      ...getLineagePositions(flow.getNodes() as LineageFlowNode[]),
+      ...overridePositions,
+    });
+    savedPositionsRef.current = positions;
     saveLineageViewState(contextId, {
       ...preferencesRef.current,
-      positions: getLineagePositions(flow.getNodes() as LineageFlowNode[]),
-      viewport: flow.getViewport(),
-      ...overrides,
+      ...restOverrides,
+      positions,
+      viewport: overrideViewport ?? flow.getViewport(),
     });
   }, [contextId, flow]);
 

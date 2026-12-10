@@ -12,7 +12,7 @@ export interface CommandResult {
 }
 
 export interface CommandRunner {
-  run(command: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<CommandResult>;
+  run(command: string, args: readonly string[], env: NodeJS.ProcessEnv, timeoutMs?: number): Promise<CommandResult>;
 }
 
 interface ResolvedCommand {
@@ -61,7 +61,8 @@ export function createNodeCommandRunner(
   spawnFn: typeof spawn = spawn,
 ): CommandRunner {
   return {
-    run(command, args, env) {
+    run(command, args, env, perCallTimeoutMs) {
+      const effectiveTimeoutMs = perCallTimeoutMs ?? timeoutMs;
       return new Promise<CommandResult>((resolveResult, rejectResult) => {
         const resolved = resolveInstalledCommand(command, args, env);
         let child: ChildProcess;
@@ -91,11 +92,20 @@ export function createNodeCommandRunner(
 
         timer = setTimeout(() => {
           child.kill();
-          const duration = timeoutMs >= 60_000
-            ? `${Math.round(timeoutMs / 60_000)} minutes`
-            : `${Math.round(timeoutMs / 1_000)} seconds`;
+          // Escalate past SIGTERM so a child ignoring it cannot keep npm
+          // locks (or stdio) alive after this promise has settled.
+          const escalate = setTimeout(() => {
+            try {
+              child.kill('SIGKILL');
+            } catch { /* Already gone. */ }
+          }, 5_000);
+          escalate.unref?.();
+          child.once('close', () => clearTimeout(escalate));
+          const duration = effectiveTimeoutMs >= 60_000
+            ? `${Math.round(effectiveTimeoutMs / 60_000)} minutes`
+            : `${Math.round(effectiveTimeoutMs / 1_000)} seconds`;
           finish(new CliError('COMMAND_FAILED', `${command} did not finish within ${duration}.`), true);
-        }, timeoutMs);
+        }, effectiveTimeoutMs);
 
         child.stdout?.on('data', (chunk: Buffer) => { stdout = appendOutput(stdout, chunk); });
         child.stderr?.on('data', (chunk: Buffer) => { stderr = appendOutput(stderr, chunk); });
@@ -169,8 +179,12 @@ export async function ensureSalesforceCli(options: EnsureCliOptions = {}): Promi
   const platform = options.platform ?? process.platform;
   const skipInstall = options.skipInstall ?? env.DCAT_SKIP_CLI_INSTALL === '1';
 
+  // Probes are bounded at 30s: a hung `sf --version` must fall through to
+  // the install path promptly, not burn the whole install deadline (and
+  // with it the pairing code's lifetime).
+  const PROBE_TIMEOUT_MS = 30_000;
   const check = async (): Promise<string> => {
-    const result = await runner.run('sf', ['--version'], env);
+    const result = await runner.run('sf', ['--version'], env, PROBE_TIMEOUT_MS);
     if (result.exitCode !== 0) {
       throw new Error(result.stderr.trim() || result.stdout.trim() || 'Salesforce CLI check failed.');
     }
@@ -194,7 +208,7 @@ export async function ensureSalesforceCli(options: EnsureCliOptions = {}): Promi
     throw new CliError('COMMAND_FAILED', `Could not install Salesforce CLI: ${detail}`);
   }
 
-  const prefix = await runner.run(npm.command, [...npm.args, 'config', 'get', 'prefix'], env);
+  const prefix = await runner.run(npm.command, [...npm.args, 'config', 'get', 'prefix'], env, PROBE_TIMEOUT_MS);
   if (prefix.exitCode === 0) prependGlobalBinToPath(env, prefix.stdout, platform);
 
   try {

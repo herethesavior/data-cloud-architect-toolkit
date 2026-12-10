@@ -90,6 +90,13 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
   // Store the selection key, not the object: deriving from the live snapshot
   // keeps the drawer current as progressive batches and refreshes arrive.
   const [selectedApiName, setSelectedApiName] = useState<string | null>(null);
+  // Last opened object, kept so the closing drawer renders its content
+  // during the exit animation instead of going blank the moment the
+  // selection clears (DetailDrawer's presence contract).
+  const [frozenApiName, setFrozenApiName] = useState<string | null>(null);
+  useEffect(() => {
+    if (selectedApiName) setFrozenApiName(selectedApiName);
+  }, [selectedApiName]);
   // Remember which tab was opened per object so a new selection always starts on Overview.
   const [detailTab, setDetailTab] = useState<{ apiName: string; tab: string } | null>(null);
   const [message, setMessage] = useState('');
@@ -129,11 +136,18 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           ? objects.find((object) => object.apiName === selectedApiName) ?? null
           : null;
         const linksFor = (object: ExplorerObject) => objectLinks(inventory, object);
-        const spaces = [...new Set(objects.map((object) => object.dataSpace).filter((value): value is string => Boolean(value)))].sort();
-        const activeSpace = spaces.includes(space) ? space : 'all';
+        // One option per space, deduped case-insensitively: the same space
+        // stamped 'DEFAULT' and 'default' is one filter, not two halves.
+        const spacesByLowercase = new Map<string, string>();
+        for (const object of objects) {
+          const value = object.dataSpace?.trim();
+          if (value && !spacesByLowercase.has(value.toLowerCase())) spacesByLowercase.set(value.toLowerCase(), value);
+        }
+        const spaces = [...spacesByLowercase.values()].sort();
+        const activeSpace = spaces.some((option) => sameName(option, space)) ? space : 'all';
         const hasFilters = search.trim() !== '' || activeSpace !== 'all';
         const filtered = filterByQuery(objects, search, (object) => [objectSummary(object)]).filter(
-          (object) => activeSpace === 'all' || object.dataSpace === activeSpace,
+          (object) => activeSpace === 'all' || sameName(object.dataSpace, activeSpace),
         );
         // Counts come from the snapshot, not per-row link filtering, so a large
         // inventory stays linear.
@@ -146,7 +160,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         const mappingsLoading = isFamilyLoading(inventory, 'mappings');
         const summaryStats = [
           { label: 'Objects', value: filtered.length.toLocaleString() },
-          { label: 'Data spaces', value: new Set(filtered.map((object) => object.dataSpace).filter(Boolean)).size.toLocaleString() },
+          { label: 'Data spaces', value: new Set(filtered.map((object) => object.dataSpace?.trim().toLowerCase()).filter(Boolean)).size.toLocaleString() },
           { label: 'Fields', value: filtered.reduce((total, object) => total + object.fields.length, 0).toLocaleString() },
           // A mapping count over a still-loading family would settle as
           // "0 mapped" objects that simply have not arrived yet.
@@ -200,6 +214,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         ];
 
         const selectedLinks = selected ? linksFor(selected) : null;
+        const drawerSelected = selected
+          ?? (frozenApiName ? objects.find((object) => object.apiName === frozenApiName) ?? null : null);
+        const drawerLinks = drawerSelected === selected ? selectedLinks : drawerSelected ? linksFor(drawerSelected) : null;
         const activeDetailTab = selected && detailTab?.apiName === selected.apiName ? detailTab.tab : 'overview';
         const openDetailTab = (tab: string) => {
           if (selected) setDetailTab({ apiName: selected.apiName, tab });
@@ -286,7 +303,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           );
         };
 
-        const detailTabs: TabItem[] = selected && selectedLinks
+        const detailTabs: TabItem[] = drawerSelected && drawerLinks
           ? [
               {
                 id: 'overview',
@@ -295,11 +312,11 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   <div className="space-y-5">
                     <div>
                       <p className="label-xs">Connections in this snapshot</p>
-                      <div className={`mt-2 grid gap-2 ${isDlo ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
                         {[
-                          ...(isDlo ? [{ id: 'streams', label: 'Streams', count: selectedLinks.streams.length }] : []),
-                          { id: 'mappings', label: 'Mappings', count: selectedLinks.mappings.length },
-                          { id: 'relationships', label: 'Relationships', count: selectedLinks.relationships.length },
+                          ...(isDlo ? [{ id: 'streams', label: 'Streams', count: drawerLinks.streams.length }] : []),
+                          { id: 'mappings', label: 'Mappings', count: drawerLinks.mappings.length },
+                          ...(isDlo ? [] : [{ id: 'relationships', label: 'Relationships', count: drawerLinks.relationships.length }]),
                         ].map((connection) => (
                           <button
                             key={connection.id}
@@ -319,19 +336,19 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                     <div className="grid grid-cols-2 gap-3">
                       <div className="rounded-lg bg-surface-alt p-3">
                         <p className="label-xs">Data space</p>
-                        <p className="mono mt-1 text-ink">{selected.dataSpace ?? '—'}</p>
+                        <p className="mono mt-1 text-ink">{drawerSelected.dataSpace ?? '—'}</p>
                       </div>
                       <div className="rounded-lg bg-surface-alt p-3">
                         <p className="label-xs">Category</p>
-                        <p className="mt-1 text-sm text-ink">{selected.category ?? '—'}</p>
+                        <p className="mt-1 text-sm text-ink">{drawerSelected.category ?? '—'}</p>
                       </div>
                       <div className="rounded-lg bg-surface-alt p-3">
                         <p className="label-xs">{isDlo ? 'Source' : 'Object type'}</p>
-                        <p className="mt-1 text-sm text-ink">{objectCategory(selected, kind)}</p>
+                        <p className="mt-1 text-sm text-ink">{objectCategory(drawerSelected, kind)}</p>
                       </div>
                       <div className="rounded-lg bg-surface-alt p-3">
                         <p className="label-xs">Fields</p>
-                        <p className="mt-1 text-sm font-semibold tabular-nums text-ink">{selected.fields.length}</p>
+                        <p className="mt-1 text-sm font-semibold tabular-nums text-ink">{drawerSelected.fields.length}</p>
                       </div>
                     </div>
                     <details className="rounded-lg border border-line bg-surface-alt px-4 py-3">
@@ -339,9 +356,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                         Technical details
                       </summary>
                       <dl className="mt-3 grid gap-2 text-xs text-ink-soft">
-                        <div className="flex justify-between gap-3"><dt>Endpoint</dt><dd className="mono truncate">{selected.provenance.sourceEndpoint}</dd></div>
-                        <div className="flex justify-between gap-3"><dt>Confidence</dt><dd>{selected.provenance.confidence}</dd></div>
-                        <div className="flex justify-between gap-3"><dt>Retrieved</dt><dd>{safeDateText(selected.provenance.retrievedAt)}</dd></div>
+                        <div className="flex justify-between gap-3"><dt>Endpoint</dt><dd className="mono truncate">{drawerSelected.provenance.sourceEndpoint}</dd></div>
+                        <div className="flex justify-between gap-3"><dt>Confidence</dt><dd>{drawerSelected.provenance.confidence}</dd></div>
+                        <div className="flex justify-between gap-3"><dt>Retrieved</dt><dd>{safeDateText(drawerSelected.provenance.retrievedAt)}</dd></div>
                       </dl>
                     </details>
                   </div>
@@ -349,7 +366,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
               },
               {
                 id: 'fields',
-                label: `Fields (${selected.fields.length})`,
+                label: `Fields (${drawerSelected.fields.length})`,
                 content: (
                   <div className="overflow-x-auto rounded-lg border border-line">
                     <DataTable
@@ -361,14 +378,14 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                           header: <span className="sr-only">Impact</span>,
                           render: (field) => (
                             <ImpactLink
-                              targetId={`field:${kind}:${selected.apiName}:${field.apiName}`}
+                              targetId={`field:${kind}:${drawerSelected.apiName}:${field.apiName}`}
                               label="Analyze impact"
                               compact
                             />
                           ),
                         },
                       ]}
-                      rows={selected.fields}
+                      rows={drawerSelected.fields}
                       getRowKey={(field) => field.apiName}
                       ariaLabel="Object fields"
                     />
@@ -377,8 +394,8 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
               },
               {
                 id: 'relationships',
-                label: `Relationships (${selectedLinks.relationships.length})`,
-                content: selectedLinks.relationships.length === 0 ? (
+                label: `Relationships (${drawerLinks.relationships.length})`,
+                content: drawerLinks.relationships.length === 0 ? (
                   <p className="text-sm text-ink-soft">
                     {inventory.progress?.state === 'running'
                       ? 'Relationships are still being built — none have arrived for this object yet.'
@@ -386,7 +403,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   </p>
                 ) : (
                   <PaginatedList
-                    items={selectedLinks.relationships}
+                    items={drawerLinks.relationships}
                     pageSize={25}
                     getKey={(edge) => edge.id}
                     container={(children) => <ul className="space-y-2">{children}</ul>}
@@ -416,8 +433,8 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
               },
               {
                 id: 'mappings',
-                label: `Mappings (${selectedLinks.mappings.length})`,
-                content: selectedLinks.mappings.length === 0 ? (
+                label: `Mappings (${drawerLinks.mappings.length})`,
+                content: drawerLinks.mappings.length === 0 ? (
                   <p className="text-sm text-ink-soft">
                     {mappingsLoading
                       ? 'Mappings are still loading — none have arrived for this object yet.'
@@ -425,7 +442,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   </p>
                 ) : (
                   <PaginatedList
-                    items={selectedLinks.mappings}
+                    items={drawerLinks.mappings}
                     pageSize={25}
                     getKey={(mapping) => mapping.apiName ?? `${mapping.sourceObject}-${mapping.targetObject}`}
                     container={(children) => <ul className="space-y-2">{children}</ul>}
@@ -457,10 +474,10 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
               },
               {
                 id: 'streams',
-                label: `Streams (${selectedLinks.streams.length})`,
+                label: `Streams (${drawerLinks.streams.length})`,
                 content: (
                   <div className="space-y-3">
-                    {selectedLinks.streams.length === 0 ? (
+                    {drawerLinks.streams.length === 0 ? (
                       <p className="text-sm text-ink-soft">
                         {isFamilyLoading(inventory, 'data-streams')
                           ? 'Data streams are still loading — none have arrived for this object yet.'
@@ -468,7 +485,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                       </p>
                     ) : (
                       <PaginatedList
-                        items={selectedLinks.streams}
+                        items={drawerLinks.streams}
                         pageSize={25}
                         getKey={(stream) => stream.apiName}
                         container={(children) => <ul className="space-y-2">{children}</ul>}
@@ -492,11 +509,11 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 label: 'Raw Metadata',
                 content: (
                   <pre className="overflow-x-auto rounded-lg border border-line bg-surface-alt p-3 text-xs text-ink-soft">
-                    {JSON.stringify(selected, null, 2)}
+                    {JSON.stringify(drawerSelected, null, 2)}
                   </pre>
                 ),
               },
-            ]
+            ].filter((tab) => tab.id === 'relationships' ? !isDlo : tab.id === 'streams' ? isDlo : true)
           : [];
 
         const columns: DataTableColumn<ExplorerObject>[] = [
@@ -667,16 +684,16 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
 
             <DetailDrawer
               open={selected !== null}
-              title={selected?.label ?? selected?.apiName ?? ''}
-              subtitle={selected?.apiName}
-              breadcrumbs={selected ? `${title} / ${selected.label ?? selected.apiName}` : undefined}
-              headerActions={selected && selectedLinks ? (
+              title={drawerSelected?.label ?? drawerSelected?.apiName ?? ''}
+              subtitle={drawerSelected?.apiName}
+              breadcrumbs={drawerSelected ? `${title} / ${drawerSelected.label ?? drawerSelected.apiName}` : undefined}
+              headerActions={drawerSelected && drawerLinks ? (
                 <>
-                  <ImpactLink targetId={`${kind}:${selected.apiName}`} label="Analyze impact" />
-                  <CopyButton value={selected.apiName} label="Copy API name" />
-                  <CopyButton value={selected.provenance.sourceEndpoint} label="Copy endpoint" icon="route" />
+                  <ImpactLink targetId={`${kind}:${drawerSelected.apiName}`} label="Analyze impact" />
+                  <CopyButton value={drawerSelected.apiName} label="Copy API name" />
+                  <CopyButton value={drawerSelected.provenance.sourceEndpoint} label="Copy endpoint" icon="route" />
                   <CopyButton
-                    value={objectMarkdown(selected, kind, selectedLinks)}
+                    value={objectMarkdown(drawerSelected, kind, drawerLinks)}
                     label="Copy summary"
                     icon="book"
                   />
@@ -687,9 +704,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 setDetailTab(null);
               }}
             >
-              {selected && detailTabs.length > 0 ? (
+              {drawerSelected && detailTabs.length > 0 ? (
                 <Tabs
-                  key={selected.apiName}
+                  key={drawerSelected.apiName}
                   items={detailTabs}
                   label={`${title} detail sections`}
                   activeId={activeDetailTab}

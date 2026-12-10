@@ -28,6 +28,13 @@ the browser login). Demo mode needs no org at all.`);
 if (!process.argv.includes('--serve-static')) process.argv.push('--serve-static');
 process.env.DCAT_WEB_DIST ??= join(here, '..', 'web');
 
+// Fail fast on an incomplete install instead of starting a connector that
+// serves a "run npm run dev:web" text page to package users.
+if (!existsSync(join(process.env.DCAT_WEB_DIST, 'index.html'))) {
+  console.error('The DCAT web bundle is missing (web/index.html). Reinstall the package, or from a repository checkout build it with: npm run build:local');
+  process.exit(1);
+}
+
 // The connector reports this in Settings; keep it in step with the package
 // instead of a constant baked into the bundle at build time.
 try {

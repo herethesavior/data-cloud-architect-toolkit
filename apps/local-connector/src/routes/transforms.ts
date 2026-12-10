@@ -25,7 +25,9 @@ export function registerTransformRoutes(app: FastifyInstance, state: AppState): 
         if (!demoOrgs.some((entry) => entry.alias === alias)) {
           return reply.code(404).send({ error: { code: 'ORG_NOT_FOUND', message: 'Org alias is not authenticated.' } });
         }
-        const bundle: TransformBundle | undefined = demoTransformBundles[id];
+        const bundle: TransformBundle | undefined = Object.hasOwn(demoTransformBundles, id)
+          ? demoTransformBundles[id]
+          : undefined;
         if (!bundle) {
           return reply.code(404).send({
             error: { code: 'TRANSFORM_NOT_FOUND', message: 'Demo transform id was not recognized.' },

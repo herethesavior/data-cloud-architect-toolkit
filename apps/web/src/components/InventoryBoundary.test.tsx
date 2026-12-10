@@ -15,7 +15,7 @@ import { refreshScopeForPage } from '../lib/refreshScope.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
 import { useTransformDetailPrefetch } from '../lib/useTransforms.ts';
-import { DloExplorer } from './ObjectExplorer.tsx';
+import { DloExplorer, DmoExplorer } from './ObjectExplorer.tsx';
 
 const org = {
   ...demoOrgs[0]!,
@@ -132,6 +132,7 @@ function renderExplorer(
   focusObject: FocusObject | null = null,
   onFocusHandled = vi.fn(),
   extra: React.ReactNode = null,
+  kind: 'dlo' | 'dmo' = 'dlo',
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (seedCache) queryClient.setQueryData(['inventory', context.contextId], snapshot);
@@ -154,7 +155,9 @@ function renderExplorer(
         ...actionOverrides,
       }}>
         {extra}
-        <DloExplorer context={context} onFocusObject={onFocusObject} focusObject={focusObject} onFocusHandled={onFocusHandled} />
+        {kind === 'dlo'
+          ? <DloExplorer context={context} onFocusObject={onFocusObject} focusObject={focusObject} onFocusHandled={onFocusHandled} />
+          : <DmoExplorer context={context} onFocusObject={onFocusObject} focusObject={focusObject} onFocusHandled={onFocusHandled} />}
       </InventoryActionsProvider>
     </QueryClientProvider>,
   );
@@ -262,6 +265,34 @@ describe('InventoryBoundary progressive state', () => {
     await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]!);
     expect(within(await screen.findByRole('dialog')).getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows only the tabs that can hold data for the object kind', async () => {
+    renderExplorer(snapshotFor('complete'));
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Details' }))[0]!);
+    const dloDrawer = await screen.findByRole('dialog');
+    expect(within(dloDrawer).getByRole('tab', { name: /Streams/ })).toBeInTheDocument();
+    expect(within(dloDrawer).queryByRole('tab', { name: /Relationships/ })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+
+    cleanup();
+    renderExplorer(snapshotFor('complete'), vi.fn(), false, {}, vi.fn(), null, vi.fn(), null, 'dmo');
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Details' }))[0]!);
+    const dmoDrawer = await screen.findByRole('dialog');
+    expect(within(dmoDrawer).getByRole('tab', { name: /Relationships/ })).toBeInTheDocument();
+    expect(within(dmoDrawer).queryByRole('tab', { name: /Streams/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the closing drawer content visible during its exit animation', async () => {
+    renderExplorer(snapshotFor('complete'));
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Details' }))[0]!);
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Account_DLO__dll')).toBeInTheDocument();
+
+    await userEvent.keyboard('{Escape}');
+
+    // The exit animation runs ~150ms; the panel must not go blank inside it.
+    expect(within(screen.getByRole('dialog')).getByText('Account_DLO__dll')).toBeInTheDocument();
   });
 
   it('opens a connected object from the drawer', async () => {

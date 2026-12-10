@@ -21,6 +21,7 @@ export function registerSessionRoutes(app: FastifyInstance, state: AppState): vo
     if (parsed.data.erase) clearDiscoverySessions(state);
     else suspendDiscoverySessions(state);
     state.mode = parsed.data.mode;
+    state.cacheEpoch += 1;
     state.orgsCache = null;
     state.inventoryCache = null;
     if (state.mode === 'live') void refreshCliStatus(state);

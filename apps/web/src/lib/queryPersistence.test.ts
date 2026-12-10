@@ -1,7 +1,7 @@
 import { dehydrate, QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import { orgsQueryKey } from './workspace.ts';
-import { orgsQueryOptions, PERSISTED_CACHE_KEY, shouldPersistQuery } from './queryPersistence.ts';
+import { deserializePersistedClient, orgsQueryOptions, PERSISTED_CACHE_KEY, shouldPersistQuery } from './queryPersistence.ts';
 
 describe('inventory cache persistence', () => {
   it('uses the v3 cache key so pre-segments snapshots are discarded', () => {
@@ -54,6 +54,34 @@ describe('inventory cache persistence', () => {
     expect(serialized).not.toContain('health');
     expect(serialized).not.toContain('transforms');
     expect(serialized).not.toContain('placeholder');
+  });
+});
+
+describe('deserializePersistedClient', () => {
+  function persistedWith(queries: unknown[]): string {
+    return JSON.stringify({ timestamp: Date.now(), clientState: { queries } });
+  }
+
+  it('returns an empty client for corrupt JSON instead of throwing', () => {
+    expect(() => deserializePersistedClient('{not json')).not.toThrow();
+    expect(deserializePersistedClient('{not json').clientState.queries).toEqual([]);
+  });
+
+  it('drops inventory queries whose snapshot is missing the render contract', () => {
+    const restored = deserializePersistedClient(persistedWith([
+      { queryKey: ['orgs', 'live'], state: { status: 'success', data: [{ alias: 'prod-org' }] } },
+      { queryKey: ['inventory', 'live:prod:1'], state: { status: 'success', data: { org: { alias: 'prod' }, generatedAt: '2026-01-01' } } },
+    ]));
+    const keys = restored.clientState.queries.map((query) => JSON.stringify(query.queryKey));
+    expect(keys).toContain('[\"orgs\",\"live\"]');
+    expect(keys.some((key) => key.includes('inventory'))).toBe(false);
+  });
+
+  it('drops org queries whose data is not an array', () => {
+    const restored = deserializePersistedClient(persistedWith([
+      { queryKey: ['orgs', 'live'], state: { status: 'success', data: { alias: 'prod-org' } } },
+    ]));
+    expect(restored.clientState.queries).toEqual([]);
   });
 });
 

@@ -19,6 +19,7 @@ export function localBuildInputs(root) {
     join(root, 'apps/web/.env.hosted'),
     join(root, 'apps/web/.env.local'),
     join(root, 'apps/web/.env.production'),
+    join(root, 'apps/web/.env.production.local'),
     join(root, 'packages/core/src'),
     join(root, 'packages/salesforce-cli/src'),
     join(root, 'packages/data360-api/src'),
@@ -83,6 +84,12 @@ export function assessLocalBuild(distDir, inputPaths) {
   if (!assetPath) return { fresh: false, reason: 'the local web build has no entry script' };
   const assetFile = join(distDir, assetPath);
   if (!existsSync(assetFile)) return { fresh: false, reason: 'the local web build is incomplete' };
+  // A partially written or pruned build can keep its entry script while
+  // losing the stylesheet index.html references; serving it means unstyled UI.
+  const stylesheetPath = /<link[^>]+href="(\/assets\/[^"]+\.css)"/.exec(indexHtml)?.[1] ?? null;
+  if (stylesheetPath && !existsSync(join(distDir, stylesheetPath))) {
+    return { fresh: false, reason: 'the local web build is incomplete' };
+  }
   if (!bundleIsLocalBuild(readFileSync(assetFile, 'utf8'))) {
     return { fresh: false, reason: 'the existing web build was not made for local mode' };
   }
@@ -98,7 +105,10 @@ function sleepSync(ms) {
 
 /** Serialize concurrent `npm start` rebuilds; Vite empties the output dir. */
 function acquireBuildLock(lockDir) {
-  for (let attempt = 0; attempt < 240; attempt += 1) {
+  // Wait past the 120 s stale-lock age below: a build killed mid-run (or one
+  // whose holder died) must become stealable within a single retry, not
+  // after it has already timed out and told the user to delete the lock.
+  for (let attempt = 0; attempt < 600; attempt += 1) {
     try {
       mkdirSync(lockDir);
       return;
@@ -132,6 +142,9 @@ function main() {
 
   const lockDir = join(root, 'apps/web/.dist-local-build.lock');
   acquireBuildLock(lockDir);
+  // process.exit() inside try skips finally, leaking the lock and bricking
+  // every later start; carry the status out and exit after cleanup instead.
+  let exitCode = 0;
   try {
     // A source edited during a build can still be newer than its output;
     // rebuild once more and then refuse rather than serve a stale bundle.
@@ -142,17 +155,27 @@ function main() {
       const result = spawnSync(process.execPath, [viteBin, 'build', '--config', join(root, 'apps/web/vite.config.ts')], {
         cwd: root,
         stdio: 'inherit',
+        // A local build must stay local even when the caller's shell exported
+        // VITE_HOSTED=true for hosted work; inheriting it rebuilds a hosted
+        // bundle forever and assessLocalBuild keeps rejecting it.
+        env: { ...process.env, VITE_HOSTED: 'false' },
       });
-      if (result.status !== 0) process.exit(result.status ?? 1);
+      if (result.status !== 0) {
+        exitCode = result.status ?? 1;
+        break;
+      }
     }
-    const final = assessLocalBuild(distDir, inputs);
-    if (!final.fresh) {
-      console.error(`Local web build is still not usable (${final.reason}) after rebuilding. Stop concurrent builds, then run: npm run build`);
-      process.exit(1);
+    if (exitCode === 0) {
+      const final = assessLocalBuild(distDir, inputs);
+      if (!final.fresh) {
+        console.error(`Local web build is still not usable (${final.reason}) after rebuilding. Stop concurrent builds, then run: npm run build`);
+        exitCode = 1;
+      }
     }
   } finally {
     rmSync(lockDir, { recursive: true, force: true });
   }
+  if (exitCode !== 0) process.exit(exitCode);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

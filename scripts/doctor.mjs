@@ -53,14 +53,27 @@ export function nextSteps({ hasNodeModules, hasBuild }) {
   return steps;
 }
 
+const SPAWN_TIMEOUT_MS = 15_000;
+
 function npmVersion() {
   const execPath = process.env.npm_execpath;
+  // On Windows `npm` is a .cmd shim that spawnSync(shell:false) cannot run,
+  // which made a direct `node scripts/doctor.mjs` falsely report npm as
+  // unchecked. Prefer the npm-cli.js bundled with this Node installation.
+  const nodeDir = dirname(process.execPath);
+  const bundledClis = [
+    join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), // Windows layout
+    join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'), // POSIX layout
+  ];
   const attempts = execPath
     ? [[process.execPath, [execPath, '--version']]]
-    : [[process.platform === 'win32' ? 'npm.cmd' : 'npm', ['--version']]];
+    : [
+        ...bundledClis.map((cli) => [process.execPath, [cli, '--version']]),
+        [process.platform === 'win32' ? 'npm.cmd' : 'npm', ['--version']],
+      ];
   for (const [command, args] of attempts) {
     try {
-      const result = spawnSync(command, args, { encoding: 'utf8', shell: false });
+      const result = spawnSync(command, args, { encoding: 'utf8', shell: false, timeout: SPAWN_TIMEOUT_MS });
       if (result.status === 0) return parseVersion(result.stdout);
     } catch {
       // Fall through to the "could not be checked" warning.
@@ -72,12 +85,45 @@ function npmVersion() {
 function salesforceCliPath() {
   try {
     const lookup = process.platform === 'win32' ? 'where.exe' : 'which';
-    const result = spawnSync(lookup, ['sf'], { encoding: 'utf8', shell: false });
+    const result = spawnSync(lookup, ['sf'], { encoding: 'utf8', shell: false, timeout: SPAWN_TIMEOUT_MS });
     if (result.status !== 0) return null;
-    return result.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null;
+    const found = result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    // Prefer the .cmd shim (spawnable via cmd.exe) over the extensionless
+    // sibling, mirroring the connector's resolver.
+    return found.find((path) => path.toLowerCase().endsWith('.cmd')) ?? found[0] ?? null;
   } catch {
     return null;
   }
+}
+
+/** Probe `sf --version` so a stale/broken shim is not reported as ready. */
+function salesforceCliVersion(sfPath) {
+  if (!sfPath) return null;
+  try {
+    if (sfPath.toLowerCase().endsWith('.cmd')) {
+      // A .cmd shim cannot be spawned with shell:false, and cmd.exe argument
+      // quoting cannot carry spaced paths through spawnSync. This probe is a
+      // local diagnostic over a path from the user's own PATH lookup with a
+      // fixed argument; reject anything that could break out of the quotes.
+      if (/["\r\n;|&]/.test(sfPath)) return null;
+      const result = spawnSync(`"${sfPath}" --version`, { encoding: 'utf8', shell: true, timeout: SPAWN_TIMEOUT_MS });
+      return result.status === 0 ? parseVersion(result.stdout) : null;
+    }
+    const result = spawnSync(sfPath, ['--version'], { encoding: 'utf8', shell: false, timeout: SPAWN_TIMEOUT_MS });
+    return result.status === 0 ? parseVersion(result.stdout) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function assessSalesforceCli({ path, version }) {
+  if (!path) {
+    return { level: 'warn', message: 'Not found. Demo mode works without it. For live orgs in hosted mode, the bridge setup command installs it for you; in local mode install it from https://developer.salesforce.com/docs/platform/salesforce-cli/guide/setup.html' };
+  }
+  if (!version) {
+    return { level: 'warn', message: `Found at ${path}, but it did not answer --version. The install may be broken or outdated; reinstall Salesforce CLI before connecting an org.` };
+  }
+  return { level: 'ok', message: `Found at ${path} (sf v${version.major}.${version.minor}.${version.patch}). You can connect a real org.` };
 }
 
 function portIsFree(port) {
@@ -88,7 +134,7 @@ function portIsFree(port) {
   });
 }
 
-function parsePort(value) {
+export function parsePort(value) {
   const parsed = Number(value ?? '3847');
   return Number.isInteger(parsed) && parsed >= 1024 && parsed <= 65535 ? parsed : 3847;
 }
@@ -99,18 +145,21 @@ async function main() {
   const node = assessNode(parseVersion(process.version));
   const npm = assessNpm(npmVersion());
   const sfPath = salesforceCliPath();
+  const sf = assessSalesforceCli({ path: sfPath, version: salesforceCliVersion(sfPath) });
   const free = await portIsFree(port);
-  const hasNodeModules = existsSync(join(root, 'node_modules'));
+  // An empty node_modules directory (interrupted install) must not count.
+  const hasNodeModules = existsSync(join(root, 'node_modules', 'vite', 'package.json'));
   // Same freshness rule as `npm start`: an existing but stale or hosted-mode
-  // build does not count as ready.
-  const hasBuild = assessLocalBuild(join(root, 'apps', 'web', 'dist-local'), localBuildInputs(root)).fresh;
+  // build does not count as ready. An unreadable build warns, never crashes.
+  let hasBuild = false;
+  try {
+    hasBuild = assessLocalBuild(join(root, 'apps', 'web', 'dist-local'), localBuildInputs(root)).fresh;
+  } catch { /* hasBuild stays false */ }
 
   const lines = [
     ['Node.js', node],
     ['npm', npm],
-    ['Salesforce CLI', sfPath
-      ? { level: 'ok', message: `Found at ${sfPath}. You can connect a real org.` }
-      : { level: 'warn', message: 'Not found. Demo mode works without it. For live orgs in hosted mode, the bridge setup command installs it for you; in local mode install it from https://developer.salesforce.com/docs/platform/salesforce-cli/guide/setup.html' }],
+    ['Salesforce CLI', sf],
     [`Port ${port}`, free
       ? { level: 'ok', message: `Port ${port} is free for the local app.` }
       : { level: 'warn', message: `Port ${port} is already in use. Stop the other app, or choose another port (see the Getting Started guide).` }],

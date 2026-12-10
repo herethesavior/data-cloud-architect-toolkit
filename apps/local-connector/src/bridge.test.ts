@@ -401,6 +401,45 @@ describe('executeRelayOperation', () => {
     expect(record.state.families['data-spaces']).toBe(spacesCursor);
   });
 
+  it('rebinds caller abort when a session is reused so a stale caller cannot kill it', async () => {
+    const state = createState();
+    const [org] = await operation<OrgSummary[]>(state, { operation: 'org.list' });
+    const firstCaller = new AbortController();
+    const secondCaller = new AbortController();
+
+    const first = await startDiscoverySession(state, org!, { signal: firstCaller.signal });
+    const second = await startDiscoverySession(state, org!, { signal: secondCaller.signal });
+    expect(second.sessionId).toBe(first.sessionId);
+
+    firstCaller.abort();
+    expect(state.discoverySessions.has(first.sessionId)).toBe(true);
+
+    secondCaller.abort();
+    expect(state.discoverySessions.has(first.sessionId)).toBe(false);
+  });
+
+  it('refuses live-only operations and CLI probes while the bridge mirror is in demo mode', async () => {
+    const runner = createRunner();
+    const state = createState(runner);
+    state.mode = 'demo';
+
+    await expect(operation(state, { operation: 'org.connect', alias: 'demo-uat' }))
+      .rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: /Switch to live mode before connecting an org/ });
+    await expect(operation(state, { operation: 'compatibility.set', selection: { mode: 'latest' } }))
+      .rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: /Switch to live mode before changing the API version/ });
+    await expect(operation(state, {
+      operation: 'transform.get',
+      alias: 'demo-uat',
+      id: 'Account_Transform',
+    })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+
+    const versionCalls = vi.mocked(runner.run).mock.calls.filter(([args]) => args[0] === '--version').length;
+    await expect(operation<CliStatus>(state, { operation: 'cli.status' }))
+      .resolves.toEqual({ installed: false, version: null, error: null });
+    expect(vi.mocked(runner.run).mock.calls.filter(([args]) => args[0] === '--version')).toHaveLength(versionCalls);
+    expect(vi.mocked(runner.run).mock.calls.some(([args]) => args[1] === 'login')).toBe(false);
+  });
+
   it('changes the bridge-local API version through a typed relay operation', async () => {
     const state = createState();
     const saved = await operation(state, {
@@ -495,13 +534,15 @@ describe('runBridge', () => {
         if (path === '/api/relay/cancelled') return { cancelled: false } as T;
         if (path === '/api/relay/poll') {
           polls += 1;
+          // Emulate the relay holding the poll briefly, as production does.
+          await new Promise((resolve) => setTimeout(resolve, 30));
           if (polls >= 2) controller.abort();
           return { status: 'ok', tasks: [] } as T;
         }
         throw new Error(`Unexpected relay path: ${path}`);
       },
     };
-    const timer = setTimeout(() => controller.abort(), 300);
+    const timer = setTimeout(() => controller.abort(), 5_000);
 
     await runBridge({
       relayUrl: 'https://dcat.example',
@@ -516,6 +557,79 @@ describe('runBridge', () => {
     clearTimeout(timer);
 
     expect(polls).toBe(2);
+  });
+
+  it('answers a malformed poll task with an error instead of looping on it forever', async () => {
+    const controller = new AbortController();
+    const responds: unknown[] = [];
+    let polls = 0;
+    const http: RelayHttp = {
+      async post<T>(path: string, body: unknown): Promise<T> {
+        if (path === '/api/relay/poll') {
+          polls += 1;
+          if (polls === 1) return { status: 'ok', tasks: [{ id: 'poison-1' }] } as T;
+          controller.abort();
+          return { status: 'ok', tasks: [] } as T;
+        }
+        if (path === '/api/relay/respond') {
+          responds.push(body);
+          return { ok: true } as T;
+        }
+        if (path === '/api/relay/cancelled') return { cancelled: false } as T;
+        return {} as T;
+      },
+    };
+
+    await runBridge({
+      relayUrl: 'https://dcat.example',
+      token: 'agent-token',
+      state: createState(),
+      http,
+      signal: controller.signal,
+      pollIntervalMs: 1,
+      logger: vi.fn(),
+    });
+
+    expect(polls).toBeGreaterThanOrEqual(2);
+    expect(responds).toEqual([expect.objectContaining({
+      response: expect.objectContaining({
+        id: 'poison-1',
+        ok: false,
+        error: expect.objectContaining({ code: 'INVALID_ARGUMENT' }),
+      }),
+    })]);
+  });
+
+  it('backs off exponentially when the relay rejects polls instantly', async () => {
+    const controller = new AbortController();
+    const pollTimes: number[] = [];
+    const http: RelayHttp = {
+      async post<T>(path: string): Promise<T> {
+        if (path === '/api/relay/poll') {
+          pollTimes.push(Date.now());
+          throw new Error('relay unavailable');
+        }
+        return {} as T;
+      },
+    };
+    const timer = setTimeout(() => controller.abort(), 700);
+
+    await runBridge({
+      relayUrl: 'https://dcat.example',
+      token: 'agent-token',
+      state: createState(),
+      http,
+      signal: controller.signal,
+      pollIntervalMs: 50,
+      logger: vi.fn(),
+    });
+    clearTimeout(timer);
+
+    expect(pollTimes.length).toBeGreaterThanOrEqual(3);
+    expect(pollTimes.length).toBeLessThanOrEqual(6);
+    const firstGap = pollTimes[1]! - pollTimes[0]!;
+    const laterGap = pollTimes[3]! - pollTimes[2]!;
+    expect(laterGap).toBeGreaterThan(firstGap * 1.5);
   });
 
   it('logs a rejected result as terminal for this request but recoverable by a new load', async () => {

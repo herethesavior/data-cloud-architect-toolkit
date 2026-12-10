@@ -61,7 +61,7 @@ interface RenderOptions {
   onClearCachedMetadata?: () => Promise<void>;
   onResetSavedLayouts?: () => void;
   onEraseLocalData?: () => Promise<void>;
-  onRefreshInventory?: () => void;
+  onRefreshInventory?: () => Promise<void>;
 }
 
 function renderSettings(options: RenderOptions = {}) {
@@ -75,7 +75,7 @@ function renderSettings(options: RenderOptions = {}) {
       onClearCachedMetadata={options.onClearCachedMetadata ?? vi.fn().mockResolvedValue(undefined)}
       onResetSavedLayouts={options.onResetSavedLayouts ?? vi.fn()}
       onEraseLocalData={options.onEraseLocalData ?? vi.fn().mockResolvedValue(undefined)}
-      onRefreshInventory={options.onRefreshInventory ?? vi.fn()}
+      onRefreshInventory={options.onRefreshInventory ?? vi.fn().mockResolvedValue(undefined)}
     />
   );
   const view = render(<QueryClientProvider client={queryClient}>{settings}</QueryClientProvider>);
@@ -234,7 +234,7 @@ describe('Settings bridge diagnostics', () => {
       selection: { mode: 'latest' },
       used: '68.0',
     });
-    const onRefreshInventory = vi.fn();
+    const onRefreshInventory = vi.fn().mockResolvedValue(undefined);
     renderSettings({ onRefreshInventory });
 
     await userEvent.click(await screen.findByText('Change API version'));
@@ -243,6 +243,23 @@ describe('Settings bridge diagnostics', () => {
 
     await waitFor(() => expect(setCompatibility).toHaveBeenCalledWith({ mode: 'latest' }));
     expect(onRefreshInventory).toHaveBeenCalledOnce();
+  });
+
+  it('reports a saved version whose refresh fails instead of claiming a refresh', async () => {
+    vi.spyOn(api, 'setCompatibility').mockResolvedValue({
+      ...health.compatibility!,
+      selection: { mode: 'latest' },
+      used: '68.0',
+    });
+    const onRefreshInventory = vi.fn().mockRejectedValue(new Error('Select an org first.'));
+    renderSettings({ onRefreshInventory });
+
+    await userEvent.click(await screen.findByText('Change API version'));
+    await userEvent.click(screen.getByRole('radio', { name: /Latest available/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save & refresh' }));
+
+    expect(await screen.findByText(/API version saved, but refreshing metadata failed/)).toBeInTheDocument();
+    expect(screen.queryByText('API version saved. DCAT is refreshing metadata.')).not.toBeInTheDocument();
   });
 
   it('translates a failed compatibility save into guided copy', async () => {
@@ -482,13 +499,19 @@ describe('Settings stored data controls', () => {
     expect(await screen.findByText(/Cached metadata cleared/)).toBeInTheDocument();
   });
 
-  it('resets saved layouts with a separate scoped action', async () => {
+  it('resets saved layouts only after an explicit confirmation', async () => {
     const onResetSavedLayouts = vi.fn();
     renderSettings({ onResetSavedLayouts });
 
     await screen.findByRole('heading', { name: 'Stored data' });
     await act(async () => {
       screen.getByRole('button', { name: 'Reset saved layouts' }).click();
+    });
+
+    expect(onResetSavedLayouts).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    await act(async () => {
+      within(dialog).getByRole('button', { name: 'Reset saved layouts' }).click();
     });
 
     expect(onResetSavedLayouts).toHaveBeenCalledOnce();

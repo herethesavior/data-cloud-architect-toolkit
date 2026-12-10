@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -458,6 +459,20 @@ describe('local connector API', () => {
     await app.close();
   });
 
+  it('returns TRANSFORM_NOT_FOUND for prototype-member demo transform ids', async () => {
+    const app = await demoApp();
+    for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/orgs/demo-uat/data-transforms/${id}`,
+        headers: localHeaders,
+      });
+      expect(response.statusCode, id).toBe(404);
+      expect(response.json().error.code, id).toBe('TRANSFORM_NOT_FOUND');
+    }
+    await app.close();
+  });
+
   it('fetches a live transform bundle through the allowlisted GET paths without a token', async () => {
     const config = testConfig('live');
     const runner = liveCliRunner();
@@ -594,6 +609,137 @@ describe('local connector API', () => {
     ]));
     expect(messages.some((message) => message.startsWith('inventory loading family='))).toBe(true);
     await app.close();
+  });
+
+  it('shares one in-flight org list across concurrent cold-cache requests', async () => {
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    let orgListCalls = 0;
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'org' && args[1] === 'list') {
+          orgListCalls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+
+    const responses = await Promise.all([
+      app.inject({ method: 'GET', url: '/api/orgs', headers: localHeaders }),
+      app.inject({ method: 'GET', url: '/api/orgs', headers: localHeaders }),
+      app.inject({ method: 'GET', url: '/api/orgs', headers: localHeaders }),
+    ]);
+    expect(responses.every((response) => response.statusCode === 200)).toBe(true);
+    expect(orgListCalls).toBe(1);
+    await app.close();
+  });
+
+  it('stops background discovery when the app closes', async () => {
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    let restCalls = 0;
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api') {
+          restCalls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 120));
+        }
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+    const started = await app.inject({
+      method: 'POST',
+      url: '/api/orgs/demo-uat/inventory/session',
+      payload: { refresh: true },
+      headers: { ...localHeaders, 'x-dcat-token': 'phase1-test-token' },
+    });
+    expect(started.statusCode).toBe(200);
+    await vi.waitFor(() => expect(restCalls).toBeGreaterThanOrEqual(2));
+
+    await app.close();
+    // Allow the one in-flight call to settle, then the count must freeze:
+    // a closed app must not keep spawning CLI discovery in the background.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const afterClose = restCalls;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(restCalls).toBe(afterClose);
+  });
+
+  it('aborts a discovery start when the browser disconnects during the version probe', async () => {
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    const restPaths: string[] = [];
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api') {
+          restPaths.push(String(args[3] ?? ''));
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+    const address = await app.listen({ port: 0 });
+    const controller = new AbortController();
+    const pending = fetch(`${address}/api/orgs/demo-uat/inventory/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dcat-token': 'phase1-test-token' },
+      body: JSON.stringify({ refresh: true }),
+      signal: controller.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+
+    expect(restPaths.some((path) => path.includes('/ssot/data-spaces'))).toBe(false);
+    await app.close();
+  });
+
+  it('answers API-shaped unknown paths with JSON 404 and keeps one error envelope', async () => {
+    const app = await demoApp();
+    for (const url of ['/api', '/%61pi/unknown', '//api/health']) {
+      const response = await app.inject({ method: 'GET', url, headers: localHeaders });
+      expect(response.statusCode, url).toBe(404);
+      expect(response.json().error.code, url).toBe('NOT_FOUND');
+      expect(response.headers['cache-control'], url).toContain('no-store');
+    }
+    const postElsewhere = await app.inject({
+      method: 'POST',
+      url: '/unknown-thing',
+      headers: localHeaders,
+      payload: {},
+    });
+    expect(postElsewhere.statusCode).toBe(404);
+    expect(postElsewhere.json().error.code).toBe('NOT_FOUND');
+
+    const malformed = await app.inject({
+      method: 'POST',
+      url: '/api/mode',
+      headers: { ...localHeaders, 'content-type': 'application/json', 'x-dcat-token': 'phase1-test-token' },
+      payload: '{not json',
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json().error.code).toBe('INVALID_ARGUMENT');
+    await app.close();
+  });
+
+  it('packaged launcher refuses to start without a web bundle', () => {
+    const emptyDist = mkdtempSync(join(tmpdir(), 'dcat-empty-web-'));
+    try {
+      const result = spawnSync(process.execPath, [join(process.cwd(), 'packages/dcat/bin/dcat.mjs')], {
+        encoding: 'utf8',
+        timeout: 10_000,
+        env: { ...process.env, DCAT_WEB_DIST: emptyDist },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('web bundle is missing');
+    } finally {
+      rmSync(emptyDist, { recursive: true, force: true });
+    }
   });
 
   it('keeps serving when the connector log sink throws', async () => {

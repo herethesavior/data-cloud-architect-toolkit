@@ -30,7 +30,7 @@ export function apiRoutes() {
 
   app.get('/api/cli/status', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       const status = await bridgeStatusForSession(context.env, session, new URL(context.req.url).origin);
       return context.json(status.cli);
     } catch (error) {
@@ -72,8 +72,11 @@ export function apiRoutes() {
       }
       session.mode = body.mode;
       session.relay.request = null;
-      await queueModeChange(context.env, session, body.mode);
+      // Cancel first, then queue: queueing mode.set and then cancelling
+      // without a request id cancels the mode.set itself, so the bridge
+      // never suspends/resumes discovery on a mode change.
       await clearRelayRequest(context.env, session);
+      await queueModeChange(context.env, session, body.mode);
       await saveSession(context, context.env, session);
       return context.json({ mode: session.mode });
     } catch (error) {
@@ -83,7 +86,7 @@ export function apiRoutes() {
 
   app.get('/api/orgs', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       return context.json(session.mode === 'demo' ? demoOrgs : []);
     } catch (error) {
       return sendRouteError(context, error);
@@ -108,7 +111,7 @@ export function apiRoutes() {
       if (!validAlias(alias)) {
         return sendError(context, 400, 'INVALID_ARGUMENT', 'The org alias contains unsupported characters.');
       }
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       const org = demoOrg(session, alias);
       if (!org) return sendError(context, 404, 'ORG_NOT_FOUND', 'Org alias is not authenticated.');
       return context.json(org);
@@ -123,7 +126,7 @@ export function apiRoutes() {
       if (!validAlias(alias)) {
         return sendError(context, 400, 'INVALID_ARGUMENT', 'The org alias contains unsupported characters.');
       }
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       const org = demoOrg(session, alias);
       if (!org) return sendError(context, 404, 'ORG_NOT_FOUND', 'Org alias is not authenticated.');
       return context.json(demoInventory);
@@ -142,11 +145,11 @@ export function apiRoutes() {
       if (!isValidTransformId(id)) {
         return sendError(context, 400, 'INVALID_ARGUMENT', 'The transform id contains unsupported characters.');
       }
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!demoOrg(session, alias)) {
         return sendError(context, 404, 'ORG_NOT_FOUND', 'Org alias is not authenticated.');
       }
-      const bundle = demoTransformBundles[id];
+      const bundle = Object.hasOwn(demoTransformBundles, id) ? demoTransformBundles[id] : undefined;
       if (!bundle) {
         return sendError(context, 404, 'TRANSFORM_NOT_FOUND', 'Demo transform id was not recognized.');
       }

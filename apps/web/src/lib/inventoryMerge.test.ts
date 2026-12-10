@@ -86,6 +86,17 @@ function manyDlos(count: number): InventorySnapshot['dlos'] {
 }
 
 describe('mergeInventorySnapshot', () => {
+  it('reconciles case-variant API names into one updated row', () => {
+    const previous = snapshot({ dlos: [{ ...demoInventory.dlos[0]!, apiName: 'Account__dll' }] });
+    const incoming = snapshot({ dlos: [{ ...demoInventory.dlos[0]!, apiName: 'account__dll' }] });
+
+    const merged = mergeInventorySnapshot(previous, incoming);
+
+    expect(merged.dlos).toHaveLength(1);
+    expect(merged.dlos[0]!.apiName).toBe('account__dll');
+  });
+
+
   it('reconstructs every row from all relay chunks', () => {
     const rows = manyDlos(23);
     const source = snapshot(

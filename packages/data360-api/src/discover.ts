@@ -189,6 +189,9 @@ export function fetchWarningCode(
   missingCode = 'CONTINUATION_MISSING',
 ): string {
   if (message.startsWith('Pagination stopped')) return paginationCode;
+  if (message.startsWith('Salesforce repeated a continuation')) return 'CONTINUATION_LOOP';
+  if (message.startsWith('The continuation path exceeded')) return 'CONTINUATION_TOO_LONG';
+  if (/^Salesforce reported \d+ result/.test(message)) return 'COUNT_MISMATCH';
   if (message.startsWith('Salesforce reports') || message.startsWith('Salesforce returned an empty page')) {
     return 'EMPTY_PAGE_WITH_MORE';
   }
@@ -207,10 +210,13 @@ export async function fetchCollection(
   allowEmptyBody = false,
   extraEnvelopeKeys: readonly string[] = [],
   maxOutputBytes?: number,
+  signal?: AbortSignal,
 ): Promise<FetchedCollection> {
   const entries: unknown[] = [];
   const warnings: string[] = [];
   const seen = new Set<string>();
+  const visitedPaths = new Set<string>([path]);
+  let finishedNaturally = false;
   let requestPath = path;
   let pages = 0;
   let knownTotal: number | null = null;
@@ -232,8 +238,11 @@ export async function fetchCollection(
 
     let raw: string;
     try {
-      raw = maxOutputBytes !== undefined
-        ? await cli.restGet(alias, requestPath, { maxOutputBytes })
+      raw = maxOutputBytes !== undefined || signal !== undefined
+        ? await cli.restGet(alias, requestPath, {
+            ...(maxOutputBytes !== undefined ? { maxOutputBytes } : {}),
+            ...(signal !== undefined ? { signal } : {}),
+          })
         : await cli.restGet(alias, requestPath);
     } catch (error) {
       const message = safeErrorMessage(error);
@@ -311,7 +320,10 @@ export async function fetchCollection(
       warnings.push(emptyPageMessage(label, continuation.total ?? knownTotal));
       break;
     }
-    if (!continuation.hasMore) break;
+    if (!continuation.hasMore) {
+      finishedNaturally = true;
+      break;
+    }
     if (continuation.uncertain || (!continuation.cursor && !continuation.nextPath)) {
       warnings.push('The response reported more results but did not include a usable continuation cursor.');
       break;
@@ -347,7 +359,24 @@ export async function fetchCollection(
     } else if (continuation.nextPath && reducedLimit !== undefined) {
       nextPath = setPageSizeParam(nextPath, reducedLimit) ?? nextPath;
     }
+    // Mirror the progressive engine's continuation guards: a repeated
+    // cursor would otherwise page to the cap issuing identical requests,
+    // and an over-long continuation can never be sent by the adapter —
+    // either way the pages already fetched are kept, not thrown away.
+    if (nextPath.length > 480) {
+      warnings.push('The continuation path exceeded the Salesforce CLI REST path limit; earlier results were kept.');
+      break;
+    }
+    if (visitedPaths.has(nextPath)) {
+      warnings.push('Salesforce repeated a continuation cursor; earlier results were kept to avoid a duplicate-page loop.');
+      break;
+    }
+    visitedPaths.add(nextPath);
     requestPath = nextPath;
+  }
+
+  if (finishedNaturally && knownTotal !== null && entries.length < knownTotal) {
+    warnings.push(`Salesforce reported ${knownTotal} result(s) but only ${entries.length} were returned; results may be incomplete.`);
   }
 
   if (compactRows > 0) {
@@ -362,6 +391,9 @@ export const MAX_FAMILY_ATTEMPTS = 2;
 
 export function isTransientRestFailure(error: unknown): boolean {
   const message = safeErrorMessage(error);
+  // Caller cancellation reuses the TIMEOUT code (see the process runner):
+  // it must never be retried as a transient failure.
+  if (/was cancelled/i.test(message)) return false;
   const classified = classifyRestFailure(extractHttpStatus(message), message);
   if (classified.status !== 'error') return false;
   if (error instanceof CliError && error.code === 'TIMEOUT') return true;

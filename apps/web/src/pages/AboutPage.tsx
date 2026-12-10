@@ -366,7 +366,7 @@ function MockScreen() {
         <span className="story-mock-badge">DEMO DATA</span>
       </div>
       <div className="story-mock-kpis">
-        <div><strong>08</strong><span>DLOs</span></div>
+        <div><strong>09</strong><span>DLOs</span></div>
         <div><strong>08</strong><span>DMOs</span></div>
         <div><strong>06</strong><span>Streams</span></div>
         <div><strong>05</strong><span>Transforms</span></div>

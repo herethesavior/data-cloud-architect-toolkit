@@ -18,6 +18,8 @@ export interface ConnectorEnrichmentOptions {
   apiVersion: string;
   streams: DataStream[];
   retrievedAt?: string;
+  /** Cancellation for the lookup calls; an aborted session must not leave enrichment occupying the CLI queue. */
+  signal?: AbortSignal;
 }
 
 export interface ConnectorEnrichmentResult {
@@ -45,7 +47,7 @@ function catalogLabels(raw: string): Map<string, string> {
     if (!isRecord(entry)) continue;
     const name = firstStringValue(entry, ['name', 'connectorType', 'apiName']);
     const label = firstStringValue(entry, ['label', 'displayName', 'Name']);
-    if (name && label) labels.set(name, label);
+    if (name && label) labels.set(name.trim().toLowerCase(), label);
   }
   return labels;
 }
@@ -96,10 +98,16 @@ export async function enrichStreamConnectors(
   if (streams.length === 0) return { streams, warnings: [] };
 
   const catalogPath = buildConnectorCatalogPath(apiVersion);
-  const types = [...new Set(streams
-    .map((stream) => stream.sourceConnector?.trim())
-    .filter((value): value is string => Boolean(value && isValidConnectorType(value))))]
-    .sort();
+  // Dedupe lookup types case-insensitively: 'SalesforceDotCom' and
+  // 'salesforcedotcom' are the same connector and must not cost two calls.
+  const typeByLowercase = new Map<string, string>();
+  for (const stream of streams) {
+    const value = stream.sourceConnector?.trim();
+    if (value && isValidConnectorType(value) && !typeByLowercase.has(value.toLowerCase())) {
+      typeByLowercase.set(value.toLowerCase(), value);
+    }
+  }
+  const types = [...typeByLowercase.values()].sort();
   const limitedTypes = types.slice(0, MAX_CONNECTION_LOOKUP_TYPES);
   const connectionPaths = new Map(limitedTypes.map((type) => [
     type,
@@ -117,7 +125,7 @@ export async function enrichStreamConnectors(
     });
   }
 
-  const settled = await Promise.allSettled(paths.map((path) => cli.restGet(alias, path)));
+  const settled = await Promise.allSettled(paths.map((path) => cli.restGet(alias, path, { signal: options.signal })));
   const labels = new Map<string, string>();
   const byType = new Map<string, ConnectorConnection[]>();
   const succeededPaths: string[] = [];
@@ -137,7 +145,7 @@ export async function enrichStreamConnectors(
         for (const [name, label] of catalogLabels(outcome.value)) labels.set(name, label);
       } else {
         for (const [type, connectionPath] of connectionPaths) {
-          if (path === connectionPath) byType.set(type, connections(outcome.value, type));
+          if (path === connectionPath) byType.set(type.toLowerCase(), connections(outcome.value, type));
         }
       }
       succeededPaths.push(path);
@@ -160,8 +168,8 @@ export async function enrichStreamConnectors(
 
   const enriched = streams.map((stream): DataStream => {
     const rawType = stream.sourceConnector?.trim() ?? '';
-    const label = labels.get(rawType) ?? stream.sourceConnectorLabel;
-    const connection = bestConnection(stream, byType.get(rawType) ?? []);
+    const label = labels.get(rawType.toLowerCase()) ?? stream.sourceConnectorLabel;
+    const connection = bestConnection(stream, byType.get(rawType.toLowerCase()) ?? []);
     const connectionName = connection?.name ?? stream.sourceConnectionName;
     const connectionLabel = connection?.label ?? stream.sourceConnectionLabel;
     const connectionStatus = connection?.status ?? stream.sourceConnectionStatus;

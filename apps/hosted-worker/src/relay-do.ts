@@ -181,6 +181,13 @@ export class RelayDurableObjectCore {
   }
 
   private saveRequest(request: StoredRequest): void {
+    // Replacing a cancelled request must not erase the evidence: keep a
+    // tombstone so a browser still polling the old id reads CANCELLED
+    // instead of a bare NOT_FOUND after the slot is overwritten.
+    const previous = this.readRequest();
+    if (previous && this.getMeta('canceled_request_id') === previous.id) {
+      this.setMeta('canceled_tombstone_id', previous.id);
+    }
     this.clearChunks();
     this.setMeta('canceled_request_id', '');
     this.sql.exec('DELETE FROM current_request');
@@ -562,6 +569,15 @@ export class RelayDurableObjectCore {
     }
     const active = this.readRequest();
     if (active) {
+      // requestState masks a cancelled request as 'failed', which would let
+      // new work overwrite a task the bridge is still executing. A claimed,
+      // cancelled task must finish (the bridge observes the cancellation
+      // itself) before new work takes the slot — except mode.set, which
+      // is how a mode change preempts the cancelled work.
+      const canceledWhileClaimed = this.getMeta('canceled_request_id') === active.id && active.claimedAt !== null;
+      if (canceledWhileClaimed && operation.data.operation !== 'mode.set') {
+        return error('BRIDGE_BUSY', `A ${active.operation.operation} request is still running. Wait for it to finish.`, 409);
+      }
       const state = this.requestState(active, now);
       if (state.status === 'pending' || state.status === 'running') {
         if (JSON.stringify(active.operation) === JSON.stringify(operation.data)) {
@@ -607,6 +623,14 @@ export class RelayDurableObjectCore {
     const read = () => this.readRequest();
     const current = read();
     if (!current || current.id !== id) {
+      if (typeof id === 'string' && this.getMeta('canceled_tombstone_id') === id) {
+        return json({
+          id,
+          status: 'failed',
+          result: null,
+          error: { code: 'CANCELLED', message: 'The request was cancelled.' },
+        });
+      }
       return error('NOT_FOUND', 'The bridge request was not found.', 404);
     }
     const stateOf = (): RelayRequestState | null => {

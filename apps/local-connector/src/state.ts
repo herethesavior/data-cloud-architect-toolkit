@@ -34,6 +34,12 @@ export interface AppState {
   orgsCache: { at: number; orgs: OrgSummary[] } | null;
   /** A progressive run may publish partial pages; those are not a full inventory. */
   inventoryCache: { at: number; alias: string; inventory: InventorySnapshot; partial?: boolean } | null;
+  /** Shared in-flight reads: concurrent cold-cache callers join one CLI run. */
+  orgsInFlight: Promise<OrgSummary[]> | null;
+  inventoryInFlight: Map<string, Promise<InventorySnapshot>>;
+  cliStatusInFlight: Promise<void> | null;
+  /** Bumped whenever caches are invalidated; completions from before the bump must not rewrite them. */
+  cacheEpoch: number;
   discoverySessions: Map<string, DiscoverySessionRecord>;
   discoveryByAlias: Map<string, string>;
 }
@@ -65,13 +71,26 @@ export function createAppState(config: ConnectorConfig, runner?: ProcessRunner, 
     compatibility: createApiVersionStatus(loadApiVersionSelection(config.compatibilityPath)),
     orgsCache: null,
     inventoryCache: null,
+    orgsInFlight: null,
+    inventoryInFlight: new Map(),
+    cliStatusInFlight: null,
+    cacheEpoch: 0,
     discoverySessions: new Map(),
     discoveryByAlias: new Map(),
   };
 }
 
 export async function refreshCliStatus(state: AppState): Promise<void> {
-  state.cliStatus = await state.cli.status();
+  if (state.cliStatusInFlight) return state.cliStatusInFlight;
+  const run = (async () => {
+    state.cliStatus = await state.cli.status();
+  })();
+  state.cliStatusInFlight = run;
+  try {
+    await run;
+  } finally {
+    if (state.cliStatusInFlight === run) state.cliStatusInFlight = null;
+  }
 }
 
 /** Discovery reports the resolved version back to health and relay status. */

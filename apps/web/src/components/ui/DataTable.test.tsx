@@ -59,6 +59,35 @@ describe('DataTable', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(101);
   });
 
+  it('keeps the current page when a loading table merely grows', async () => {
+    const manyRows = Array.from({ length: 120 }, (_, index) => ({ name: `Row ${index}`, count: index }));
+    const { rerender } = render(
+      <DataTable
+        columns={columns}
+        rows={manyRows}
+        getRowKey={(row) => row.name}
+        ariaLabel="Growing rows"
+        pageSize={100}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+
+    const grownRows = [...manyRows, ...Array.from({ length: 80 }, (_, index) => ({ name: `Row ${120 + index}`, count: 120 + index }))];
+    rerender(
+      <DataTable
+        columns={columns}
+        rows={grownRows}
+        getRowKey={(row) => row.name}
+        ariaLabel="Growing rows"
+        pageSize={100}
+      />,
+    );
+
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+  });
+
   it('returns to a valid page when filters shrink the result set', async () => {
     const manyRows = Array.from({ length: 120 }, (_, index) => ({ name: `Row ${index}`, count: index }));
     const { rerender } = render(

@@ -19,6 +19,9 @@ export function registerHealthRoutes(app: FastifyInstance, state: AppState): voi
   app.get('/api/cli/status', async () => state.cliStatus);
 
   app.post('/api/cli/refresh', { preHandler: requireSessionToken(state.config) }, async (_request, reply) => {
+    // Demo mode never invokes the CLI; a refresh there reports the cached
+    // startup status instead of spawning `sf --version`.
+    if (state.mode === 'demo') return state.cliStatus;
     const startedAt = Date.now();
     state.logger?.info('cli.status started');
     try {

@@ -45,6 +45,7 @@ interface RenderOptions {
   invalidateSeededOrgs?: boolean;
   mode?: 'demo' | 'live';
   queryClient?: QueryClient;
+  selectedAlias?: string | null;
 }
 
 function renderOrgConnections(onSelect = vi.fn(), options: RenderOptions = {}) {
@@ -60,7 +61,7 @@ function renderOrgConnections(onSelect = vi.fn(), options: RenderOptions = {}) {
     <QueryClientProvider client={queryClient}>
       <OrgConnections
         mode={mode}
-        selectedAlias={null}
+        selectedAlias={options.selectedAlias ?? null}
         onSelect={onSelect}
         hiddenAliases={options.hiddenAliases ?? []}
         onRemoveOrg={onRemoveOrg}
@@ -72,7 +73,7 @@ function renderOrgConnections(onSelect = vi.fn(), options: RenderOptions = {}) {
     <QueryClientProvider client={queryClient}>
       <OrgConnections
         mode={nextMode}
-        selectedAlias={null}
+        selectedAlias={options.selectedAlias ?? null}
         onSelect={onSelect}
         hiddenAliases={options.hiddenAliases ?? []}
         onRemoveOrg={onRemoveOrg}
@@ -91,6 +92,17 @@ function renderOrgConnections(onSelect = vi.fn(), options: RenderOptions = {}) {
 }
 
 describe('OrgConnections connect wizard', () => {
+  it('renders the selected org action as disabled instead of navigating away', async () => {
+    const onSelect = vi.fn();
+    renderOrgConnections(onSelect, { seedOrgs: [connectedOrg], selectedAlias: 'prod-org' });
+
+    const selected = await screen.findByRole('button', { name: 'prod-org selected' });
+    expect(selected).toBeDisabled();
+    await userEvent.click(selected);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+
   beforeEach(() => {
     vi.spyOn(api, 'orgs').mockResolvedValue([]);
     vi.spyOn(api, 'bridgeStatus').mockResolvedValue(status());

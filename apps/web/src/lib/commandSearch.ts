@@ -1,7 +1,7 @@
 import type { InventorySnapshot } from '@dcat/core';
 import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
-import { streamSearchValues } from './streamDetail.ts';
+import { streamRowKey, streamSearchValues } from './streamDetail.ts';
 
 export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target' | 'identity-resolution' | 'data-graph' | 'data-action' | 'data-action-target';
 
@@ -54,7 +54,9 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
       raw: object,
     })),
     ...inventory.dataStreams.map<CommandResult>((stream) => ({
-      id: `stream:${stream.apiName}`,
+      // Row key, not the plain API name: duplicate stream names from
+      // different connectors/targets must stay distinct results (and keys).
+      id: `stream:${streamRowKey(stream)}`,
       kind: 'stream',
       typeLabel: 'Data Stream',
       label: stream.label ?? stream.apiName,
