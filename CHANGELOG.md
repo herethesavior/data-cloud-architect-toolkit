@@ -1,0 +1,292 @@
+# Changelog
+
+All notable changes to DCAT are documented in this file. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses
+two release tracks: the local app (`@dcat-toolkit/dcat`, tagged `local-v*`) and
+the hosted bridge (`@dcat-toolkit/bridge`, tagged `bridge-v*`). Sections below
+are headed by the release that shipped the change; where both tracks shipped
+together, both versions are named.
+
+This file was reconstructed on 2026-12-11 from the full git history (release
+tags and squash-merged commit titles) and the "What changed" notes that
+previously lived only in `README.md`. Entries before the first tags are grouped
+by release train rather than by individual unpublished versions.
+
+## [Unreleased]
+
+### Added
+
+- Lineage large-graph guard and a shared API-name pattern filter for ERD +
+  Lineage (#102).
+
+### Changed
+
+- One discovery engine: the batch engine behind `inventory.get` is deleted and
+  the operation drains the progressive session to completion (#105). Prepared
+  version bumps: app packages 0.2.5, bridge 0.4.5 (tags pending).
+
+### Performance
+
+- Lane-refill scheduling instead of batch barriers in both discovery engines
+  (#103): fixture-org batch loading 602 ms → 335 ms and a jittered synthetic
+  250-DMO org 5,866 ms → 4,744 ms (progressive), with identical call counts and
+  snapshot hashes. Superseded in part by the single-engine change above.
+
+## [0.2.4] — 2026-12-10
+
+`local-v0.2.4` / `bridge-v0.4.4` — sitewide production review (#101), every fix
+proven by a failing test or browser check first:
+
+### Fixed
+
+- Hosted `mode.set` no longer cancels itself (the bridge never suspended on
+  live→demo) and claimed-but-cancelled relay tasks can no longer be overwritten
+  by new work.
+- Unauthenticated hosted GETs no longer mint KV-backed sessions; malformed
+  agent tokens are rejected before touching a Durable Object; the npm version
+  check has a 5 s timeout with negative caching; near-expiry sessions respect
+  KV's 60 s TTL floor; revocation retries transient Durable Object failures;
+  the side-effecting bridge status check requires the CSRF token.
+- Locally, a browser disconnect now genuinely aborts discovery start; closing
+  the connector stops background discovery; concurrent cold-cache org /
+  inventory / CLI-status reads share one in-flight CLI run; cache writes from
+  before a mode switch can no longer resurrect cleared state; demo mode no
+  longer spawns the CLI through the bridge executor or CLI refresh.
+- Discovery classification understands bare `NOT_FOUND` / `FORBIDDEN` /
+  `INSUFFICIENT_ACCESS` codes; batch pagination stops on repeated or over-long
+  continuations instead of discarding fetched pages; count gaps without a
+  continuation report `partial`; caller cancellation is never retried as
+  transient or marked failed; mapping failures emit one correctly-severitied
+  warning; connector/transform enrichment honours cancellation; CLI notices on
+  stdout no longer poison JSON or error extraction.
+- The web client survives throwing/blocked storage and corrupt persisted
+  caches; the palette opens the exact duplicate-named stream clicked and
+  reports first-load inventory as loading; Settings' compatibility save
+  reports a failed refresh; keyboard navigation moves focus to the new page's
+  main region; saved ERD/Lineage positions survive filter changes; pagination
+  no longer resets when a loading table grows; "Reset saved layouts" confirms
+  before deleting.
+
+## [0.2.3] — 2026-12-10
+
+`local-v0.2.3` (bridge unchanged at 0.4.3):
+
+### Added
+
+- Data Transform details warm in the background while inventory loads (#99):
+  each arrived transform's detail, run history, and schedule are fetched
+  through the same bundle call the drawer uses, progress is reported beside
+  the loading families, and warming never delays inventory settlement.
+
+## [0.2.2] — 2026-12-10
+
+`local-v0.2.2` / `bridge-v0.4.3`:
+
+### Fixed
+
+- Large-org discovery no longer stalls in the relationship-lookup phase:
+  queued per-DMO relationship lookups drain continuously within an advance
+  instead of one page per tick (#98).
+- Settled families whose loaded count is within the server's small-gap
+  tolerance of the reported total display the loaded count as the
+  denominator instead of presenting a finished family as permanently
+  incomplete; the difference remains in snapshot warnings (#98).
+- `@dcat-toolkit/dcat` 0.2.2 and `@dcat-toolkit/bridge` 0.4.3 staged
+  (#98 release notes).
+
+## [0.2.1] — 2026-12-10
+
+`local-v0.2.1` / `bridge-v0.4.2`:
+
+### Fixed
+
+- Loading states no longer claim settled outcomes: "complete"/"loaded with
+  gaps" appears only on terminal discovery states, Dashboard stages stop
+  saying "Complete" mid-load, cross-family joins qualify still-loading
+  families, and ERD/Lineage empty states distinguish still-loading from
+  genuinely empty orgs (#97).
+
+## [0.2.0] — 2026-12-09
+
+`local-v0.2.0` / `bridge-v0.4.0` and `bridge-v0.4.1`:
+
+### Added
+
+- Deferred Data 360 families — Segments, Activations, Activation Targets,
+  Identity Resolution, Data Graphs, Data Actions, and Data Action Targets —
+  as definitions only in lineage, change impact, dashboard, search, and
+  exports (#88, bridge 0.4.0).
+- Friendly getting-started guide overhaul and the one-command local app
+  (`npx @dcat-toolkit/dcat`) (#89, #91).
+- Compact dashboard hero with a horizontal interactive inventory path (#90,
+  #92).
+
+### Fixed
+
+- Sitewide user-journey review: deep-link focus cleanup, skip-link focus,
+  leaked page params, wrong-path focus redirects, scroll resets, Data Space
+  chip deep links, palette fixes, and consistent Hide (not Remove) naming
+  (#93).
+- Sitewide spacing polish from visual review (#94); stream target badge on
+  its own line (#95).
+- Local and hosted render one UI (connection diagnostics, Settings, and Org
+  Connections share one query/refresh path and neutral copy); local builds
+  moved to `apps/web/dist-local` so hosted bundles cannot overwrite or serve
+  stale local assets; single persisted-cache version source (#96,
+  bridge 0.4.1).
+
+### Dependencies
+
+- `hono` 4.13.23 (#76), `@cloudflare/workers-types` (#78),
+  `@tanstack/query-async-storage-persister` (#80),
+  `@tanstack/react-query` 5.108.5 (#79), `@vitest/coverage-v8` 5.1.2 (#77).
+
+## [bridge 0.3.0] — 2026-12-09
+
+### Added
+
+- DLO ERD selector, relationship cardinality (canonical `1:1`/`1:N`/`N:1`/
+  `M:N` with raw value kept), honest lineage node kinds with `expectedKind:
+  null` gaps, and the Calculated Insights family (#87).
+- Inventory UI clarity pass and the DLO/DMO explorer pilot (#84); ERD
+  relationships join case-insensitively and palette mappings open (#86).
+
+### Changed
+
+- Hosted bridge liveness is actively probed on status check (#72); erasing
+  resets bridge pairing (#73); idle bridges are woken before re-pair is
+  offered (#75).
+- Settings refresh honours explicit status results (#81); a busy bridge stays
+  connected on Refresh status (#82); local connector diagnostics are labelled
+  as the connector, not a paired bridge, and preview operations in the
+  terminal (#83).
+
+### Fixed
+
+- Discovery resumes after timeouts and shrinks oversized Data Transform
+  pages (#74).
+
+## [bridge 0.2.2] — 2026-11-27
+
+### Added
+
+- Lookup progress counters and heartbeats expose per-DMO lookup phases (#70).
+
+### Fixed
+
+- Live transform detail, lineage, and run history (#69); bridge status checks
+  and self-update reliability (#71).
+
+## [bridge 0.2.1] — 2026-11-27
+
+### Added
+
+- Hosted inventory completion is proven end-to-end and bridge progress copy is
+  clarified (#68).
+
+### Fixed
+
+- Hosted status refresh is read-only (#67).
+
+## [bridge 0.2.0] — 2026-11-27
+
+### Fixed
+
+- Inventory loads complete rather than stopping at partial batches, and
+  hosted bridge status is actively probed (#64); bridge logs and hosted setup
+  state clarified (#65).
+
+## [bridge 0.1.9] — 2026-11-27
+
+### Added
+
+- Render the Salesforce transform canvas with truly incremental loading
+  (#59); surface live mappings during DMO pagination (#58).
+
+### Changed
+
+- Bridge settings merged into one place; hosted pairing fixed (#53); detail
+  drawer width and settings disclosure motion polished (#60).
+
+### Fixed
+
+- Bridge error recovery is actionable (#54); inventory no longer refetches on
+  page navigation (#55); bridge/inventory status copy clarified (#56); large
+  transform inventories load progressively (#57); scoped inventory refresh
+  sends only relevant families (#61); transform detail stays responsive and
+  discovery health accurate (#62); bridge reliability, bounded logging, and
+  Org Connection version labels (#63).
+
+## [bridge 0.1.8] — 2026-11-25
+
+### Added
+
+- Salesforce API compatibility is release-resilient: the version setting is
+  stored by the bridge and reported through status to both transports (#52).
+
+### Changed
+
+- Hosted relay refactored to a SQLite-backed Durable Object (#50).
+
+### Fixed
+
+- Inventory reliability and progressive refresh (#51); progressive discovery
+  made visible and terminal (#43).
+
+### Dependencies
+
+- GitHub Actions group updates (#44); `@fastify/static` 10.1.12 (#45);
+  `vitest` 5.1.1 (#46); `@cloudflare/workers-types` (#47);
+  `@vitest/coverage-v8` 5.1.1 (#48); `@testing-library/user-event` 14.6.13
+  (#49).
+
+## [bridge 0.1.7] — 2026-11-24
+
+### Added
+
+- Progressive loading made honest (no settled claims mid-load) and staged
+  bridge publishing via OIDC (#39, #40).
+
+### Fixed
+
+- Bridge publishing uses OIDC only (#41).
+
+## [0.1.x] — 2026-11-18 → 2026-11-24 (initial development, pre-tag)
+
+The first public development cycle, from the initial commit to bridge 0.1.7.
+The local app shipped through 0.1.3 in this window; the first `local-v*` tag
+is 0.2.0 above.
+
+### Added
+
+- Initial commit: local-first Data Cloud Architect Toolkit — read-only Data
+  360 discovery over the Salesforce CLI, Fastify loopback connector, and the
+  workbench UI.
+- Data Stream Explorer (#5), interactive ERD Explorer canvas (#7), Data
+  Lineage Explorer (#12), Change Impact Analyzer (#21).
+- Large inventory loads are progressive and resumable (#9); inventory
+  persists across reloads (#11).
+- Help page rewrite with tab navigation (#13); About DCAT story, presentation
+  mode, and SEO-ready paths (#17, #19, deck iterations #23–#35); global
+  appearance settings for palette, type, and density (#36, #37).
+- Bridge self-update flow (#41 builds on the staged publishing above); CI
+  pipeline for typecheck, tests, e2e, and builds.
+- Settings data controls (clear caches, reset layouts, erase) (#15).
+
+### Changed
+
+- Workbench freshness, exports, navigation, and help polish (#6); app header
+  redesigned for clarity and compactness (#23); grouped dependency upgrades
+  (#24).
+- Stability pass: progressive ERD refresh completes, connector labels
+  resolved, joins normalized case-insensitively, dashboard hero polish
+  (#20).
+
+### Fixed
+
+- Org login resolves promptly and live inventory steps are gated (#8);
+  live inventory startup and discovery health (#10, #14); npm 10 lockfile
+  compatibility for Cloudflare Pages; cross-platform CLI shim test.
+- Mode switching stabilized and org setup UX finalized (#18); UI consistency
+  and WCAG contrast across themes (#16); loading states stabilized (#22);
+  mobile org picker width (#25); confirmed app bugs from deck review (#38).
