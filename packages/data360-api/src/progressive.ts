@@ -2100,7 +2100,6 @@ async function probeMissingExpectedTotals(
     }
   }));
   for (const outcome of outcomes) {
-    if (state.signal?.aborted) return;
     const cursor = state.families[outcome.family];
     if (outcome.ok) {
       if (outcome.total !== null) {
@@ -2119,6 +2118,10 @@ async function probeMissingExpectedTotals(
           'The expected count was read after a bounded transient retry.', 'info');
       }
     } else {
+      // Matching the sequential pass: a caller cancellation is not a probe
+      // failure — stop applying outcomes without a warning. Successes
+      // already fetched before the abort were applied above.
+      if (state.signal?.aborted) return;
       pushWarning(state, outcome.family, 'COUNT_PROBE_FAILED',
         `Expected count unavailable for ${outcome.family}; progress will use batch completion. ${safeErrorMessage(outcome.error)}`,
         'info');

@@ -404,13 +404,22 @@ async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
+  let failed = false;
   const workers = Array.from(
     { length: Math.max(0, Math.min(limit, items.length)) },
     async () => {
-      while (next < items.length) {
+      // Stop pulling new items after a failure: the caller is already
+      // rejecting, and launching further lookups would only waste CLI lanes
+      // the next user action needs. Lookups in flight settle on their own.
+      while (!failed && next < items.length) {
         const index = next;
         next += 1;
-        results[index] = await fn(items[index]!, index);
+        try {
+          results[index] = await fn(items[index]!, index);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
       }
     },
   );
