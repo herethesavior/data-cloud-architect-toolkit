@@ -34,10 +34,16 @@ export async function resolveTransformContext(
   apiVersionHint?: string,
 ): Promise<TransformContext> {
   const cached = state.inventoryCache?.alias === org.alias ? state.inventoryCache.inventory : null;
+  // A running or finished discovery session for this alias already knows the
+  // version (and may carry the seed row); peeking at its latest snapshot
+  // avoids forcing a full inventory drain just to resolve detail.
+  const sessionId = state.discoveryByAlias.get(org.alias);
+  const sessionRecord = sessionId ? state.discoverySessions.get(sessionId) : undefined;
+  const sessionSnapshot = sessionRecord?.alias === org.alias ? sessionRecord.latest : null;
   // `compatibility.used` is process-wide, not org-scoped. Falling back to it
   // could resolve detail for org B at a version discovered for org A.
-  const apiVersion = apiVersionHint ?? cached?.apiVersion ?? null;
-  const seed = seedFor(cached, id);
+  const apiVersion = apiVersionHint ?? cached?.apiVersion ?? sessionSnapshot?.apiVersion ?? null;
+  const seed = seedFor(cached, id) ?? seedFor(sessionSnapshot, id);
   if (apiVersion) return { apiVersion, seed };
 
   const inventory = await resolveInventory(state, org);

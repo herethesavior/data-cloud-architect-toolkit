@@ -52,7 +52,8 @@ import {
   type RelayHttp,
 } from './bridge.ts';
 import { loadConfig } from './config.ts';
-import { startDiscoverySession } from './discovery-sessions.ts';
+import { startDiscoverySession, suspendDiscoverySessions } from './discovery-sessions.ts';
+import { resolveTransformContext } from './transform-context.ts';
 import { loadApiVersionSelection } from './api-compatibility-store.ts';
 import { resolveInventory } from './routes/orgs.ts';
 import { createAppState, type AppState, type DiscoverySessionRecord } from './state.ts';
@@ -63,6 +64,7 @@ for (const version of ['65.0', '67.0']) {
   Object.assign(restBodies, {
     [`${base}/data-spaces?limit=100`]: dataSpacesJson,
     [`${base}/data-lake-objects?limit=20`]: dlosJson,
+    [`${base}/data-lake-objects?limit=1`]: dlosJson,
     [`${base}/data-model-objects?limit=25&offset=0`]: dmosJson,
     [`${base}/data-model-object-mappings`]: mappingsJson,
     [`${base}/data-streams?limit=10`]: dataStreamsJson,
@@ -285,6 +287,61 @@ describe('executeRelayOperation', () => {
     expect(inventory).not.toBe(partial);
     expect(inventory.progress?.state).not.toBe('running');
     expect(inventory.apiVersion).toBe('67.0');
+  });
+
+  it('resolveInventory drains the progressive session and reuses the settled cache', async () => {
+    const runner = createRunner();
+    const state = createState(runner);
+    const restCalls = () => vi.mocked(runner.run).mock.calls
+      .filter(([args]) => args[0] === 'api').length;
+
+    const first = await resolveInventory(state, demoOrgs[0]!);
+    expect(first.progress?.state).toBe('complete');
+    expect(first.segments).toHaveLength(1);
+    expect(first.dataSpaces).toHaveLength(2);
+    const callsAfterFirst = restCalls();
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    const second = await resolveInventory(state, demoOrgs[0]!);
+    expect(second).toBe(first);
+    expect(restCalls()).toBe(callsAfterFirst);
+  });
+
+  it('resolveInventory restarts the drain when its session expires mid-load', async () => {
+    const baseRunner = createRunner();
+    const delayedRunner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api') await new Promise((resolve) => setTimeout(resolve, 30));
+        return baseRunner.run(args, options);
+      },
+    };
+    const state = createState(delayedRunner);
+    const pending = resolveInventory(state, demoOrgs[0]!);
+    await vi.waitFor(() => expect(state.discoverySessions.size).toBe(1));
+    const recordId = [...state.discoverySessions.keys()][0]!;
+    state.discoverySessions.delete(recordId);
+    if (state.discoveryByAlias.get(demoOrgs[0]!.alias) === recordId) {
+      state.discoveryByAlias.delete(demoOrgs[0]!.alias);
+    }
+
+    const inventory = await pending;
+    expect(inventory.progress?.state).toBe('complete');
+    expect(inventory.dataSpaces).toHaveLength(2);
+  });
+
+  it('resolveTransformContext peeks at the suspended session instead of draining it', async () => {
+    const runner = createRunner();
+    const state = createState(runner);
+    await startDiscoverySession(state, demoOrgs[0]!, {});
+    suspendDiscoverySessions(state);
+    const restCalls = () => vi.mocked(runner.run).mock.calls
+      .filter(([args]) => args[0] === 'api').length;
+    const callsAtSuspend = restCalls();
+
+    const context = await resolveTransformContext(state, demoOrgs[0]!, 'Account_Transform');
+
+    expect(context.apiVersion).toBe('67.0');
+    expect(restCalls()).toBe(callsAtSuspend);
   });
 
   it('does not reuse a process-wide API version for an org without a cache', async () => {

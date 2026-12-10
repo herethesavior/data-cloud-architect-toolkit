@@ -2,12 +2,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { RESOURCE_FAMILIES, refreshFamiliesSchema } from '@dcat/core';
 import type { InventorySnapshot, OrgSummary } from '@dcat/core';
-import { discoverInventory } from '@dcat/data360-api';
-import { safeErrorMessage, validateAlias } from '@dcat/salesforce-cli';
+import { CliError, safeErrorMessage, validateAlias } from '@dcat/salesforce-cli';
 import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
 import { createInventoryProgressReporter, familyScope, formatDuration } from '../bridge-logging.ts';
 import { clearDiscoverySessions, getDiscoverySession, startDiscoverySession } from '../discovery-sessions.ts';
-import { recordApiVersionResolution } from '../state.ts';
 import type { AppState } from '../state.ts';
 import { hasSessionToken, requireSessionToken } from '../security.ts';
 import { sendRouteError } from './shared.ts';
@@ -76,6 +74,40 @@ export async function resolveOrgs(state: AppState, force = false): Promise<OrgSu
   }
 }
 
+const INVENTORY_DRAIN_POLL_MS = 25;
+const INVENTORY_DRAIN_MAX_SESSIONS = 3;
+
+/**
+ * Wait for a discovery session to settle and return its final snapshot. The
+ * session runner is the only driver of the state machine; this just polls
+ * the snapshot it publishes per page, so a caller that needs the finished
+ * inventory (the `inventory.get` fallback and cold-cache transform detail)
+ * shares one load with every other consumer instead of running a second
+ * engine for the same org. The cache is maintained by the session publish
+ * path (partial-aware), so no separate cache write happens here.
+ */
+async function drainDiscoverySession(
+  state: AppState,
+  org: OrgSummary,
+  sessionId: string,
+): Promise<InventorySnapshot> {
+  for (;;) {
+    if (state.mode === 'demo') {
+      throw new CliError('COMMAND_FAILED', 'Discovery request was cancelled.');
+    }
+    const record = state.discoverySessions.get(sessionId);
+    if (!record || record.alias !== org.alias) {
+      throw new CliError('SESSION_EXPIRED', 'This discovery session expired. Starting a fresh inventory load.');
+    }
+    if (record.latest.progress?.state !== 'running') {
+      // Final read through the session API so the returned snapshot, cache
+      // entry, and any resumed work settle exactly as a status poll leaves them.
+      return (await getDiscoverySession(state, org, { sessionId })).snapshot;
+    }
+    await new Promise((resolve) => setTimeout(resolve, INVENTORY_DRAIN_POLL_MS));
+  }
+}
+
 export async function resolveInventory(state: AppState, org: OrgSummary, force = false): Promise<InventorySnapshot> {
   if (state.mode === 'demo') return demoInventory;
   const cached = state.inventoryCache;
@@ -87,19 +119,23 @@ export async function resolveInventory(state: AppState, org: OrgSummary, force =
     const inFlight = state.inventoryInFlight.get(org.alias);
     if (inFlight) return inFlight;
   }
-  const epoch = state.cacheEpoch;
   const run = (async () => {
-    const inventory = await discoverInventory({
-      cli: state.cli,
-      alias: org.alias,
-      org,
-      apiVersionSelection: state.compatibility.selection,
-      onApiVersionResolved: recordApiVersionResolution(state),
-    });
-    if (state.cacheEpoch === epoch && state.mode === 'live') {
-      state.inventoryCache = { at: Date.now(), alias: org.alias, inventory };
+    for (let attempt = 0; attempt < INVENTORY_DRAIN_MAX_SESSIONS; attempt += 1) {
+      try {
+        // Only the first attempt forces a fresh session. A retry after an
+        // expiry joins whatever session is current for the alias instead of
+        // stopping it, so two concurrent force callers settle on one load.
+        const started = await startDiscoverySession(state, org, { refresh: force && attempt === 0 });
+        return await drainDiscoverySession(state, org, started.sessionId);
+      } catch (error) {
+        // A session can expire (or be invalidated) mid-drain; starting a
+        // fresh one preserves the load instead of failing the caller.
+        if (!(error instanceof CliError) || error.code !== 'SESSION_EXPIRED' || attempt === INVENTORY_DRAIN_MAX_SESSIONS - 1) {
+          throw error;
+        }
+      }
     }
-    return inventory;
+    throw new CliError('SESSION_EXPIRED', 'This discovery session expired. Starting a fresh inventory load.');
   })();
   state.inventoryInFlight.set(org.alias, run);
   try {
