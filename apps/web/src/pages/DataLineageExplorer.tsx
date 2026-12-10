@@ -49,9 +49,19 @@ import type { BadgeTone } from '../components/ui/index.ts';
 import {
   applyLineagePositions,
   buildLineageFlow,
+  exceedsLineageSoftLimit,
   getLineagePositions,
   lineageNodeMatchesSearch,
+  narrowLineageGraphByNamePattern,
 } from '../lib/lineageGraph.ts';
+import {
+  DEFAULT_NAME_PATTERN_FILTER,
+  describeNamePatternFilter,
+  isNamePatternActive,
+  suggestNamePrefixes,
+} from '../lib/graphNameFilter.ts';
+import type { NamePatternFilter } from '../lib/graphNameFilter.ts';
+import { NamePatternFilterControl } from '../components/NamePatternFilterControl.tsx';
 import type { LineageFlowEdge, LineageFlowNode } from '../lib/lineageGraph.ts';
 import {
   familiesForFocusKind,
@@ -177,6 +187,10 @@ function DataLineageExplorerView({
   const [grid, setGrid] = useState(initial.grid);
   const [minimap, setMinimap] = useState(initial.minimap);
   const [search, setSearch] = useState('');
+  // Session-only by design (mirrors the ERD guard): a persisted pattern could
+  // make a later visit look empty. The guard opt-in is session-only too.
+  const [nameFilter, setNameFilter] = useState<NamePatternFilter>(DEFAULT_NAME_PATTERN_FILTER);
+  const [drawAllAnyway, setDrawAllAnyway] = useState(false);
   const [message, setMessage] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -212,16 +226,32 @@ function DataLineageExplorerView({
       setDataSpace(null);
     }
   }, [discoveryRunning, dataSpace, fullGraph.dataSpaces]);
-  const visibleGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds: effectiveKinds, confidences, dataSpace: activeDataSpace }),
+  const patternBaseGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds: effectiveKinds, confidences, dataSpace: activeDataSpace }),
     [fullGraph, effectiveKinds, confidences, activeDataSpace]);
-  const [initialFlow] = useState(() => buildLineageFlow(
-    filterLineageGraph(fullGraph, {
+  const visibleGraph = useMemo(
+    () => narrowLineageGraphByNamePattern(patternBaseGraph, nameFilter),
+    [patternBaseGraph, nameFilter],
+  );
+  // Large-graph guard, mirroring the ERD: above the soft limit the canvas is
+  // not mounted (and dagre does not run on the full graph) until the view is
+  // narrowed or the user opts in for this session. Auto-hidden optional
+  // kinds usually keep the visible count under the limit; when core kinds
+  // alone exceed it, this panel is the backstop.
+  const showLineageGuard = !drawAllAnyway && exceedsLineageSoftLimit(visibleGraph.nodes.length);
+  const namePrefixSuggestions = useMemo(
+    () => suggestNamePrefixes(patternBaseGraph.nodes.map((node) => node.apiName)),
+    [patternBaseGraph],
+  );
+  const [initialFlow] = useState(() => {
+    const initialGraph = filterLineageGraph(fullGraph, {
       kinds: initial.kindsMode === 'auto' ? defaultVisibleKinds(fullGraph) : initial.kinds,
       confidences: initial.confidences,
       dataSpace: initial.dataSpace && (inventory.progress?.state === 'running' || fullGraph.dataSpaces.includes(initial.dataSpace)) ? initial.dataSpace : null,
-    }),
-    initial.direction,
-  ));
+    });
+    return exceedsLineageSoftLimit(initialGraph.nodes.length)
+      ? { nodes: [] as LineageFlowNode[], edges: [] as LineageFlowEdge[] }
+      : buildLineageFlow(initialGraph, initial.direction);
+  });
 
 
   const [nodes, setNodes, onNodesChange] = useNodesState(
@@ -229,7 +259,25 @@ function DataLineageExplorerView({
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialFlow.edges);
 
-  const flowBase = useMemo(() => buildLineageFlow(visibleGraph, direction), [visibleGraph, direction]);
+  const flowBase = useMemo(
+    () => (showLineageGuard
+      ? { nodes: [] as LineageFlowNode[], edges: [] as LineageFlowEdge[] }
+      : buildLineageFlow(visibleGraph, direction)),
+    [visibleGraph, direction, showLineageGuard],
+  );
+
+  // Parity with the ERD: a selection filtered out of the visible graph must
+  // not resurrect its detail panel when the filter is removed again. While
+  // discovery is running the selection's batch may simply not have arrived.
+  useEffect(() => {
+    if (discoveryRunning) return;
+    if (selectedNodeId && !visibleGraph.nodes.some((node) => node.id === selectedNodeId)) {
+      setSelectedNodeId(null);
+    }
+    if (selectedEdgeId && !visibleGraph.edges.some((edge) => edge.id === selectedEdgeId)) {
+      setSelectedEdgeId(null);
+    }
+  }, [discoveryRunning, selectedNodeId, selectedEdgeId, visibleGraph]);
 
   const preferencesRef = useRef({ kinds, kindsMode, confidences, dataSpace, direction, traceMode, grid, minimap });
   preferencesRef.current = { kinds, kindsMode, confidences, dataSpace, direction, traceMode, grid, minimap };
@@ -361,12 +409,16 @@ function DataLineageExplorerView({
       setConfidences([...ALL_LINEAGE_CONFIDENCES]);
       setDataSpace(null);
       setSearch('');
+      setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
+      // A guarded (too-large) canvas can keep the target off screen even
+      // though it exists; opt in for this session so focus can resolve.
+      if (showLineageGuard) setDrawAllAnyway(true);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(inventory, familiesForFocusKind(focusObject.kind))) {
       setMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, fullGraph, inventory]);
+  }, [focusObject, fullGraph, inventory, showLineageGuard]);
 
   useEffect(() => {
     const pending = pendingFocusRef.current;
@@ -451,6 +503,12 @@ function DataLineageExplorerView({
 
   const handleDirection = (next: LineageLayoutDirection) => {
     setDirection(next);
+    // While guarded there is no mounted canvas to re-layout; building the
+    // flow would run dagre over the very graph the guard exists to avoid.
+    if (showLineageGuard) {
+      persist({ direction: next });
+      return;
+    }
     const nextFlow = buildLineageFlow(visibleGraph, next);
     const positions = getLineagePositions(nextFlow.nodes);
     setNodes((current) => applyLineagePositions(nextFlow.nodes, positions).map((node) => ({
@@ -481,6 +539,8 @@ function DataLineageExplorerView({
     setGrid(true);
     setMinimap(true);
     setSearch('');
+    setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
+    setDrawAllAnyway(false);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
     setNodes(resetFlow.nodes);
@@ -679,6 +739,14 @@ function DataLineageExplorerView({
           </label>
         ) : null}
 
+        <NamePatternFilterControl
+          idPrefix="lineage-toolbar"
+          filter={nameFilter}
+          onChange={setNameFilter}
+          matchCount={visibleGraph.nodes.length}
+          totalCount={patternBaseGraph.nodes.length}
+        />
+
         <label className="flex items-center gap-2 text-xs text-ink-soft">
           <span>Arrange</span>
           <select
@@ -764,12 +832,6 @@ function DataLineageExplorerView({
           . Exports always contain the full graph.
         </p>
       ) : null}
-      {fullGraph.nodes.length > 150 ? (
-        <p className="mb-2 text-xs text-ink-soft">
-          This snapshot has {fullGraph.nodes.length} steps. Use the Data Space or step-type filters to narrow the canvas.
-        </p>
-      ) : null}
-
       <section aria-label="Data lineage canvas" className="panel lineage-canvas-shell relative overflow-hidden">
         <div className="lineage-stage">
           {visibleGraph.nodes.length === 0 ? (
@@ -786,6 +848,20 @@ function DataLineageExplorerView({
                   description="This inventory contains no objects to trace yet."
                   icon="route"
                 />
+              ) : isNamePatternActive(nameFilter) && patternBaseGraph.nodes.length > 0 ? (
+                <EmptyState
+                  title={`No API names match “${nameFilter.value.trim()}”`}
+                  description={`${describeNamePatternFilter(nameFilter)} in this view. Try a different pattern, or clear it to return to all ${patternBaseGraph.nodes.length} steps.`}
+                  icon="route"
+                  action={(
+                    <span className="flex flex-wrap justify-center gap-2">
+                      <Button variant="secondary" onClick={() => setNameFilter(DEFAULT_NAME_PATTERN_FILTER)}>
+                        Clear name filter
+                      </Button>
+                      <Button variant="secondary" onClick={handleReset}>Reset view</Button>
+                    </span>
+                  )}
+                />
               ) : (
                 <EmptyState
                   title="No lineage steps match these filters"
@@ -794,6 +870,50 @@ function DataLineageExplorerView({
                   action={<Button variant="secondary" onClick={handleReset}>Reset view</Button>}
                 />
               )}
+            </div>
+          ) : showLineageGuard ? (
+            <div className="grid h-full place-items-center px-6 text-center">
+              <div className="max-w-xl space-y-3">
+                <p className="text-sm font-medium text-ink">
+                  {visibleGraph.nodes.length} steps is too many to draw at once. Narrow the view by
+                  choosing a Data Space, step types, or an API name pattern.
+                </p>
+                {fullGraph.dataSpaces.length > 0 ? (
+                  <label className="flex items-center justify-center gap-2 text-xs text-ink-soft">
+                    <span>Data Space</span>
+                    <select
+                      aria-label="Data Space"
+                      className="input w-auto py-1.5 text-xs"
+                      onChange={(event) => handleDataSpace(event.target.value)}
+                      value={activeDataSpace ?? ''}
+                    >
+                      <option value="">All spaces</option>
+                      {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{space}</option>)}
+                    </select>
+                  </label>
+                ) : null}
+                <NamePatternFilterControl
+                  idPrefix="lineage-guard"
+                  filter={nameFilter}
+                  onChange={setNameFilter}
+                  matchCount={visibleGraph.nodes.length}
+                  totalCount={patternBaseGraph.nodes.length}
+                  suggestions={namePrefixSuggestions}
+                />
+                <p className="text-[11px] text-ink-faint">
+                  Step-type toggles above the canvas also narrow the view.
+                </p>
+                <div>
+                  <button
+                    type="button"
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                    onClick={() => setDrawAllAnyway(true)}
+                  >
+                    Draw all {visibleGraph.nodes.length} anyway
+                  </button>
+                  <p className="mt-1 text-[11px] text-ink-faint">This may be slow.</p>
+                </div>
+              </div>
             </div>
           ) : (
             <ReactFlow

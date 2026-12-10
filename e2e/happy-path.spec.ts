@@ -1588,6 +1588,62 @@ test('ERD guard search with no matches does not claim the org has no objects', a
   await expect(page.getByText('No data lake objects available')).toHaveCount(0);
 });
 
+test('ERD name pattern filter isolates one API-name family and clears from its states', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'ERD Explorer' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
+
+  await page.getByLabel('Name match').selectOption('starts-with');
+  await page.getByLabel('API name pattern').fill('Account');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(1);
+  await expect(page.getByText(/API name starts with “Account” — 1 of 8 match/)).toBeVisible();
+
+  // A pattern with no matches is a filter miss, not an empty org, and the
+  // empty state offers the one-click way back.
+  await page.getByLabel('API name pattern').fill('ZZZ_');
+  await expect(page.getByText('No API names match “ZZZ_”')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear name filter' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(8);
+});
+
+test('ERD guard name pattern narrows two naming families under the draw limit', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = [
+    ...Array.from({ length: 120 }, (_, index) => ({
+      ...structuredClone(demoInventory.dlos[0]!),
+      apiName: `EDP_DLO_${String(index).padStart(3, '0')}__dll`,
+      label: `EDP DLO ${index}`,
+      dataSpace: 'default',
+    })),
+    ...Array.from({ length: 120 }, (_, index) => ({
+      ...structuredClone(demoInventory.dlos[0]!),
+      apiName: `LEGACY_DLO_${String(index).padStart(3, '0')}__dll`,
+      label: `LEGACY DLO ${index}`,
+      dataSpace: 'default',
+    })),
+  ];
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/240 objects is too many to draw at once/)).toBeVisible();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(0);
+
+  // The guard's own pattern control (scoped to the canvas, where the guard
+  // lives) isolates the EDP_ family under the limit without drawing all 240.
+  const canvas = page.getByRole('region', { name: 'ERD canvas' });
+  await canvas.getByLabel('Name match').selectOption('starts-with');
+  await canvas.getByLabel('API name pattern').fill('EDP_');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(120);
+  await expect(page.getByText(/240 objects is too many to draw at once/)).toHaveCount(0);
+  await expect(page.getByText(/API name starts with “EDP_” — 120 of 240 matches/)).toBeVisible();
+});
+
 test('ERD and Lineage do not present still-loading inventories as empty', async ({ page }) => {
   const state = createConnectorState();
   state.mode = 'live';
@@ -1780,6 +1836,71 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await expect(page.getByRole('button', { name: 'Named in metadata', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('58 visible links', { exact: true })).toBeVisible();
   await expect(page.locator('.react-flow__edge')).toHaveCount(58);
+});
+
+test('Data Lineage guard asks to narrow the view when core steps alone exceed the draw limit', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  // 220 core DLO steps: auto-hiding optional kinds cannot fit this under the
+  // 200-step limit, so the guard (not the canvas) must appear.
+  synthetic.dlos = Array.from({ length: 220 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Bulk_DLO_${index}__dll`,
+    label: `Bulk ${index}`,
+    dataSpace: 'default',
+  }));
+  synthetic.segments = Array.from({ length: 10 }, (_, index) => ({
+    ...structuredClone(demoInventory.segments[0]!),
+    apiName: `Bulk_Segment_${index}`,
+    segmentOnApiName: null,
+  }));
+  synthetic.dmos = [];
+  synthetic.mappings = [];
+  synthetic.relationships = [];
+  synthetic.dataStreams = [];
+  synthetic.dataTransforms = [];
+  synthetic.calculatedInsights = [];
+  synthetic.activations = [];
+  synthetic.activationTargets = [];
+  synthetic.identityResolutions = [];
+  synthetic.dataGraphs = [];
+  synthetic.dataActions = [];
+  synthetic.dataActionTargets = [];
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/lineage');
+  await expect(page.getByText(/220 steps is too many to draw at once/)).toBeVisible();
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(0);
+
+  // Narrowing by API-name pattern inside the guard draws only the matches:
+  // Bulk_DLO_2, Bulk_DLO_20..29, and Bulk_DLO_200..219.
+  const canvas = page.getByRole('region', { name: 'Data lineage canvas' });
+  await canvas.getByLabel('Name match').selectOption('starts-with');
+  await canvas.getByLabel('API name pattern').fill('Bulk_DLO_2');
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(31);
+  await expect(page.getByText(/220 steps is too many to draw at once/)).toHaveCount(0);
+});
+
+test('Data Lineage name pattern isolates a step and its selection does not resurrect', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(51);
+
+  await page.locator('.react-flow__node-lineageStep').getByText('Account DMO', { exact: true }).click();
+  await expect(page.getByText('Select a step or link in the canvas to inspect it.')).toHaveCount(0);
+
+  await page.getByLabel('Name match').selectOption('is-exactly');
+  await page.getByLabel('API name pattern').fill('Contact_DMO__dlm');
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(1);
+  await expect(page.getByText('Select a step or link in the canvas to inspect it.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(51);
+  await expect(page.getByText('Select a step or link in the canvas to inspect it.')).toBeVisible();
 });
 
 test('Change Impact Analyzer shows grounded impact for a deep-linked target and supports scope controls', async ({ page }) => {

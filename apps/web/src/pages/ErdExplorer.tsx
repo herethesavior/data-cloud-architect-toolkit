@@ -47,6 +47,7 @@ import {
   filterErdEdges,
   getErdPositions,
   narrowErdGraphByDataSpace,
+  narrowErdGraphByNamePattern,
   nodeMatchesSearch,
   perspectiveCardinality,
   relatedNodeIds,
@@ -58,6 +59,15 @@ import type {
   ErdRelationshipEdge,
   ErdSortMode,
 } from '../lib/erdGraph.ts';
+import {
+  DEFAULT_NAME_PATTERN_FILTER,
+  describeNamePatternFilter,
+  isNamePatternActive,
+  matchesNamePattern,
+  suggestNamePrefixes,
+} from '../lib/graphNameFilter.ts';
+import type { NamePatternFilter } from '../lib/graphNameFilter.ts';
+import { NamePatternFilterControl } from '../components/NamePatternFilterControl.tsx';
 import { clearErdViewState, loadErdViewState, saveErdViewState } from '../lib/erdPreferences.ts';
 import type { ErdViewState } from '../lib/erdPreferences.ts';
 import { mergeSavedPositions } from '../lib/preferences.ts';
@@ -131,6 +141,9 @@ function ErdExplorerView({
   const [objectType, setObjectType] = useState<ErdObjectType>(initial.objectType);
   const [drawAllAnyway, setDrawAllAnyway] = useState(false);
   const [guardDataSpace, setGuardDataSpace] = useState('all');
+  // Session-only by design (like the guard Data Space and Find search): a
+  // persisted pattern could make a later visit look like an empty org.
+  const [nameFilter, setNameFilter] = useState<NamePatternFilter>(DEFAULT_NAME_PATTERN_FILTER);
   const [direction, setDirection] = useState<ErdLayoutDirection>(initial.direction);
   const [sortMode, setSortMode] = useState<ErdSortMode>(initial.sortMode);
   const [grid, setGrid] = useState(initial.grid);
@@ -176,11 +189,25 @@ function ErdExplorerView({
   const guardSpaces = useMemo(() => [...new Set(
     graph.nodes.flatMap((node) => node.data.dataSpace ? [node.data.dataSpace] : []),
   )].sort((left, right) => left.localeCompare(right)), [graph]);
+  const spaceNarrowedGraph = useMemo(
+    () => (guardActive && guardDataSpace !== 'all'
+      ? narrowErdGraphByDataSpace(graph, guardDataSpace)
+      : graph),
+    [graph, guardActive, guardDataSpace],
+  );
+  const namePatternMatchCount = useMemo(
+    () => spaceNarrowedGraph.nodes.filter((node) => matchesNamePattern(node.data.apiName, nameFilter)).length,
+    [spaceNarrowedGraph, nameFilter],
+  );
+  const namePrefixSuggestions = useMemo(
+    () => suggestNamePrefixes(spaceNarrowedGraph.nodes.map((node) => node.data.apiName)),
+    [spaceNarrowedGraph],
+  );
   const filteredGraph = useMemo(() => {
-    let narrowed = graph;
-    if (guardActive && guardDataSpace !== 'all') {
-      narrowed = narrowErdGraphByDataSpace(graph, guardDataSpace);
-    }
+    // The name pattern narrows at any graph size (isolating one naming
+    // family); below the guard limit it is a filter, above it, it is also
+    // the way back under the draw limit.
+    let narrowed = narrowErdGraphByNamePattern(spaceNarrowedGraph, nameFilter);
     // The guard panel suggests searching to narrow the view; while guarded,
     // a search must actually narrow the drawn graph to its matches instead
     // of merely dimming a canvas that never mounts.
@@ -194,12 +221,14 @@ function ErdExplorerView({
       };
     }
     return narrowed;
-  }, [graph, guardActive, guardDataSpace, search]);
+  }, [spaceNarrowedGraph, nameFilter, guardActive, search]);
   const showGuardPanel = guardActive && exceedsErdSoftLimit(filteredGraph.nodes.length);
   const canvasMounted = !showGuardPanel && filteredGraph.nodes.length > 0;
   // Empty-canvas reasons must not be conflated: a guard search miss and a
   // still-loading family are not an org with no objects.
   const erdSearchMiss = guardActive && search.trim() !== '' && graph.nodes.length > 0;
+  const erdNamePatternMiss = isNamePatternActive(nameFilter) && graph.nodes.length > 0
+    && filteredGraph.nodes.length === 0;
   const erdLoading = objectType === 'dlo'
     ? isFamilyLoading(inventory, 'dlos')
     : objectType === 'dmo'
@@ -345,6 +374,7 @@ function ErdExplorerView({
         setCardinalityFilter('all');
       }
       setSearch('');
+      setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
       // A guard Data Space (or the >150 guard) can keep the target off the
       // mounted canvas even though it exists in the graph; widen both so
       // the pending focus can actually resolve.
@@ -464,6 +494,7 @@ function ErdExplorerView({
     setObjectType('dmo');
     setDrawAllAnyway(false);
     setGuardDataSpace('all');
+    setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
     setDirection('LR');
     setSortMode('connected');
     setGrid(true);
@@ -659,6 +690,14 @@ function ErdExplorerView({
           ) : null}
         </div>
 
+        <NamePatternFilterControl
+          idPrefix="erd-toolbar"
+          filter={nameFilter}
+          onChange={setNameFilter}
+          matchCount={namePatternMatchCount}
+          totalCount={spaceNarrowedGraph.nodes.length}
+        />
+
         <label className="flex items-center gap-2 text-xs text-ink-soft">
           <span>Arrange</span>
           <select
@@ -757,7 +796,9 @@ function ErdExplorerView({
           {filteredGraph.nodes.length === 0 ? (
             <div className="grid h-full place-items-center px-6 py-8">
               <EmptyState
-                title={erdSearchMiss
+                title={erdNamePatternMiss
+                  ? `No API names match “${nameFilter.value.trim()}”`
+                  : erdSearchMiss
                   ? `No objects match “${search.trim()}”`
                   : erdLoading
                     ? 'Objects are still loading'
@@ -766,7 +807,9 @@ function ErdExplorerView({
                       : objectType === 'both'
                         ? 'No data lake or data model objects available'
                         : 'No data model objects available'}
-                description={erdSearchMiss
+                description={erdNamePatternMiss
+                  ? `${describeNamePatternFilter(nameFilter)} in this view. Try a different pattern, or clear it to return to all ${graph.nodes.length} objects.`
+                  : erdSearchMiss
                   ? 'Try a different search, or clear it to return to the full list.'
                   : erdLoading
                     ? 'Matching objects will appear here as batches arrive.'
@@ -775,14 +818,23 @@ function ErdExplorerView({
                       : objectType === 'both'
                         ? 'The current inventory has no DLOs or DMOs to place on the diagram.'
                         : 'The current inventory has no DMOs to place on the diagram.'}
+                action={erdNamePatternMiss ? (
+                  <button
+                    type="button"
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                    onClick={() => setNameFilter(DEFAULT_NAME_PATTERN_FILTER)}
+                  >
+                    Clear name filter
+                  </button>
+                ) : undefined}
               />
             </div>
           ) : showGuardPanel ? (
             <div className="grid h-full place-items-center px-6 text-center">
-              <div className="max-w-md space-y-3">
+              <div className="max-w-xl space-y-3">
                 <p className="text-sm font-medium text-ink">
                   {graph.nodes.length} objects is too many to draw at once. Narrow the view by
-                  choosing a Data Space or searching for an object.
+                  choosing a Data Space, an API name pattern, or searching for an object.
                 </p>
                 <label className="flex items-center justify-center gap-2 text-xs text-ink-soft">
                   <span>Data Space</span>
@@ -798,6 +850,14 @@ function ErdExplorerView({
                     ))}
                   </select>
                 </label>
+                <NamePatternFilterControl
+                  idPrefix="erd-guard"
+                  filter={nameFilter}
+                  onChange={setNameFilter}
+                  matchCount={namePatternMatchCount}
+                  totalCount={spaceNarrowedGraph.nodes.length}
+                  suggestions={namePrefixSuggestions}
+                />
                 <div>
                   <button
                     type="button"

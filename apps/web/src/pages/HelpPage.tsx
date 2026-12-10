@@ -697,7 +697,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
             <PanelTitle
               icon="graph"
               title="ERD objects, flow, and cardinality"
-              description="The ERD Objects selector switches between DMO only (the default), DLO only, and DLO + DMO, so medallion chains such as DLO → transform → cleaned DLO → mapping → DMO become visible. Dotted neutral arrows are flow — mappings and transforms moving data — and carry no cardinality; choosing a cardinality filter hides them. The legend under Relationship detail explains 1:1, 1:N, N:1, M:N, and Not provided; N:1 reads source → target. Above 150 objects the ERD asks you to narrow the view by Data Space instead of drawing everything at once."
+              description="The ERD Objects selector switches between DMO only (the default), DLO only, and DLO + DMO, so medallion chains such as DLO → transform → cleaned DLO → mapping → DMO become visible. Dotted neutral arrows are flow — mappings and transforms moving data — and carry no cardinality; choosing a cardinality filter hides them. The legend under Relationship detail explains 1:1, 1:N, N:1, M:N, and Not provided; N:1 reads source → target. Above 150 objects the ERD asks you to narrow the view by Data Space or an API-name pattern instead of drawing everything at once. The Data Lineage Explorer shares the same guard above 200 visible steps. In both explorers, the API-name pattern filter (starts with, ends with, contains, is exactly, or does not contain) shows only the objects from one naming family — for example, starts with EDP_ — across the implementations sharing a Data Space; it matches API names only, case-insensitively, and applies to the current session."
             />
           </Panel>
 
