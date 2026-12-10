@@ -302,7 +302,7 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
   },
   {
     title: 'Typed operations only',
-    body: 'The relay accepts only cli.status, org.list, org.connect, inventory.get, inventory.start, inventory.status, transform.get, mode.set, compatibility.set, and bridge.update. Metadata reads are GET-only, with no arbitrary command, URL proxy, shell, or SOQL.',
+    body: 'The relay accepts only cli.status, org.list, org.connect, inventory.start, inventory.status, transform.get, mode.set, compatibility.set, and bridge.update. Metadata reads are GET-only, with no arbitrary command, URL proxy, shell, or SOQL.',
     icon: 'route',
   },
   {

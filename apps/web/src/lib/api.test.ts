@@ -737,22 +737,21 @@ describe('web API session handling', () => {
     expect(starts).toBe(3);
   });
 
-  it('falls back for an explicitly unsupported local inventory operation', async () => {
+  it('reports a too-old bridge instead of falling back for an unsupported local inventory operation', async () => {
     const fetchMock = vi.fn(async (path: string) => {
       if (path === '/api/session') return jsonResponse(session);
       if (path === '/api/orgs/prod-org/inventory/session') {
         return jsonResponse({ error: { code: 'INVALID_ARGUMENT', message: 'Unsupported bridge operation.' } }, 400);
       }
-      if (path === '/api/orgs/prod-org/inventory') return jsonResponse(demoInventory);
       throw new Error(`Unexpected request: ${path}`);
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(api.inventory('prod-org')).resolves.toMatchObject({ apiVersion: demoInventory.apiVersion });
-    expect(fetchMock).toHaveBeenCalledWith('/api/orgs/prod-org/inventory', expect.any(Object));
+    await expect(api.inventory('prod-org')).rejects.toMatchObject({ code: 'BRIDGE_TOO_OLD' });
+    expect(fetchMock.mock.calls.map(([path]) => path)).not.toContain('/api/orgs/prod-org/inventory');
   });
 
-  it('does not hide a failed local discovery request behind the legacy inventory route', async () => {
+  it('does not hide a failed local discovery request behind a fallback load', async () => {
     const fetchMock = vi.fn(async (path: string) => {
       if (path === '/api/session') return jsonResponse(session);
       if (path === '/api/orgs/prod-org/inventory/session') {
@@ -766,7 +765,7 @@ describe('web API session handling', () => {
     expect(fetchMock.mock.calls.map(([path]) => path)).not.toContain('/api/orgs/prod-org/inventory');
   });
 
-  it('does not treat a hosted relay mismatch as a legacy capability gap', async () => {
+  it('does not treat a hosted relay mismatch as an old-bridge signal', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     const fetchMock = vi.fn(async (path: string) => {
       if (path === '/api/session') return jsonResponse({ ...session, mode: 'live' });

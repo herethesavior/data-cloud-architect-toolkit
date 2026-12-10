@@ -289,22 +289,14 @@ describe('local connector API', () => {
     await live.close();
   });
 
-  it('requires the token even for a GET that forces inventory refresh', async () => {
+  it('does not expose an all-at-once inventory GET route', async () => {
     const app = await demoApp();
-    const denied = await app.inject({
-      method: 'GET',
-      url: '/api/orgs/demo-uat/inventory?refresh=1',
-      headers: localHeaders,
-    });
-    expect(denied.statusCode).toBe(401);
-    expect(denied.json().error.code).toBe('INVALID_SESSION_TOKEN');
-
-    const allowed = await app.inject({
+    const response = await app.inject({
       method: 'GET',
       url: '/api/orgs/demo-uat/inventory?refresh=1',
       headers: { ...localHeaders, 'x-dcat-token': 'phase1-test-token' },
     });
-    expect(allowed.statusCode).toBe(200);
+    expect(response.statusCode).toBe(404);
     await app.close();
   });
 
@@ -314,11 +306,16 @@ describe('local connector API', () => {
     expect(orgs.statusCode).toBe(200);
     expect(orgs.json()[0]).toMatchObject({ alias: 'demo-uat', source: 'demo-fixture' });
 
-    const inventory = await app.inject({ method: 'GET', url: '/api/orgs/demo-uat/inventory', headers: localHeaders });
+    const inventory = await app.inject({
+      method: 'POST',
+      url: '/api/orgs/demo-uat/inventory/session',
+      headers: { ...localHeaders, 'x-dcat-token': 'phase1-test-token' },
+      payload: {},
+    });
     expect(inventory.statusCode).toBe(200);
-    expect(inventory.json().mode).toBe('demo');
-    expect(inventory.json().dlos.length).toBeGreaterThan(0);
-    expect(inventory.json().dmos.length).toBeGreaterThan(0);
+    expect(inventory.json().snapshot.mode).toBe('demo');
+    expect(inventory.json().snapshot.dlos.length).toBeGreaterThan(0);
+    expect(inventory.json().snapshot.dmos.length).toBeGreaterThan(0);
     await app.close();
   });
 
@@ -342,13 +339,30 @@ describe('local connector API', () => {
     const health = await app.inject({ method: 'GET', url: '/api/health', headers: localHeaders });
     expect(health.json().mode).toBe('live');
 
-    const inventory = await app.inject({
-      method: 'GET',
-      url: '/api/orgs/demo-uat/inventory',
-      headers: localHeaders,
+    const headers = { ...localHeaders, 'x-dcat-token': 'phase1-test-token' };
+    const started = await app.inject({
+      method: 'POST',
+      url: '/api/orgs/demo-uat/inventory/session',
+      headers,
+      payload: {},
     });
-    expect(inventory.statusCode).toBe(200);
-    const body = inventory.json();
+    expect(started.statusCode).toBe(200);
+    const sessionId = started.json().sessionId as string;
+    let body = started.json().snapshot;
+    for (let attempt = 0; attempt < 200 && body.progress?.state === 'running'; attempt += 1) {
+      const status = await app.inject({
+        method: 'POST',
+        url: `/api/orgs/demo-uat/inventory/session/${sessionId}`,
+        headers,
+        payload: {},
+      });
+      expect(status.statusCode).toBe(200);
+      body = status.json().snapshot;
+      if (body.progress?.state === 'running') {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    }
+    expect(body.progress?.state).toBe('complete');
     expect(body.mode).toBe('live');
     expect(body.apiVersion).toBe('67.0');
     expect(body.dlos.length).toBeGreaterThan(0);

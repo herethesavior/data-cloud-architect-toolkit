@@ -7,7 +7,6 @@ export const RELAY_OPERATIONS = [
   'cli.status',
   'org.list',
   'org.connect',
-  'inventory.get',
   'inventory.start',
   'inventory.status',
   'transform.get',
@@ -47,11 +46,6 @@ export const relayOperationSchema = z.discriminatedUnion('operation', [
     alias: aliasSchema,
     instanceUrl: instanceUrlSchema.optional(),
     browser: z.enum(['chrome', 'edge', 'firefox']).optional(),
-  }),
-  z.object({
-    operation: z.literal('inventory.get'),
-    alias: aliasSchema,
-    refresh: z.boolean().optional(),
   }),
   z.object({
     operation: z.literal('inventory.start'),
@@ -121,7 +115,6 @@ export const RELAY_OPERATION_TIMEOUT_MS: Record<RelayOperationName, number> = {
   'cli.status': 30_000,
   'org.list': 120_000,
   'org.connect': 6 * 60_000,
-  'inventory.get': 120_000,
   // A first batch can include a slow API-version probe and several family pages.
   'inventory.start': 180_000,
   // A status poll may need to refresh the org cache, and that CLI call has a

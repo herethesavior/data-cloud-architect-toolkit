@@ -444,39 +444,15 @@ async function readInventorySession(
   );
 }
 
-async function legacyInventory(
-  alias: string,
-  options: InventoryRequestOptions,
-  hostedLive: boolean,
-): Promise<InventorySnapshot> {
-  if (hostedLive) {
-    // The legacy all-at-once operation has no family filter. Scope is enforced
-    // by the web wrapper, which keeps unrelated cached rows out of the merge.
-    return relayCall<InventorySnapshot>(
-      { operation: 'inventory.get', alias, refresh: options.force },
-      options.signal,
-      (chunk) => options.onSnapshot?.(chunk),
-    );
-  }
-  const path = `/api/orgs/${encodeURIComponent(alias)}/inventory`;
-  return options.force
-    ? requestWithToken<InventorySnapshot>(`${path}?refresh=1`, {
-        signal: options.signal,
-        timeoutMs: RELAY_OPERATION_TIMEOUT_MS['inventory.get'],
-      })
-    : request<InventorySnapshot>(path, {
-        signal: options.signal,
-        timeoutMs: RELAY_OPERATION_TIMEOUT_MS['inventory.get'],
-      });
-}
-
 /**
- * Only a missing progressive endpoint may fall back; transport and relay
- * failures must surface. Match on codes so a copy change cannot silently
- * disable the legacy path. Each transport signals a missing endpoint with
- * its own code: a local route 404s (NOT_FOUND), while a hosted bridge
- * rejects the unknown operation as INVALID_ARGUMENT — a hosted NOT_FOUND
- * means something else (e.g. a relay mismatch) and must surface.
+ * A missing progressive endpoint means the bridge or connector predates
+ * session-based loading (bridge < 0.1.5) and cannot load inventory at all;
+ * transport and relay failures must surface unchanged. Match on codes so a
+ * copy change cannot silently misread the signal. Each transport signals a
+ * missing endpoint with its own code: a local route 404s (NOT_FOUND), while
+ * a hosted bridge rejects the unknown operation as INVALID_ARGUMENT — a
+ * hosted NOT_FOUND means something else (e.g. a relay mismatch) and must
+ * surface as-is.
  */
 function isUnsupportedProgressiveError(error: unknown, hostedLive: boolean): boolean {
   if (!(error instanceof ApiError)) return false;
@@ -611,13 +587,11 @@ export const api = {
         if (error instanceof ApiError && error.code === 'RESPONSE_TOO_LARGE' && attempt < 1) {
           return run(attempt + 1, { ...requestOptions, sessionId: undefined, force: true });
         }
-        // An older local bridge or connector may not expose the progressive
-        // operations yet. Preserve the previous all-at-once behavior only for
-        // that explicit capability gap, never for a transport failure.
+        // A bridge or connector too old to expose the progressive operations
+        // (bridge < 0.1.5) cannot load inventory anymore. Surface update
+        // guidance instead of the raw rejection; every other failure throws as-is.
         if (!isUnsupportedProgressiveError(error, hostedLive)) throw error;
-        const snapshot = snapshotWithOrg(await legacyInventory(alias, requestOptions, hostedLive));
-        requestOptions.onSnapshot?.(snapshot);
-        return snapshot;
+        throw new ApiError('BRIDGE_TOO_OLD', 'Your bridge or local connector is too old to load inventory.');
       }
     };
     const snapshot = await run(0, requestOptions);

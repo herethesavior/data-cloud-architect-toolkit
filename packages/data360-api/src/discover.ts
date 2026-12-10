@@ -38,10 +38,10 @@ import {
 
 /**
  * Shared discovery primitives. Inventory discovery itself lives in
- * `progressive.ts` (the only engine, behind both the session API and the
- * `inventory.get` fallback drain); what remains here is the paginated
- * collection reader also used for transform run history, transient-failure
- * classification for bounded retries, and snapshot validation.
+ * `progressive.ts` (the only engine, behind the session API); what remains
+ * here is the paginated collection reader also used for transform run
+ * history, transient-failure classification for bounded retries, and
+ * snapshot validation.
  */
 
 /** Default per-advance budget for per-DMO relationship lookups in progressive discovery. */

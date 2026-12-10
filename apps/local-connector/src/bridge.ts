@@ -14,7 +14,6 @@ import {
   createFailureReporter,
   createInventoryProgressReporter,
   familyScope,
-  inventoryProgress,
   formatDuration,
   INVENTORY_HEARTBEAT_MS,
   type BridgeLogLevel,
@@ -24,7 +23,7 @@ import { getDiscoverySession, startDiscoverySession, suspendDiscoverySessions } 
 import { resolveTransformContext } from './transform-context.ts';
 import { refreshCliStatus, setApiVersionSelection } from './state.ts';
 import type { AppState } from './state.ts';
-import { invalidateOrgState, resolveConnectedOrg, resolveInventory, resolveOrgs } from './routes/orgs.ts';
+import { invalidateOrgState, resolveConnectedOrg, resolveOrgs } from './routes/orgs.ts';
 
 export { createInventoryProgressReporter, INVENTORY_HEARTBEAT_MS };
 
@@ -180,7 +179,7 @@ function errorResponse(id: string, error: unknown): RelayResponse {
 function actionLabel(operation: string): string {
   if (operation === 'org.list') return 'org list';
   if (operation === 'org.connect') return 'org connect';
-  if (operation === 'inventory.start' || operation === 'inventory.status' || operation === 'inventory.get') {
+  if (operation === 'inventory.start' || operation === 'inventory.status') {
     return 'inventory loading';
   }
   return operation;
@@ -233,10 +232,6 @@ async function executeRelayOperationWithHandoff(
       await state.cli.loginOrg(alias, task.instanceUrl, task.browser);
       invalidateOrgState(state);
       return done(await resolveConnectedOrg(state, alias));
-    }
-    case 'inventory.get': {
-      const org = await findOrg(state, task.alias);
-      return done(await resolveInventory(state, org, task.refresh === true));
     }
     case 'inventory.start': {
       const org = await findOrg(state, task.alias);
@@ -451,11 +446,11 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
           logger.info('org list started', { request });
         } else if (task.operation.operation === 'org.connect') {
           logger.info('org connect started', { request, alias: task.operation.alias });
-        } else if (task.operation.operation === 'inventory.start' || task.operation.operation === 'inventory.get') {
+        } else if (task.operation.operation === 'inventory.start') {
           logger.info('inventory loading started', {
             request,
             alias: task.operation.alias,
-            families: familyScope(task.operation.operation === 'inventory.start' ? task.operation.families : undefined),
+            families: familyScope(task.operation.families),
           });
         } else if (operation === 'inventory.status') {
           logger.debug('inventory progress check started', { request });
@@ -486,18 +481,6 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
           } else if (operation === 'inventory.start') {
             reportInventoryResult(request, result, startedAt);
             logger.debug('inventory.start finished', { request, duration });
-          } else if (task.operation.operation === 'inventory.get') {
-            const progress = inventoryProgress(result);
-            reportInventoryResult(request, result, startedAt);
-            if (progress) {
-              logger.debug('inventory.get finished', { request, duration });
-            } else {
-              logger.info('inventory loading finished state=complete', {
-                request,
-                alias: task.operation.alias,
-                duration,
-              });
-            }
           } else {
             taskLogger(`${operation} finished`, { request, duration });
           }

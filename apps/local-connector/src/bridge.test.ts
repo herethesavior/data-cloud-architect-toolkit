@@ -138,6 +138,27 @@ async function operation<T>(state: AppState, value: unknown): Promise<T> {
   return (await executeRelayOperation(state, value)) as T;
 }
 
+/** Start a progressive session through the relay and poll it settled. */
+async function inventoryViaSession(state: AppState, alias: string): Promise<InventorySnapshot> {
+  const started = await operation<{ sessionId: string; snapshot: InventorySnapshot }>(state, {
+    operation: 'inventory.start',
+    alias,
+  });
+  let snapshot = started.snapshot;
+  for (let attempt = 0; attempt < 200 && snapshot.progress?.state === 'running'; attempt += 1) {
+    const status = await operation<{ sessionId: string; snapshot: InventorySnapshot }>(state, {
+      operation: 'inventory.status',
+      alias,
+      sessionId: started.sessionId,
+    });
+    snapshot = status.snapshot;
+    if (snapshot.progress?.state === 'running') {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  return snapshot;
+}
+
 function task(operation: RelayTask['operation'], id = 'task-1'): RelayTask {
   return { id, operation, createdAt: '2026-11-18T00:00:00.000Z' };
 }
@@ -239,7 +260,7 @@ describe('executeRelayOperation', () => {
     );
     expect(connected.connectedStatus).toBe('Connected');
 
-    const inventory = await operation<InventorySnapshot>(state, { operation: 'inventory.get', alias: 'demo-uat' });
+    const inventory = await inventoryViaSession(state, 'demo-uat');
     expect(inventory).toMatchObject({ mode: 'live', apiVersion: '67.0' });
     expect(inventory.warnings).toEqual([]);
 
@@ -506,10 +527,7 @@ describe('executeRelayOperation', () => {
     expect(saved).toMatchObject({ selection: { mode: 'latest' }, recommended: '67.0' });
     expect(loadApiVersionSelection(testCompatibilityPath)).toEqual({ mode: 'latest' });
 
-    const inventory = await operation<InventorySnapshot>(state, {
-      operation: 'inventory.get',
-      alias: 'demo-uat',
-    });
+    const inventory = await inventoryViaSession(state, 'demo-uat');
     expect(inventory.apiVersion).toBe('65.0');
   });
 
