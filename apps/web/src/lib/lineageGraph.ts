@@ -5,6 +5,9 @@ import type {
   LineageLayoutDirection,
   LineageNodeKind,
 } from '@dcat/exporters';
+import { LINEAGE_NODE_SOFT_LIMIT } from '@dcat/exporters';
+import { isNamePatternActive, matchesNamePattern } from './graphNameFilter.ts';
+import type { NamePatternFilter } from './graphNameFilter.ts';
 import { MarkerType, Position } from '@xyflow/react';
 import type { Edge, Node } from '@xyflow/react';
 
@@ -80,18 +83,22 @@ export function buildLineageFlow(
   for (const edge of graph.edges) {
     layout.setEdge(edge.source, edge.target, {}, edge.id);
   }
-  dagre.layout(layout);
+  try {
+    dagre.layout(layout);
+  } catch {
+    // Same deep-graph overflow guard as the ERD builder: fall back to a
+    // grid for unplaced nodes instead of crashing the render.
+  }
 
   const labels = new Map(graph.nodes.map((node) => [node.id, node.label]));
-  const nodes: LineageFlowNode[] = graph.nodes.map((node) => {
+  const nodes: LineageFlowNode[] = graph.nodes.map((node, index) => {
     const placed = layout.node(node.id) as { x?: number; y?: number } | undefined;
     return {
       id: node.id,
       type: 'lineageStep',
-      position: {
-        x: (placed?.x ?? LINEAGE_NODE_WIDTH / 2) - LINEAGE_NODE_WIDTH / 2,
-        y: (placed?.y ?? LINEAGE_NODE_HEIGHT / 2) - LINEAGE_NODE_HEIGHT / 2,
-      },
+      position: placed?.x != null && placed?.y != null && Number.isFinite(placed.x) && Number.isFinite(placed.y)
+        ? { x: placed.x - LINEAGE_NODE_WIDTH / 2, y: placed.y - LINEAGE_NODE_HEIGHT / 2 }
+        : { x: (index % 6) * (LINEAGE_NODE_WIDTH + 60), y: Math.floor(index / 6) * (LINEAGE_NODE_HEIGHT + 60) },
       sourcePosition: lineageHandlePosition(direction, 'source'),
       targetPosition: lineageHandlePosition(direction, 'target'),
       data: {
@@ -162,6 +169,126 @@ export function applyLineagePositions(
     if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return node;
     return { ...node, position: { x: position.x, y: position.y } };
   });
+}
+
+/**
+ * The draw limit for the lineage canvas, mirroring the ERD guard: above this
+ * many visible steps the explorer asks the user to narrow the view instead of
+ * mounting a canvas that can freeze the page. Auto-hidden optional kinds
+ * usually keep core-only graphs under it; this is the backstop when they
+ * cannot.
+ */
+export function exceedsLineageSoftLimit(stepCount: number): boolean {
+  return stepCount > LINEAGE_NODE_SOFT_LIMIT;
+}
+
+/**
+ * Narrow a lineage graph to the steps whose API name matches the pattern —
+ * the strict family subset. Only links between surviving steps are kept, and
+ * gaps anchored to a surviving step stay; gaps for removed steps go with
+ * them, matching `filterLineageGraph`.
+ *
+ * With `keepPathsBetweenMatches`, steps on a directed path between two
+ * matching steps (e.g. the transform bridging two `EDP_` objects) are kept
+ * as well, so the family reads as end-to-end flows instead of islands. A
+ * step survives when it is reachable from a match and can reach a match;
+ * side branches off the path are still excluded. Iterative walks only, so
+ * deep chains cannot overflow the stack.
+ */
+export function narrowLineageGraphByNamePattern(
+  graph: LineageGraph,
+  filter: NamePatternFilter,
+  options: { keepPathsBetweenMatches?: boolean } = {},
+): LineageGraph {
+  if (!isNamePatternActive(filter)) return graph;
+  const matchedIds = new Set(
+    graph.nodes.filter((node) => matchesNamePattern(node.apiName, filter)).map((node) => node.id),
+  );
+  let keep = matchedIds;
+  if (options.keepPathsBetweenMatches && matchedIds.size > 0) {
+    const forward = new Map<string, string[]>();
+    const backward = new Map<string, string[]>();
+    for (const edge of graph.edges) {
+      forward.set(edge.source, [...(forward.get(edge.source) ?? []), edge.target]);
+      backward.set(edge.target, [...(backward.get(edge.target) ?? []), edge.source]);
+    }
+    const walk = (adjacency: Map<string, string[]>): Set<string> => {
+      const seen = new Set(matchedIds);
+      const stack = [...matchedIds];
+      while (stack.length > 0) {
+        const current = stack.pop()!;
+        for (const next of adjacency.get(current) ?? []) {
+          if (!seen.has(next)) {
+            seen.add(next);
+            stack.push(next);
+          }
+        }
+      }
+      return seen;
+    };
+    const downstream = walk(forward);
+    const upstream = walk(backward);
+    keep = new Set(graph.nodes
+      .filter((node) => downstream.has(node.id) && upstream.has(node.id))
+      .map((node) => node.id));
+  }
+  const nodes = graph.nodes.filter((node) => keep.has(node.id));
+  return {
+    ...graph,
+    nodes,
+    edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
+    gaps: graph.gaps.filter((gap) => !gap.focusNodeId || keep.has(gap.focusNodeId)),
+  };
+}
+
+/**
+ * Drop steps with no link inside this graph (isolates). Degree is computed
+ * from the graph at hand, so a step whose only links were filtered away
+ * upstream counts as unconnected here. Gaps anchored to surviving steps
+ * stay, matching `filterLineageGraph`.
+ */
+export function filterLineageGraphToConnected(graph: LineageGraph): LineageGraph {
+  const connected = new Set<string>();
+  for (const edge of graph.edges) {
+    connected.add(edge.source);
+    connected.add(edge.target);
+  }
+  const nodes = graph.nodes.filter((node) => connected.has(node.id));
+  const keep = new Set(nodes.map((node) => node.id));
+  return {
+    ...graph,
+    nodes,
+    edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
+    gaps: graph.gaps.filter((gap) => !gap.focusNodeId || keep.has(gap.focusNodeId)),
+  };
+}
+
+/**
+ * Minimap node colors mirror the canvas kind accents (success/warning/
+ * brand/danger left borders) so a step can be located by the same color it
+ * carries on the canvas. Neutral kinds use line-strong, which stays above
+ * the 3:1 non-text contrast floor on surface in every theme.
+ */
+const LINEAGE_MINIMAP_KIND_COLORS: Record<LineageNodeKind, string> = {
+  connector: 'var(--color-line-strong)',
+  stream: 'var(--color-line-strong)',
+  dlo: 'var(--color-success)',
+  transform: 'var(--color-warning)',
+  identity: 'var(--color-brand)',
+  dmo: 'var(--color-brand)',
+  graph: 'var(--color-success)',
+  dataaction: 'var(--color-warning)',
+  actiontarget: 'var(--color-warning)',
+  insight: 'var(--color-line-strong)',
+  segment: 'var(--color-success)',
+  activation: 'var(--color-warning)',
+  target: 'var(--color-warning)',
+  external: 'var(--color-danger)',
+};
+
+export function lineageMinimapNodeColor(node: LineageFlowNode): string {
+  if (node.data.dimmed) return 'var(--color-line-strong)';
+  return LINEAGE_MINIMAP_KIND_COLORS[node.data.kind];
 }
 
 export function lineageNodeMatchesSearch(node: LineageFlowNode, query: string): boolean {

@@ -871,8 +871,10 @@ html[data-theme='dark'] .dcat-mark {
   }
 
   .erd-minimap {
+    width: 216px;
+    height: 144px;
     overflow: hidden;
-    border: 1px solid var(--color-line);
+    border: 1px solid var(--color-line-strong);
     border-radius: 8px;
   }
 
@@ -1082,9 +1084,19 @@ html[data-theme='dark'] .dcat-mark {
   }
 
   .lineage-minimap {
+    width: 216px;
+    height: 144px;
     overflow: hidden;
-    border: 1px solid var(--color-line);
+    border: 1px solid var(--color-line-strong);
     border-radius: 8px;
+  }
+
+  @media (max-width: 639px) {
+    .erd-minimap,
+    .lineage-minimap {
+      width: 152px;
+      height: 104px;
+    }
   }
 
   .lineage-fullscreen-exit {

@@ -5,12 +5,15 @@ import {
   buildErdGraph,
   countErdCardinalities,
   ERD_NODE_SOFT_LIMIT,
+  erdConnectedApiNames,
+  erdMinimapNodeColor,
   erdSourceHandleId,
   erdTargetHandleId,
   exceedsErdSoftLimit,
   filterErdEdges,
   getErdPositions,
   narrowErdGraphByDataSpace,
+  narrowErdGraphByNamePattern,
   nodeMatchesSearch,
   perspectiveCardinality,
 } from './erdGraph.ts';
@@ -264,6 +267,34 @@ describe('ERD graph model', () => {
     expect(ids.has('dlo:WebClick_DLO__dll')).toBe(true);
   });
 
+  it('collects connected API names from relationships, mappings, and transforms', () => {
+    const connected = erdConnectedApiNames(demoInventory);
+    // Relationship endpoint, mapping target, and transform input/output.
+    expect(connected.has('account_dmo__dlm')).toBe(true);
+    expect(connected.has('account_dlo__dll')).toBe(true);
+    expect(connected.has('account_clean_dlo__dll')).toBe(true);
+    // With no relationships, mappings, or transforms, nothing is connected.
+    expect(erdConnectedApiNames({
+      ...demoInventory, relationships: [], mappings: [], dataTransforms: [],
+    }).size).toBe(0);
+    // View-relative: restricted to one endpoint, its connections to objects
+    // outside the subset do not count.
+    expect(erdConnectedApiNames(demoInventory, new Set(['account_dmo__dlm'])).size).toBe(0);
+    expect(erdConnectedApiNames(demoInventory, new Set(['account_dmo__dlm', 'order_dmo__dlm'])).size).toBeGreaterThan(0);
+  });
+
+  it('narrows to the strict API-name family subset with only internal edges', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const narrowed = narrowErdGraphByNamePattern(graph, { operator: 'starts-with', value: 'account_' });
+    const ids = new Set(narrowed.nodes.map((node) => node.id));
+    // dlo:Account_DLO, dlo:Account_Clean_DLO, and the bare Account_DMO id.
+    expect([...ids].sort()).toEqual(['Account_DMO__dlm', 'dlo:Account_Clean_DLO__dll', 'dlo:Account_DLO__dll']);
+    expect(narrowed.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))).toBe(true);
+    expect(narrowed.skippedFlowReferences).toBe(graph.skippedFlowReferences);
+    // A blank pattern is inactive and returns the graph untouched.
+    expect(narrowErdGraphByNamePattern(graph, { operator: 'starts-with', value: ' ' })).toBe(graph);
+  });
+
   it('enforces the large-org soft limit strictly above it', () => {
     expect(ERD_NODE_SOFT_LIMIT).toBe(150);
     expect(exceedsErdSoftLimit(0)).toBe(false);
@@ -292,6 +323,40 @@ describe('ERD graph model', () => {
       console.log(`[erd-calibration] ${count} nodes built in ${elapsed.toFixed(1)}ms`);
       expect(graph.nodes).toHaveLength(count);
     }
+  });
+
+  it('colors minimap nodes by object kind, dimmed nodes recede', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const dlo = graph.nodes.find((node) => node.data.kind === 'dlo')!;
+    const dmo = graph.nodes.find((node) => node.data.kind === 'dmo')!;
+    expect(erdMinimapNodeColor(dlo)).toBe('var(--color-success)');
+    expect(erdMinimapNodeColor(dmo)).toBe('var(--color-brand)');
+    expect(erdMinimapNodeColor({ ...dmo, data: { ...dmo.data, dimmed: true } }))
+      .toBe('var(--color-line-strong)');
+  });
+
+  it('survives a deep chain that overflows dagre recursive layout', () => {
+    // A 3000-long relationship chain overflows dagre's recursive rank walk
+    // (RangeError). The builder must degrade to fallback positions instead
+    // of throwing during render.
+    const template = demoInventory.dmos[0]!;
+    const count = 3000;
+    const dmos = Array.from({ length: count }, (_, index) => ({
+      ...template,
+      apiName: `Deep_${String(index).padStart(4, '0')}__dlm`,
+      label: `Deep ${index}`,
+      fields: template.fields.slice(0, 3),
+    }));
+    const relationships = Array.from({ length: count - 1 }, (_, index) => ({
+      ...demoInventory.relationships[0]!,
+      id: `deep-rel-${index}`,
+      source: dmos[index]!.apiName,
+      target: dmos[index + 1]!.apiName,
+    }));
+    const graph = buildErdGraph({ ...demoInventory, dmos, relationships }, { direction: 'LR', sortMode: 'connected' });
+    expect(graph.nodes).toHaveLength(count);
+    expect(graph.nodes.every((node) => Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
+    expect(new Set(graph.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBeGreaterThan(1000);
   });
 
   it('applies only valid persisted positions and matches search text', () => {

@@ -8,6 +8,8 @@ import type {
 } from '@dcat/core';
 import type { ErdCertaintyFilter, ErdLayoutDirection } from '@dcat/exporters';
 import { buildLineageGraph, matchesErdFilter } from '@dcat/exporters';
+import { isNamePatternActive, matchesNamePattern } from './graphNameFilter.ts';
+import type { NamePatternFilter } from './graphNameFilter.ts';
 import { MarkerType, Position } from '@xyflow/react';
 import type { Edge, Node } from '@xyflow/react';
 
@@ -326,19 +328,24 @@ export function buildErdGraph(
   for (const flow of flowDescriptors) {
     graph.setEdge(flow.source, flow.target, {}, flow.id);
   }
-  dagre.layout(graph);
+  try {
+    dagre.layout(graph);
+  } catch {
+    // Dagre's recursive rank walk overflows the stack on very deep graphs.
+    // Nodes without a laid-out position fall back to a grid below instead
+    // of crashing the render (the explorer guard keeps this path rare).
+  }
 
-  const nodes: ErdObjectNode[] = objects.map(({ kind, object }) => {
+  const nodes: ErdObjectNode[] = objects.map(({ kind, object }, index) => {
     const nodeId = erdNodeId(kind, object.apiName);
     const laidOut = graph.node(nodeId) as { x?: number; y?: number } | undefined;
     const height = erdNodeHeight(object.fields.length);
     return {
       id: nodeId,
       type: 'erdObject',
-      position: {
-        x: (laidOut?.x ?? ERD_NODE_WIDTH / 2) - ERD_NODE_WIDTH / 2,
-        y: (laidOut?.y ?? height / 2) - height / 2,
-      },
+      position: laidOut?.x != null && laidOut?.y != null && Number.isFinite(laidOut.x) && Number.isFinite(laidOut.y)
+        ? { x: laidOut.x - ERD_NODE_WIDTH / 2, y: laidOut.y - height / 2 }
+        : { x: (index % 8) * (ERD_NODE_WIDTH + 64), y: Math.floor(index / 8) * 340 },
       sourcePosition: erdHandlePosition(options.direction, 'source'),
       targetPosition: erdHandlePosition(options.direction, 'target'),
       data: {
@@ -487,6 +494,63 @@ export function narrowErdGraphByDataSpace(graph: ErdGraph, dataSpace: string): E
   };
 }
 
+/**
+ * Narrow a graph to the objects whose API name matches the pattern — the
+ * strict family subset (`EDP_` keeps every EDP_ object, nothing else). Only
+ * edges between surviving objects are kept; the skipped-flow count is a
+ * property of the full snapshot and is preserved.
+ */
+export function narrowErdGraphByNamePattern(graph: ErdGraph, filter: NamePatternFilter): ErdGraph {
+  if (!isNamePatternActive(filter)) return graph;
+  const keep = new Set(graph.nodes
+    .filter((node) => matchesNamePattern(node.data.apiName, filter))
+    .map((node) => node.id));
+  return {
+    nodes: graph.nodes.filter((node) => keep.has(node.id)),
+    edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
+    skippedFlowReferences: graph.skippedFlowReferences,
+  };
+}
+
+/**
+ * Lower-cased API names of objects that participate in at least one drawn
+ * ERD connection: relationship endpoints, mapping source/targets, and
+ * transform inputs/outputs. This is the raw-inventory counterpart of the
+ * built graph's connectionCount, used by the connected-only narrowing
+ * before any layout runs.
+ *
+ * With `withinApiNames` (lower-cased), only connections whose both ends are
+ * in the set count — i.e. connected *within the current subset*, matching
+ * the Lineage connected filter's view-relative semantics.
+ */
+export function erdConnectedApiNames(
+  inventory: InventorySnapshot,
+  withinApiNames?: ReadonlySet<string>,
+): Set<string> {
+  const connected = new Set<string>();
+  const key = (apiName: string) => apiName.trim().toLowerCase();
+  const addPair = (left: string | null | undefined, right: string | null | undefined) => {
+    if (!left || !right) return;
+    if (withinApiNames && (!withinApiNames.has(key(left)) || !withinApiNames.has(key(right)))) return;
+    connected.add(key(left));
+    connected.add(key(right));
+  };
+  for (const relationship of inventory.relationships) {
+    addPair(relationship.source, relationship.target);
+  }
+  for (const mapping of inventory.mappings) {
+    addPair(mapping.sourceObject, mapping.targetObject);
+  }
+  for (const transform of inventory.dataTransforms) {
+    const inputs = (transform.inputs ?? []).filter((name) => !withinApiNames || withinApiNames.has(key(name)));
+    const outputs = (transform.outputs ?? []).filter((name) => !withinApiNames || withinApiNames.has(key(name)));
+    if (inputs.length === 0 || outputs.length === 0) continue;
+    for (const input of inputs) connected.add(key(input));
+    for (const output of outputs) connected.add(key(output));
+  }
+  return connected;
+}
+
 /** Counts per cardinality filter value over relationship edges (flow edges excluded). */
 export function countErdCardinalities(edges: ErdRelationshipEdge[]): Record<ErdCardinalityFilter, number> {
   const counts: Record<ErdCardinalityFilter, number> = {
@@ -538,6 +602,16 @@ export function nodeMatchesSearch(node: ErdObjectNode, query: string): boolean {
   if (!needle) return true;
   return [node.data.label, node.data.apiName, ...node.data.fields.flatMap((field) => [field.label, field.apiName])]
     .some((value) => value.toLowerCase().includes(needle));
+}
+
+/**
+ * Minimap node colors: DLO/DMO read as distinct families at a glance (the
+ * canvas dot is brand for both, which made the flat minimap a single-color
+ * blur). Search-dimmed nodes recede to the neutral line color.
+ */
+export function erdMinimapNodeColor(node: ErdObjectNode): string {
+  if (node.data.dimmed) return 'var(--color-line-strong)';
+  return node.data.kind === 'dlo' ? 'var(--color-success)' : 'var(--color-brand)';
 }
 
 export function relatedNodeIds(edge: ErdRelationshipEdge | undefined, selectedNodeId: string | null): Set<string> {
