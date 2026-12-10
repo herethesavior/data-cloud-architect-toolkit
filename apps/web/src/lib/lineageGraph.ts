@@ -5,6 +5,9 @@ import type {
   LineageLayoutDirection,
   LineageNodeKind,
 } from '@dcat/exporters';
+import { LINEAGE_NODE_SOFT_LIMIT } from '@dcat/exporters';
+import { isNamePatternActive, matchesNamePattern } from './graphNameFilter.ts';
+import type { NamePatternFilter } from './graphNameFilter.ts';
 import { MarkerType, Position } from '@xyflow/react';
 import type { Edge, Node } from '@xyflow/react';
 
@@ -162,6 +165,38 @@ export function applyLineagePositions(
     if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return node;
     return { ...node, position: { x: position.x, y: position.y } };
   });
+}
+
+/**
+ * The draw limit for the lineage canvas, mirroring the ERD guard: above this
+ * many visible steps the explorer asks the user to narrow the view instead of
+ * mounting a canvas that can freeze the page. Auto-hidden optional kinds
+ * usually keep core-only graphs under it; this is the backstop when they
+ * cannot.
+ */
+export function exceedsLineageSoftLimit(stepCount: number): boolean {
+  return stepCount > LINEAGE_NODE_SOFT_LIMIT;
+}
+
+/**
+ * Narrow a lineage graph to the steps whose API name matches the pattern —
+ * the strict family subset. Only links between surviving steps are kept, and
+ * gaps anchored to a surviving step stay; gaps for removed steps go with
+ * them, matching `filterLineageGraph`.
+ */
+export function narrowLineageGraphByNamePattern(
+  graph: LineageGraph,
+  filter: NamePatternFilter,
+): LineageGraph {
+  if (!isNamePatternActive(filter)) return graph;
+  const nodes = graph.nodes.filter((node) => matchesNamePattern(node.apiName, filter));
+  const keep = new Set(nodes.map((node) => node.id));
+  return {
+    ...graph,
+    nodes,
+    edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
+    gaps: graph.gaps.filter((gap) => !gap.focusNodeId || keep.has(gap.focusNodeId)),
+  };
 }
 
 export function lineageNodeMatchesSearch(node: LineageFlowNode, query: string): boolean {

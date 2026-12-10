@@ -5,11 +5,13 @@ import { buildLineageGraph } from '@dcat/exporters';
 import {
   applyLineagePositions,
   buildLineageFlow,
+  exceedsLineageSoftLimit,
   getLineagePositions,
   lineageDash,
   lineageHandlePosition,
   lineageNodeMatchesSearch,
   lineageTone,
+  narrowLineageGraphByNamePattern,
 } from './lineageGraph.ts';
 
 const graph = buildLineageGraph(demoInventory);
@@ -66,5 +68,21 @@ describe('lineage flow model', () => {
     expect(lineageNodeMatchesSearch(node, node.data.apiName)).toBe(true);
     expect(lineageNodeMatchesSearch(node, node.data.kind)).toBe(true);
     expect(lineageNodeMatchesSearch(node, 'definitely-not-a-step')).toBe(false);
+  });
+
+  it('narrows to the strict API-name subset, keeping only internal links and their gaps', () => {
+    const narrowed = narrowLineageGraphByNamePattern(graph, { operator: 'ends-with', value: '__DLL' });
+    const ids = new Set(narrowed.nodes.map((node) => node.id));
+    expect(narrowed.nodes.length).toBeGreaterThan(0);
+    expect(narrowed.nodes.every((node) => node.apiName.toLowerCase().endsWith('__dll'))).toBe(true);
+    expect(narrowed.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))).toBe(true);
+    expect(narrowed.gaps.every((gap) => !gap.focusNodeId || ids.has(gap.focusNodeId))).toBe(true);
+    // A blank pattern is inactive and returns the graph untouched.
+    expect(narrowLineageGraphByNamePattern(graph, { operator: 'contains', value: '' })).toBe(graph);
+  });
+
+  it('enforces the lineage soft limit strictly above it', () => {
+    expect(exceedsLineageSoftLimit(200)).toBe(false);
+    expect(exceedsLineageSoftLimit(201)).toBe(true);
   });
 });

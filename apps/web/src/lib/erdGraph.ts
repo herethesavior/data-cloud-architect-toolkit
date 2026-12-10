@@ -8,6 +8,8 @@ import type {
 } from '@dcat/core';
 import type { ErdCertaintyFilter, ErdLayoutDirection } from '@dcat/exporters';
 import { buildLineageGraph, matchesErdFilter } from '@dcat/exporters';
+import { isNamePatternActive, matchesNamePattern } from './graphNameFilter.ts';
+import type { NamePatternFilter } from './graphNameFilter.ts';
 import { MarkerType, Position } from '@xyflow/react';
 import type { Edge, Node } from '@xyflow/react';
 
@@ -479,6 +481,24 @@ export function narrowErdGraphByDataSpace(graph: ErdGraph, dataSpace: string): E
   const wanted = dataSpace.trim().toLowerCase();
   const keep = new Set(graph.nodes
     .filter((node) => node.data.dataSpace === null || node.data.dataSpace.trim().toLowerCase() === wanted)
+    .map((node) => node.id));
+  return {
+    nodes: graph.nodes.filter((node) => keep.has(node.id)),
+    edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
+    skippedFlowReferences: graph.skippedFlowReferences,
+  };
+}
+
+/**
+ * Narrow a graph to the objects whose API name matches the pattern — the
+ * strict family subset (`EDP_` keeps every EDP_ object, nothing else). Only
+ * edges between surviving objects are kept; the skipped-flow count is a
+ * property of the full snapshot and is preserved.
+ */
+export function narrowErdGraphByNamePattern(graph: ErdGraph, filter: NamePatternFilter): ErdGraph {
+  if (!isNamePatternActive(filter)) return graph;
+  const keep = new Set(graph.nodes
+    .filter((node) => matchesNamePattern(node.data.apiName, filter))
     .map((node) => node.id));
   return {
     nodes: graph.nodes.filter((node) => keep.has(node.id)),

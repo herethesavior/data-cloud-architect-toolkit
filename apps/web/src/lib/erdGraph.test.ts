@@ -11,6 +11,7 @@ import {
   filterErdEdges,
   getErdPositions,
   narrowErdGraphByDataSpace,
+  narrowErdGraphByNamePattern,
   nodeMatchesSearch,
   perspectiveCardinality,
 } from './erdGraph.ts';
@@ -262,6 +263,18 @@ describe('ERD graph model', () => {
     const ids = new Set(narrowed.nodes.map((node) => node.id));
     // WebClick lives in sales_space; the space filter casing must not hide it.
     expect(ids.has('dlo:WebClick_DLO__dll')).toBe(true);
+  });
+
+  it('narrows to the strict API-name family subset with only internal edges', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const narrowed = narrowErdGraphByNamePattern(graph, { operator: 'starts-with', value: 'account_' });
+    const ids = new Set(narrowed.nodes.map((node) => node.id));
+    // dlo:Account_DLO, dlo:Account_Clean_DLO, and the bare Account_DMO id.
+    expect([...ids].sort()).toEqual(['Account_DMO__dlm', 'dlo:Account_Clean_DLO__dll', 'dlo:Account_DLO__dll']);
+    expect(narrowed.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))).toBe(true);
+    expect(narrowed.skippedFlowReferences).toBe(graph.skippedFlowReferences);
+    // A blank pattern is inactive and returns the graph untouched.
+    expect(narrowErdGraphByNamePattern(graph, { operator: 'starts-with', value: ' ' })).toBe(graph);
   });
 
   it('enforces the large-org soft limit strictly above it', () => {
