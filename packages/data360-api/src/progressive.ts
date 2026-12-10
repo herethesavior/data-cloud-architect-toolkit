@@ -727,8 +727,8 @@ function identityFor(family: AnyFamily, item: unknown): string {
   }
   if (typeof item === 'object' && item !== null) {
     const record = item as Record<string, unknown>;
-    // Prefixed keys (like the batch path and the browser merge) so an id can
-    // never collide with another row's developer name across data spaces.
+    // Prefixed keys (matching the browser merge) so an id can never collide
+    // with another row's developer name across data spaces.
     for (const keyField of ['apiName', 'developerName', 'id', 'rulesetId'] as const) {
       const value = record[keyField];
       if (typeof value === 'string' && value) return `${keyField}:${value}`;

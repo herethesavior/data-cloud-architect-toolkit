@@ -71,6 +71,7 @@ function liveCliRunner(transformBodies: { detail?: string; runHistory?: string }
     Object.assign(restBodies, {
       [`${base}/data-spaces?limit=100`]: dataSpacesJson,
       [`${base}/data-lake-objects?limit=20`]: dlosJson,
+      [`${base}/data-lake-objects?limit=1`]: dlosJson,
       [`${base}/data-model-objects?limit=25&offset=0`]: dmosJson,
       [`${base}/data-model-object-mappings`]: mappingsJson,
       [`${base}/data-streams?limit=10`]: dataStreamsJson,
