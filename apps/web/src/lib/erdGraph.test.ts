@@ -5,6 +5,7 @@ import {
   buildErdGraph,
   countErdCardinalities,
   ERD_NODE_SOFT_LIMIT,
+  erdMinimapNodeColor,
   erdSourceHandleId,
   erdTargetHandleId,
   exceedsErdSoftLimit,
@@ -305,6 +306,16 @@ describe('ERD graph model', () => {
       console.log(`[erd-calibration] ${count} nodes built in ${elapsed.toFixed(1)}ms`);
       expect(graph.nodes).toHaveLength(count);
     }
+  });
+
+  it('colors minimap nodes by object kind, dimmed nodes recede', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const dlo = graph.nodes.find((node) => node.data.kind === 'dlo')!;
+    const dmo = graph.nodes.find((node) => node.data.kind === 'dmo')!;
+    expect(erdMinimapNodeColor(dlo)).toBe('var(--color-success)');
+    expect(erdMinimapNodeColor(dmo)).toBe('var(--color-brand)');
+    expect(erdMinimapNodeColor({ ...dmo, data: { ...dmo.data, dimmed: true } }))
+      .toBe('var(--color-line-strong)');
   });
 
   it('survives a deep chain that overflows dagre recursive layout', () => {

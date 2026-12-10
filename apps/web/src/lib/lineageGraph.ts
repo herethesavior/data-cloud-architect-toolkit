@@ -203,6 +203,34 @@ export function narrowLineageGraphByNamePattern(
   };
 }
 
+/**
+ * Minimap node colors mirror the canvas kind accents (success/warning/
+ * brand/danger left borders) so a step can be located by the same color it
+ * carries on the canvas. Neutral kinds use line-strong, which stays above
+ * the 3:1 non-text contrast floor on surface in every theme.
+ */
+const LINEAGE_MINIMAP_KIND_COLORS: Record<LineageNodeKind, string> = {
+  connector: 'var(--color-line-strong)',
+  stream: 'var(--color-line-strong)',
+  dlo: 'var(--color-success)',
+  transform: 'var(--color-warning)',
+  identity: 'var(--color-brand)',
+  dmo: 'var(--color-brand)',
+  graph: 'var(--color-success)',
+  dataaction: 'var(--color-warning)',
+  actiontarget: 'var(--color-warning)',
+  insight: 'var(--color-line-strong)',
+  segment: 'var(--color-success)',
+  activation: 'var(--color-warning)',
+  target: 'var(--color-warning)',
+  external: 'var(--color-danger)',
+};
+
+export function lineageMinimapNodeColor(node: LineageFlowNode): string {
+  if (node.data.dimmed) return 'var(--color-line-strong)';
+  return LINEAGE_MINIMAP_KIND_COLORS[node.data.kind];
+}
+
 export function lineageNodeMatchesSearch(node: LineageFlowNode, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;

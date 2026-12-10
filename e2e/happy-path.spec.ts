@@ -1870,6 +1870,24 @@ test('Data Lineage Explorer joins all metadata families and persists grounded fi
   await expect(page.locator('.react-flow__edge')).toHaveCount(58);
 });
 
+test('minimap node click jumps to that object in ERD and Lineage', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'ERD Explorer' }).click();
+  await page.getByRole('button', { name: 'DLO + DMO' }).click();
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
+  const erdRects = page.locator('.erd-minimap .react-flow__minimap-node');
+  await expect(erdRects).toHaveCount(17);
+  await erdRects.first().dispatchEvent('click');
+  await expect(page.getByText('Select an object in the diagram to inspect it.')).toHaveCount(0);
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
+  await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(51);
+  const lineageRects = page.locator('.lineage-minimap .react-flow__minimap-node');
+  await expect(lineageRects).toHaveCount(51);
+  await lineageRects.first().dispatchEvent('click');
+  await expect(page.getByText('Select a step or link in the canvas to inspect it.')).toHaveCount(0);
+});
+
 test('Data Lineage guard asks to narrow the view when core steps alone exceed the draw limit', async ({ page }) => {
   const state = createConnectorState();
   state.mode = 'live';

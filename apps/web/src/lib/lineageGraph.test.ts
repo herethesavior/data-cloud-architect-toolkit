@@ -9,6 +9,7 @@ import {
   getLineagePositions,
   lineageDash,
   lineageHandlePosition,
+  lineageMinimapNodeColor,
   lineageNodeMatchesSearch,
   lineageTone,
   narrowLineageGraphByNamePattern,
@@ -79,6 +80,19 @@ describe('lineage flow model', () => {
     expect(narrowed.gaps.every((gap) => !gap.focusNodeId || ids.has(gap.focusNodeId))).toBe(true);
     // A blank pattern is inactive and returns the graph untouched.
     expect(narrowLineageGraphByNamePattern(graph, { operator: 'contains', value: '' })).toBe(graph);
+  });
+
+  it('colors minimap nodes by kind like the canvas accents', () => {
+    const flow = buildLineageFlow(graph, 'LR');
+    const byKind = (kind: string) => flow.nodes.find((node) => node.data.kind === kind)!;
+    expect(lineageMinimapNodeColor(byKind('dlo'))).toBe('var(--color-success)');
+    expect(lineageMinimapNodeColor(byKind('transform'))).toBe('var(--color-warning)');
+    expect(lineageMinimapNodeColor(byKind('dmo'))).toBe('var(--color-brand)');
+    expect(lineageMinimapNodeColor(byKind('external'))).toBe('var(--color-danger)');
+    expect(lineageMinimapNodeColor(byKind('connector'))).toBe('var(--color-line-strong)');
+    const dimmed = byKind('dlo');
+    expect(lineageMinimapNodeColor({ ...dimmed, data: { ...dimmed.data, dimmed: true } }))
+      .toBe('var(--color-line-strong)');
   });
 
   it('survives a deep transform chain that overflows dagre recursive layout', () => {

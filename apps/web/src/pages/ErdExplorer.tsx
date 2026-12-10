@@ -43,6 +43,7 @@ import {
   applyErdPositions,
   buildErdGraph,
   countErdCardinalities,
+  erdMinimapNodeColor,
   exceedsErdSoftLimit,
   filterErdEdges,
   getErdPositions,
@@ -1016,8 +1017,14 @@ function ErdExplorerView({
                 <MiniMap
                   pannable
                   zoomable
-                  nodeColor="var(--color-brand)"
+                  nodeColor={erdMinimapNodeColor}
+                  nodeStrokeColor="var(--color-surface)"
+                  nodeStrokeWidth={2}
+                  nodeBorderRadius={2}
                   maskColor="var(--color-line)"
+                  maskStrokeColor="var(--color-line-strong)"
+                  maskStrokeWidth={2}
+                  onNodeClick={(_, node) => focusNode(node.id)}
                   className="erd-minimap"
                 />
               ) : null}

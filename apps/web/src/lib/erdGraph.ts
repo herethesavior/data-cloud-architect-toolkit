@@ -565,6 +565,16 @@ export function nodeMatchesSearch(node: ErdObjectNode, query: string): boolean {
     .some((value) => value.toLowerCase().includes(needle));
 }
 
+/**
+ * Minimap node colors: DLO/DMO read as distinct families at a glance (the
+ * canvas dot is brand for both, which made the flat minimap a single-color
+ * blur). Search-dimmed nodes recede to the neutral line color.
+ */
+export function erdMinimapNodeColor(node: ErdObjectNode): string {
+  if (node.data.dimmed) return 'var(--color-line-strong)';
+  return node.data.kind === 'dlo' ? 'var(--color-success)' : 'var(--color-brand)';
+}
+
 export function relatedNodeIds(edge: ErdRelationshipEdge | undefined, selectedNodeId: string | null): Set<string> {
   if (!edge || !selectedNodeId) return new Set<string>();
   if (edge.source === selectedNodeId) return new Set([edge.target]);

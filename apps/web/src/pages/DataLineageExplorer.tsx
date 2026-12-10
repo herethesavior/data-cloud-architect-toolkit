@@ -51,6 +51,7 @@ import {
   buildLineageFlow,
   exceedsLineageSoftLimit,
   getLineagePositions,
+  lineageMinimapNodeColor,
   lineageNodeMatchesSearch,
   narrowLineageGraphByNamePattern,
 } from '../lib/lineageGraph.ts';
@@ -966,7 +967,21 @@ function DataLineageExplorerView({
               {grid ? (
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1.4} color="var(--color-line-strong)" />
               ) : null}
-              {minimap ? <MiniMap pannable zoomable className="lineage-minimap" nodeColor="var(--color-brand)" maskColor="var(--color-line)" /> : null}
+              {minimap ? (
+                <MiniMap
+                  pannable
+                  zoomable
+                  className="lineage-minimap"
+                  nodeColor={lineageMinimapNodeColor}
+                  nodeStrokeColor="var(--color-surface)"
+                  nodeStrokeWidth={2}
+                  nodeBorderRadius={2}
+                  maskColor="var(--color-line)"
+                  maskStrokeColor="var(--color-line-strong)"
+                  maskStrokeWidth={2}
+                  onNodeClick={(_, node) => focusNode(node.id)}
+                />
+              ) : null}
               <FlowPanel position="bottom-left" className="lineage-legend">
                 <span className="lineage-legend-line" aria-hidden="true" />
                 <span>Named in metadata</span>
