@@ -90,7 +90,7 @@ function InventoryProgressBanner({
     return (
       <p data-testid="inventory-progress" role="status" className="mb-4 text-xs text-ink-soft">
         <span aria-hidden="true">{degraded ? '! ' : '✓ '}</span>{title} · {detail}
-        {detailProgress?.active && transformDetailLabel ? <> · {transformDetailLabel}</> : null}
+        {detailProgress && (detailProgress.active || detailProgress.failed > 0) && transformDetailLabel ? <> · {transformDetailLabel}</> : null}
       </p>
     );
   }

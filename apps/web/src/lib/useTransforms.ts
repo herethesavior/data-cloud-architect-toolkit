@@ -87,7 +87,11 @@ export function useTransformBundle(
  * Opening a transform whose bundle is already warm is then instant, and one
  * whose bundle is still queued or in flight simply joins the same query.
  * Inventory settlement is deliberately untouched: a finished inventory does
- * not wait for warming, and a failed warm never fails the inventory.
+ * not wait for warming, and a failed warm never fails the inventory. On the
+ * hosted relay, warming calls interleave with inventory polls on the single
+ * relay slot (one bundle between polls); bridge-side discovery itself runs
+ * independently of those polls, so polling cadence may lag without delaying
+ * discovery.
  */
 export interface TransformPrefetchProgress {
   contextId: string;
@@ -117,11 +121,16 @@ export function createTransformPrefetchQueue(options: {
   const pendingIds = new Set<string>();
   /** Every distinct transform offered to this queue; the progress denominator. */
   const seen = new Set<string>();
+  /** Ids in the most recently offered inventory, for settle-time pruning. */
+  let lastOffered: Set<string> | null = null;
   const outcomes = new Map<string, TransformOutcome>();
+  /** Invalidated while its warm was in flight: refetch once after it settles. */
+  const refetchAfterSettle = new Set<string>();
   let running = false;
   let cancelled = false;
   let activeKey: readonly string[] | null = null;
   let activeId: string | null = null;
+  let lastEmitted: TransformPrefetchProgress | null = null;
 
   const emit = (): void => {
     if (cancelled) return;
@@ -131,17 +140,39 @@ export function createTransformPrefetchQueue(options: {
       if (outcome === 'loaded') completed += 1;
       else failed += 1;
     }
-    onProgress?.({
+    const next: TransformPrefetchProgress = {
       contextId: context.contextId,
       total: seen.size,
       completed,
       failed,
       active: running,
-    });
+    };
+    if (lastEmitted
+      && lastEmitted.total === next.total
+      && lastEmitted.completed === next.completed
+      && lastEmitted.failed === next.failed
+      && lastEmitted.active === next.active) return;
+    lastEmitted = next;
+    onProgress?.(next);
   };
 
+  // A workspace switch clears this context's queries from the cache before
+  // the hook's cleanup effect runs. Self-cancel on that removal so the drain
+  // continuation (a microtask after the cancelled fetch settles) cannot start
+  // one more call for the org the user just left.
+  const unsubscribeFromCache = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== 'removed') return;
+    const key = event.query.queryKey;
+    if (key[0] !== 'transforms' || key[1] !== context.contextId) return;
+    cancelled = true;
+    pending.length = 0;
+    pendingIds.clear();
+    refetchAfterSettle.clear();
+    unsubscribeFromCache();
+  });
+
   const drain = async (): Promise<void> => {
-    if (running || cancelled) return;
+    if (running || cancelled || pending.length === 0) return;
     running = true;
     emit();
     try {
@@ -150,21 +181,56 @@ export function createTransformPrefetchQueue(options: {
         if (!transform) break;
         const id = transformBundleId(transform);
         pendingIds.delete(id);
-        if (isFreshBundle(queryClient, context.contextId, apiVersion, id)) {
-          outcomes.set(id, 'loaded');
+        if (!refetchAfterSettle.has(id) && isFreshBundle(queryClient, context.contextId, apiVersion, id)) {
+          if (seen.has(id)) outcomes.set(id, 'loaded');
           emit();
           continue;
         }
         activeKey = transformBundleQueryKey(context.contextId, apiVersion, id);
         activeId = id;
-        // Prefetch shares the drawer query, so React Query deduplicates an
-        // in-flight request instead of issuing a second call for one bundle.
-        await queryClient.prefetchQuery(transformBundleQueryOptions({ context, id, apiVersion }));
+        // An inventory refresh can invalidate this bundle while its warm is
+        // in flight, but the fetch's success then clears that invalidation.
+        // Re-check after every settle and force one genuinely fresh call per
+        // such invalidation instead of serving the straddled bundle as fresh.
+        let forceFresh = refetchAfterSettle.delete(id);
+        for (;;) {
+          try {
+            if (forceFresh) {
+              await queryClient.fetchQuery({
+                ...transformBundleQueryOptions({ context, id, apiVersion }),
+                retry: false,
+                staleTime: 0,
+              });
+            } else {
+              // Prefetch shares the drawer query, so React Query deduplicates
+              // an in-flight request instead of issuing a second call.
+              // Background warming never auto-retries: the drawer owns retry
+              // UX, and a retried poison bundle would block the serial queue
+              // for minutes.
+              await queryClient.prefetchQuery({
+                ...transformBundleQueryOptions({ context, id, apiVersion }),
+                retry: false,
+              });
+            }
+          } catch {
+            // prefetchQuery never rejects and fetchQuery is the only throwing
+            // path; the query state below records the outcome either way.
+          }
+          if (cancelled || !refetchAfterSettle.delete(id)) break;
+          forceFresh = true;
+        }
         activeKey = null;
         activeId = null;
         if (cancelled) break;
         const state = queryClient.getQueryState(transformBundleQueryKey(context.contextId, apiVersion, id));
         if (seen.has(id)) outcomes.set(id, state?.status === 'success' ? 'loaded' : 'failed');
+        // A refresh may have removed the in-flight transform (exempt from
+        // enqueue-time pruning); drop it from the denominator now it settled.
+        if (lastOffered && !lastOffered.has(id)) {
+          seen.delete(id);
+          outcomes.delete(id);
+          refetchAfterSettle.delete(id);
+        }
         emit();
       }
     } finally {
@@ -185,49 +251,72 @@ export function createTransformPrefetchQueue(options: {
       // current inventory, not every transform ever seen by this queue. The
       // in-flight item is exempt so its outcome still lands when it settles.
       const present = new Set(offered.map((transform) => transformBundleId(transform)));
-      let pruned = false;
+      lastOffered = present;
+      let changed = false;
       for (const id of [...seen]) {
         if (!present.has(id) && id !== activeId) {
           seen.delete(id);
           outcomes.delete(id);
-          pruned = true;
+          changed = true;
         }
       }
       if (pending.some((transform) => !present.has(transformBundleId(transform)))) {
         pending = pending.filter((transform) => present.has(transformBundleId(transform)));
         pendingIds.clear();
         for (const transform of pending) pendingIds.add(transformBundleId(transform));
-        pruned = true;
+        changed = true;
       }
-      let added = false;
       for (const transform of offered) {
         const id = transformBundleId(transform);
         if (pendingIds.has(id)) continue;
-        if (seen.has(id)) {
-          // Already warmed, in flight, or failed once. Only an explicit
-          // invalidation (an inventory refresh) earns a fresh background
-          // attempt; a failed warm is retried by opening the transform.
+        if (id === activeId) {
+          // In flight right now. An invalidation landing mid-flight must earn
+          // one fresh call after settle (see drain), not a duplicate entry.
           const state = queryClient.getQueryState(transformBundleQueryKey(context.contextId, apiVersion, id));
-          if (!state?.isInvalidated) continue;
+          if (state?.isInvalidated) refetchAfterSettle.add(id);
+          continue;
+        }
+        if (seen.has(id)) {
+          const state = queryClient.getQueryState(transformBundleQueryKey(context.contextId, apiVersion, id));
+          // A drawer-open retry may have succeeded since a warm failed; the
+          // badge must not keep reporting that stale failure.
+          if (outcomes.get(id) === 'failed' && state?.status === 'success' && !state.isInvalidated) {
+            outcomes.set(id, 'loaded');
+            changed = true;
+            continue;
+          }
+          // Only a successfully warmed bundle earns a background re-warm, and
+          // only after an explicit invalidation. A failed query also reports
+          // isInvalidated in React Query, so raw invalidated alone must never
+          // requeue: failed warms stay terminal here and the drawer retries.
+          if (outcomes.get(id) !== 'loaded' || !state?.isInvalidated) continue;
           outcomes.delete(id);
         } else {
           seen.add(id);
         }
         pending.push(transform);
         pendingIds.add(id);
-        added = true;
+        changed = true;
       }
-      if (added || pruned) emit();
+      if (changed) emit();
       void drain();
     },
     abort(): void {
       if (cancelled) return;
       cancelled = true;
+      unsubscribeFromCache();
       pending.length = 0;
       pendingIds.clear();
+      refetchAfterSettle.clear();
       // Cancelling the one in-flight query aborts its fetch signal, which is
-      // how the underlying bridge request is released.
-      if (activeKey) void queryClient.cancelQueries({ queryKey: activeKey });
+      // how the underlying bridge request is released — unless a drawer is
+      // observing the same query, in which case its fetch belongs to the user.
+      if (activeKey) {
+        const active = queryClient.getQueryCache().find({ queryKey: activeKey, exact: true });
+        if (!active || active.getObserversCount() === 0) {
+          void queryClient.cancelQueries({ queryKey: activeKey });
+        }
+      }
     },
   };
 }

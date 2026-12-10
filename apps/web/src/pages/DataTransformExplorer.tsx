@@ -590,7 +590,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                     <Badge tone={transformDetails.active ? 'brand' : 'neutral'}>
                       {`Data Transform Details ${transformDetails.completed}/${transformDetails.total} loaded`}
                       {transformDetails.failed > 0 ? ` · ${transformDetails.failed} failed` : ''}
-                      {transformDetails.active ? ' · loading' : ''}
+                      {transformDetails.active || isFamilyLoading(inventory, 'data-transforms') ? ' · loading' : ''}
                     </Badge>
                   ) : null}
                 </>

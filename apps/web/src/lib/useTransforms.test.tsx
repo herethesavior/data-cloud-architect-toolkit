@@ -204,6 +204,155 @@ describe('createTransformPrefetchQueue', () => {
     queue.abort();
   });
 
+  it('never requeues a failed warm on later inventory snapshots', async () => {
+    // Regression: React Query marks errored queries isInvalidated, so raw
+    // invalidated must never requeue a failed warm.
+    const [failed, loaded] = queuedTransforms;
+    vi.mocked(api.transformBundle)
+      .mockRejectedValueOnce(new Error('relay down'))
+      .mockResolvedValue(seedTransformBundle(loaded!));
+    const progress: TransformPrefetchProgress[] = [];
+    const queue = createTransformPrefetchQueue({
+      queryClient,
+      context,
+      apiVersion: '67.0',
+      onProgress: (next) => progress.push(next),
+    });
+
+    queue.enqueue([failed!, loaded!]);
+    await waitFor(() => expect(progress.at(-1)).toMatchObject({ total: 2, completed: 1, failed: 1, active: false }));
+    const progressEvents = progress.length;
+    queue.enqueue([failed!, loaded!]);
+    queue.enqueue([failed!, loaded!]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(api.transformBundle).toHaveBeenCalledTimes(2);
+    expect(progress).toHaveLength(progressEvents);
+    expect(progress.at(-1)).toMatchObject({ total: 2, completed: 1, failed: 1 });
+    queue.abort();
+  });
+
+  it('does not inherit the production retry:1 default for background warms', async () => {
+    const prodClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
+    vi.mocked(api.transformBundle).mockRejectedValue(new Error('bridge busy'));
+    const progress: TransformPrefetchProgress[] = [];
+    const queue = createTransformPrefetchQueue({
+      queryClient: prodClient,
+      context,
+      apiVersion: '67.0',
+      onProgress: (next) => progress.push(next),
+    });
+
+    queue.enqueue([queuedTransforms[0]!]);
+    await waitFor(() => expect(progress.at(-1)).toMatchObject({ total: 1, failed: 1, active: false }));
+    expect(api.transformBundle).toHaveBeenCalledTimes(1);
+    queue.abort();
+    prodClient.clear();
+  });
+
+  it('refetches a bundle invalidated while its warm was in flight', async () => {
+    const [only] = queuedTransforms;
+    const key = transformBundleQueryKey(context.contextId, '67.0', transformBundleId(only!));
+    let resolveFirst: ((bundle: TransformBundle) => void) | undefined;
+    let calls = 0;
+    vi.mocked(api.transformBundle).mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return new Promise<TransformBundle>((resolve) => { resolveFirst = resolve; });
+      return Promise.resolve(seedTransformBundle(only!));
+    });
+    const progress: TransformPrefetchProgress[] = [];
+    const queue = createTransformPrefetchQueue({
+      queryClient,
+      context,
+      apiVersion: '67.0',
+      onProgress: (next) => progress.push(next),
+    });
+
+    queue.enqueue([only!]);
+    expect(api.transformBundle).toHaveBeenCalledTimes(1);
+    await queryClient.invalidateQueries({ queryKey: key });
+    queue.enqueue([only!]);
+    resolveFirst!(seedTransformBundle(only!));
+
+    await waitFor(() => expect(api.transformBundle).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(progress.at(-1)).toMatchObject({ total: 1, completed: 1, failed: 0, active: false }));
+    queue.abort();
+  });
+
+  it('prunes an in-flight transform removed by a refresh at settle time', async () => {
+    const [removed, kept] = queuedTransforms;
+    let resolveFirst: ((bundle: TransformBundle) => void) | undefined;
+    let calls = 0;
+    vi.mocked(api.transformBundle).mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return new Promise<TransformBundle>((resolve) => { resolveFirst = resolve; });
+      return Promise.resolve(seedTransformBundle(kept!));
+    });
+    const progress: TransformPrefetchProgress[] = [];
+    const queue = createTransformPrefetchQueue({
+      queryClient,
+      context,
+      apiVersion: '67.0',
+      onProgress: (next) => progress.push(next),
+    });
+
+    queue.enqueue([removed!, kept!]);
+    expect(api.transformBundle).toHaveBeenCalledTimes(1);
+    queue.enqueue([kept!]);
+    resolveFirst!(seedTransformBundle(removed!));
+
+    await waitFor(() => expect(progress.at(-1)).toMatchObject({ total: 1, completed: 1, failed: 0, active: false }));
+    expect(api.transformBundle).toHaveBeenCalledTimes(2);
+    queue.abort();
+  });
+
+  it('self-cancels when the workspace cache drops this context queries', async () => {
+    const [first, second] = queuedTransforms;
+    let resolveFirst: ((bundle: TransformBundle) => void) | undefined;
+    let calls = 0;
+    vi.mocked(api.transformBundle).mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return new Promise<TransformBundle>((resolve) => { resolveFirst = resolve; });
+      return Promise.resolve(seedTransformBundle(second!));
+    });
+    const queue = createTransformPrefetchQueue({ queryClient, context, apiVersion: '67.0' });
+
+    queue.enqueue([first!, second!]);
+    expect(api.transformBundle).toHaveBeenCalledTimes(1);
+    queryClient.removeQueries({
+      queryKey: transformBundleQueryKey(context.contextId, '67.0', transformBundleId(first!)),
+    });
+    resolveFirst!(seedTransformBundle(first!));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(api.transformBundle).toHaveBeenCalledTimes(1);
+    queue.abort();
+  });
+
+  it('serves a warmed bundle to the drawer without another call', async () => {
+    const [only] = queuedTransforms;
+    vi.mocked(api.transformBundle).mockResolvedValue(seedTransformBundle(only!));
+    const progress: TransformPrefetchProgress[] = [];
+    const queue = createTransformPrefetchQueue({
+      queryClient,
+      context,
+      apiVersion: '67.0',
+      onProgress: (next) => progress.push(next),
+    });
+
+    queue.enqueue([only!]);
+    await waitFor(() => expect(progress.at(-1)).toMatchObject({ completed: 1, active: false }));
+    expect(api.transformBundle).toHaveBeenCalledTimes(1);
+
+    const { result } = renderHook(
+      () => useTransformBundle(context, transformBundleId(only!), only!, '67.0'),
+      { wrapper },
+    );
+    expect(result.current.isSuccess).toBe(true);
+    expect(result.current.isPlaceholderData).toBe(false);
+    expect(result.current.data?.transform).toBe(only!);
+    expect(api.transformBundle).toHaveBeenCalledTimes(1);
+    queue.abort();
+  });
+
   it('stops after abort instead of issuing the queued calls', async () => {
     const resolvers: Array<(bundle: TransformBundle) => void> = [];
     vi.mocked(api.transformBundle).mockImplementation(() => new Promise<TransformBundle>((resolve) => {
@@ -302,6 +451,37 @@ describe('useTransformDetailPrefetch', () => {
       active: false,
     }));
     expect(api.transformBundle).toHaveBeenCalledTimes(2);
+  });
+
+  it('aborts warming when the workspace switches away mid-flight', async () => {
+    const demoContext = createWorkspaceContext('demo', demoOrgs[0]!)!;
+    let resolveFirst: ((bundle: TransformBundle) => void) | undefined;
+    let calls = 0;
+    vi.mocked(api.transformBundle).mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return new Promise<TransformBundle>((resolve) => { resolveFirst = resolve; });
+      return Promise.resolve(seedTransformBundle(transform));
+    });
+    const inventory = {
+      ...structuredClone(demoInventory),
+      apiVersion: '67.0',
+      dataTransforms: structuredClone(demoInventory.dataTransforms.slice(0, 2)),
+    };
+    type HookProps = { ctx: typeof context; inv: typeof inventory };
+    const { result, rerender } = renderHook(
+      (props: HookProps) => {
+        useTransformDetailPrefetch(props.ctx, props.inv);
+        return useTransformPrefetchProgress(props.ctx.contextId);
+      },
+      { wrapper, initialProps: { ctx: context, inv: inventory } as HookProps },
+    );
+
+    await waitFor(() => expect(api.transformBundle).toHaveBeenCalledTimes(1));
+    rerender({ ctx: demoContext, inv: inventory });
+    expect(result.current).toBeNull();
+    resolveFirst!(seedTransformBundle(transform));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(api.transformBundle).toHaveBeenCalledTimes(1);
   });
 
   it('never queues a call in demo mode', async () => {
