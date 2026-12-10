@@ -15,7 +15,7 @@ import type {
   RetrievalStatus,
   RetrievalWarning,
 } from '@dcat/core';
-import { DISCOVERY_ACTIVITY_PHASES, OPTIONAL_FAMILIES, RESOURCE_FAMILIES, isOptionalFamily } from '@dcat/core';
+import { DISCOVERY_ACTIVITY_PHASES, OPTIONAL_FAMILIES, RESOURCE_FAMILIES, countGapTolerance, isOptionalFamily } from '@dcat/core';
 import type { OptionalFamily } from '@dcat/core';
 import { safeErrorMessage } from '@dcat/salesforce-cli';
 import {
@@ -123,6 +123,8 @@ type WarningFamily = AnyFamily | 'api-versions' | typeof STREAM_ENRICHMENT_WARNI
 const MAX_REST_PATH_LENGTH = 480;
 const MAPPING_CONCURRENCY = 3;
 const RELATIONSHIP_CONCURRENCY = 3;
+/** Relationship rounds per advance before mapping/optional phases interleave again. */
+const RELATIONSHIP_DRAIN_MAX_ROUNDS = 10;
 /** Optional per-space tasks fetched per advance; the CLI layer bounds the rest. */
 const OPTIONAL_TASK_CONCURRENCY = 4;
 /**
@@ -145,10 +147,7 @@ const EMPTY_PAGE_STOP_FAMILIES = new Set<AnyFamily>([
   'data-actions', 'data-action-targets',
 ]);
 
-/** A reported-vs-loaded gap at or below this is Salesforce-side noise, not a replay trigger. */
-export function countGapTolerance(expected: number): number {
-  return Math.max(2, Math.ceil(expected * 0.01));
-}
+export { countGapTolerance } from '@dcat/core';
 /**
  * Retained for state compatibility with sessions created by older bridges.
  * It no longer truncates discovery: a slow org finishes in more small batches
@@ -1340,6 +1339,13 @@ async function fetchMappingTaskPage(state: ProgressiveDiscoveryState, task: Mapp
 }
 
 function syncRelationshipTasks(state: ProgressiveDiscoveryState): void {
+  // An interrupt/suspend degraded the queue: pending candidates stay pending
+  // for a resume instead of being re-queued behind the stop. (Resume clears
+  // the degraded flag before syncing again.)
+  if (state.relationshipQueries.degraded) {
+    state.relationshipQueries.limitHit = pendingRelationshipDmos(state).length > 0;
+    return;
+  }
   const dmos = state.families.dmos.items as DataModelObject[];
   const fallback = defaultDataspace(state);
   let queued = 0;
@@ -1402,6 +1408,9 @@ async function fetchRelationshipTaskPage(
     state.relationshipQueries.total = Math.max(state.relationshipQueries.total ?? 0, task.total ?? 0) || state.relationshipQueries.total;
     return task.pageIndex > before || task.done !== false;
   } catch (error) {
+    // A caller abort is not a lookup failure: leave the task pending so a
+    // resume can continue it instead of recording spurious failed queries.
+    if (state.signal?.aborted) return true;
     const message = safeErrorMessage(error);
     if (isOutputLimitMessage(message) || isTimeoutMessage(message)) {
       const shrunken = stepDownLimit(task.path, RELATIONSHIP_PAGE_LADDER);
@@ -2279,16 +2288,27 @@ export async function advanceProgressiveDiscovery(
 
   if (primarySettled && !stopped()) {
     syncRelationshipTasks(state);
-    const relationshipTasks = state.relationshipQueries.tasks
-      .filter((task) => !task.done && !task.failed)
-      .slice(0, RELATIONSHIP_CONCURRENCY);
-    if (relationshipTasks.length > 0) notifyProgress(state, options);
-    const relationshipResults = await Promise.all(relationshipTasks.map(async (task) => {
-      const result = await fetchRelationshipTaskPage(state, task);
+    // Drain queued relationship lookups within this advance (bounded rounds
+    // so mapping/optional phases still interleave between ticks) instead of
+    // pacing them one page per tick behind every other phase: a tick is
+    // dominated by its slowest family fetch, which starved relationship
+    // completion for long stretches on large orgs. Rounds stop between
+    // pages on cancel/suspend/interrupt, and progress publishes after each
+    // page so the browser sees steady completion.
+    for (let round = 0; round < RELATIONSHIP_DRAIN_MAX_ROUNDS; round += 1) {
+      const relationshipTasks = state.relationshipQueries.tasks
+        .filter((task) => !task.done && !task.failed)
+        .slice(0, RELATIONSHIP_CONCURRENCY);
+      if (relationshipTasks.length === 0 || stopped() || state.relationshipQueries.degraded) break;
       notifyProgress(state, options);
-      return result;
-    }));
-    changedFlags.push(...relationshipResults);
+      const relationshipResults = await Promise.all(relationshipTasks.map(async (task) => {
+        const result = await fetchRelationshipTaskPage(state, task);
+        notifyProgress(state, options);
+        return result;
+      }));
+      changedFlags.push(...relationshipResults);
+      syncRelationshipTasks(state);
+    }
   }
 
   // Optional families start only after the core families settle; they run
