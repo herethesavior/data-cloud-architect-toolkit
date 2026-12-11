@@ -2712,6 +2712,8 @@ test('every screen fits a phone viewport', async ({ page }) => {
   await openDemo(page);
   await expect(page.getByRole('button', { name: 'Explore the inventory' })).toBeVisible();
 
+  for (const width of [390, 320]) {
+  await page.setViewportSize({ width, height: 844 });
   for (const name of [
     'Dashboard',
     'Org Connections',
@@ -2736,7 +2738,8 @@ test('every screen fits a phone viewport', async ({ page }) => {
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
-    expect(overflow, `horizontal overflow on ${name}`).toBeLessThanOrEqual(1);
+    expect(overflow, `horizontal overflow on ${name} at ${width}px`).toBeLessThanOrEqual(1);
+  }
   }
 });
 

@@ -346,6 +346,9 @@ test('dictionary fields and impact actions fit a phone viewport without horizont
   expect(box).not.toBeNull();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(376);
+  // A bare text link is a 16px-tall tap target; the card link keeps a
+  // finger-sized hit area without growing the desktop table row.
+  expect(box!.height).toBeGreaterThanOrEqual(28);
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
@@ -392,6 +395,7 @@ test('org connections actions fit a phone viewport without horizontal scrolling'
   expect(box).not.toBeNull();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(376);
+  expect(box!.height).toBeGreaterThanOrEqual(32);
 });
 
 test('sidebar destinations are reachable without a sliced group at 900px height', async ({ page }) => {

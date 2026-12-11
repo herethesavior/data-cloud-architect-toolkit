@@ -57,7 +57,7 @@ function makeColumns(
               event.preventDefault();
               onFocusObject(focus);
             }}
-            className="font-medium text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+            className="inline-block -my-2 py-2 font-medium text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
             title={`Open ${row.objectApiName}`}
           >
             {row.objectLabel}
@@ -96,7 +96,7 @@ function makeColumns(
         onNavigate('change-impact');
       };
       return (
-        <a href={href} onClick={onClick} className="text-xs font-semibold text-brand underline underline-offset-2">
+        <a href={href} onClick={onClick} className="inline-block -my-2 px-1 py-2 text-xs font-semibold text-brand underline underline-offset-2">
           Analyze impact
         </a>
       );
