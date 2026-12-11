@@ -1134,7 +1134,7 @@ function ErdExplorerView({
                   nodeStrokeColor="var(--color-surface)"
                   nodeStrokeWidth={2}
                   nodeBorderRadius={2}
-                  maskColor="var(--color-line)"
+                  maskColor="var(--color-minimap-mask)"
                   maskStrokeColor="var(--color-line-strong)"
                   maskStrokeWidth={2}
                   onNodeClick={(_, node) => focusNode(node.id)}
