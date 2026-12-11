@@ -20,7 +20,7 @@ import {
 } from '@dcat/core';
 import { randomToken, tokenFingerprint } from './crypto.ts';
 import { sendError, sendRouteError } from './errors.ts';
-import type { RelayAgentSnapshot } from './relay-do.ts';
+import { RELAY_DO_PROTOCOL_VERSION, type RelayAgentSnapshot } from './relay-do.ts';
 import { hasValidCsrf, loadSession, reloadSession, resolveSession, saveSession, sessionTtl } from './session.ts';
 import type { Env, SessionRecord } from './types.ts';
 
@@ -245,6 +245,53 @@ async function relayNameFetch(
  */
 async function claimPairing(env: Env, code: string, fingerprint: string): Promise<Response> {
   return relayNameFetch(env, `pairclaim:${code}`, '/claim', { fingerprint });
+}
+
+export interface RelayDoStatus {
+  /** `ok` meets the required protocol; `outdated` is a pre-probe DO deployment; `unavailable` could not be read. */
+  state: 'ok' | 'outdated' | 'unavailable';
+  protocol: number | null;
+  requiredProtocol: number;
+}
+
+const RELAY_DO_STATUS_TTL_MS = 60_000;
+let cachedRelayDoStatus: { checkedAt: number; status: RelayDoStatus } | null = null;
+
+/**
+ * Probe the DO class the Pages binding actually reaches. The site (Pages
+ * `_worker.js`) and the DO class (separately deployed Worker script) ship
+ * independently, so a DO deployment older than the Worker must be visible —
+ * in `/api/health` and at pairing time — instead of surfacing as a generic
+ * relay failure. Cached briefly per isolate like the npm version check.
+ */
+export async function relayDoStatus(env: Env): Promise<RelayDoStatus> {
+  if (cachedRelayDoStatus && Date.now() - cachedRelayDoStatus.checkedAt < RELAY_DO_STATUS_TTL_MS) {
+    return cachedRelayDoStatus.status;
+  }
+  const requiredProtocol = RELAY_DO_PROTOCOL_VERSION;
+  let status: RelayDoStatus = { state: 'unavailable', protocol: null, requiredProtocol };
+  try {
+    const response = await relayNameFetch(env, 'protocol-probe', '/protocol', {});
+    if (response.status === 404) {
+      // Pre-probe deployments answer "unknown operation" to every new path.
+      status = { state: 'outdated', protocol: null, requiredProtocol };
+    } else if (response.ok) {
+      const body = await response.json().catch(() => null) as { protocol?: unknown } | null;
+      const protocol = typeof body?.protocol === 'number' && Number.isFinite(body.protocol) ? body.protocol : null;
+      status = protocol !== null && protocol < requiredProtocol
+        ? { state: 'outdated', protocol, requiredProtocol }
+        : { state: 'ok', protocol, requiredProtocol };
+    }
+  } catch {
+    status = { state: 'unavailable', protocol: null, requiredProtocol };
+  }
+  cachedRelayDoStatus = { checkedAt: Date.now(), status };
+  return status;
+}
+
+/** Reset only for tests; production relies on the short cache. */
+export function resetRelayDoStatusCache(): void {
+  cachedRelayDoStatus = null;
 }
 
 async function releasePairingClaim(env: Env, code: string, fingerprint: string): Promise<void> {
@@ -630,6 +677,16 @@ export function relayRoutes() {
         return sendError(context, 409, 'BRIDGE_ALREADY_PAIRED', 'This pairing code is already being redeemed. Wait for the first setup to finish, then run setup again.');
       }
       if (!claim?.ok) {
+        // A 404 from the claim object means the deployed DO class predates the
+        // pairing claim: the site and relay deployments have drifted. The code
+        // is deliberately not consumed, so the same setup command works once
+        // the relay Worker is redeployed (`npm run worker:deploy`).
+        if (claim?.status === 404) {
+          return sendRouteError(context, {
+            code: 'BRIDGE_RELAY_OUTDATED',
+            message: 'The bridge relay component is older than this site and must be redeployed by the site maintainer before pairing. Then run setup again with the same code.',
+          });
+        }
         return sendRouteError(context, {
           code: 'BRIDGE_RELAY_UNAVAILABLE',
           message: 'Bridge relay unavailable. Check the deployment, then try setup again.',

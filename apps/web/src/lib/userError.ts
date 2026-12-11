@@ -149,6 +149,11 @@ const codeCopy: Record<string, UserError> = {
     hint: 'Open Org Connections, create a new pairing code, and run setup again.',
     recovery: 'connect',
   },
+  BRIDGE_RELAY_OUTDATED: {
+    message: 'The bridge service needs a deployment update.',
+    hint: 'This is a site deployment problem, not your pairing code. Once the site is redeployed, run setup again with the same code.',
+    recovery: 'connect',
+  },
   CLI_NOT_FOUND: {
     message: "Salesforce CLI wasn't found on the machine running DCAT commands.",
     hint: 'Install Salesforce CLI, then open Org Connections to check again.',
