@@ -123,6 +123,46 @@ describe('deserializePersistedClient', () => {
     })).toEqual([]);
   });
 
+  it('keeps snapshots whose transforms carry null inputs/outputs, a schema-valid shape', () => {
+    // The producer emits null when a transform has no recoverable lineage;
+    // the domain schema allows it. Dropping the whole snapshot for it would
+    // force a refetch (and lose cached rows offline) on every reload.
+    const provenance = { sourceEndpoint: '/ssot/transforms', retrievedAt: '2026-01-01', apiVersion: '65.0', confidence: 'source' };
+    const restored = deserializePersistedClient(persistedWith([
+      {
+        queryKey: ['inventory', 'live:prod:1'],
+        state: {
+          status: 'success',
+          data: {
+            org: { alias: 'prod-org' },
+            capabilities: [],
+            warnings: [],
+            dataTransforms: [{ apiName: 'T', provenance, inputs: null, outputs: null }],
+          },
+        },
+      },
+    ]));
+    expect(restored.clientState.queries).toHaveLength(1);
+  });
+
+  it('preserves every domain org environment and normalizes non-domain values', () => {
+    const restored = deserializePersistedClient(persistedWith([
+      {
+        queryKey: ['orgs', 'live'],
+        state: {
+          status: 'success',
+          data: [
+            { alias: 'a', environment: 'dev-hub' },
+            { alias: 'b', environment: 'other' },
+            { alias: 'c', environment: 'developer' },
+          ],
+        },
+      },
+    ]));
+    const data = restored.clientState.queries[0]?.state?.data as Array<{ alias: string; environment: string }>;
+    expect(data.map((entry) => entry.environment)).toEqual(['dev-hub', 'other', 'unknown']);
+  });
+
   it('drops org queries whose data is not an array', () => {
     const restored = deserializePersistedClient(persistedWith([
       { queryKey: ['orgs', 'live'], state: { status: 'success', data: { alias: 'prod-org' } } },

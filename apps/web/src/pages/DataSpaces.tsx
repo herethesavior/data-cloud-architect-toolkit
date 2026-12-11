@@ -103,7 +103,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
           {
             id: 'markdown',
             label: 'Markdown',
-            description: 'Architecture documentation',
+            description: 'Complete architecture documentation (full inventory)',
             icon: 'book',
             onSelect: () => download('markdown', exportInventoryMarkdown(inventory), 'md', 'text/markdown'),
           },
@@ -126,7 +126,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
               }
               meta={<Badge tone="brand">{shownFamilyCountLabel(inventory, 'data-spaces', spaces.length, inventory.dataSpaces.length, 'spaces')}</Badge>}
             />
-            {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
+            <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
             {spaces.length === 0 ? (
               <EmptyState
@@ -167,9 +167,9 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                           </Badge>
                           <Icon name="layers" size={18} className="text-brand" />
                         </div>
-                        <h3 className="mt-4 text-base font-semibold tracking-tight text-ink">
+                        <h2 className="mt-4 text-base font-semibold tracking-tight text-ink">
                           {space.label ?? space.apiName}
-                        </h3>
+                        </h2>
                         <p className="mono mt-1 text-ink-soft">{space.apiName}</p>
                         <p className="mt-3 min-h-10 text-sm text-ink-soft">
                           {space.description ?? 'No description was provided by the source metadata.'}

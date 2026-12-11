@@ -51,7 +51,7 @@ test('user journey: every page loads, links resolve, palette search works', asyn
   for (const name of PAGES) {
     const link = page.locator('#desktop-sidebar').getByRole('link', { name });
     if (name !== 'Dashboard') await link.click();
-    await expect(page.locator('h1'), name).toHaveText(name === 'Audiences & Profiles' ? 'Audiences & Profiles' : name);
+    await expect(page.locator('h1'), name).toHaveText(name === 'Dashboard' ? /Your Data 360 model/ : name);
     await expect(page.getByRole('alert'), name).toHaveCount(0);
   }
 

@@ -147,7 +147,10 @@ export function AppHeader({
 
         <div className="app-header-identity">
           <p className="label-xs hidden sm:block">{groupLabel}</p>
-          <h1 title={PAGE_TITLES[page]} className="truncate text-[15px] leading-6 font-semibold tracking-tight text-ink lg:text-base 2xl:text-lg">{PAGE_TITLES[page]}</h1>
+          {/* Context label, not a heading: the page's one h1 is the
+              main-content title (PageIntro). Two identical headings made
+              the screen-reader rotor list every page title twice. */}
+          <p title={PAGE_TITLES[page]} className="truncate text-[15px] leading-6 font-semibold tracking-tight text-ink lg:text-base 2xl:text-lg">{PAGE_TITLES[page]}</p>
           <p className="hidden truncate text-xs leading-4 text-ink-soft sm:block">
             {context
               ? `${context.alias} · ${context.environment === 'demo' ? 'sample metadata' : selectedOrg?.connectedStatus ?? 'Status unknown'}`

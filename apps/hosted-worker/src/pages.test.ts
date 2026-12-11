@@ -48,6 +48,8 @@ describe('Cloudflare Pages advanced-mode entry', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
     expect(response.headers.get('x-frame-options')).toBe('DENY');
+    expect(response.headers.get('content-security-policy')).toContain("default-src 'self'");
+    expect(response.headers.get('content-security-policy')).toContain("script-src 'self'");
     expect(assetFetch).not.toHaveBeenCalled();
   });
 
@@ -60,6 +62,7 @@ describe('Cloudflare Pages advanced-mode entry', () => {
 
     expect(await response.text()).toBe(shell);
     expect(response.headers.get('content-type')).toContain('text/html');
+    expect(response.headers.get('content-security-policy')).toContain("default-src 'self'");
     expect(response.headers.get('x-frame-options')).toBe('DENY');
     expect(assetFetch).toHaveBeenCalledTimes(1);
   });
@@ -87,6 +90,42 @@ describe('Cloudflare Pages advanced-mode entry', () => {
 
     expect(html).toContain('<title>DCAT | Data Cloud Architect Toolkit</title>');
     expect(html).toContain('href="https://sfdcat.pages.dev/"');
+  });
+
+  it('answers 404 instead of the shell for a missing asset path', async () => {
+    // A cached old shell requests a since-removed hashed asset. If the SPA
+    // fallback answers with the HTML shell, the browser gets 200 text/html
+    // for a module script and blanks on a MIME error instead of a clean 404.
+    const response = await pages.fetch(
+      new Request('https://dcat.example/assets/index-stale.js'),
+      env,
+      undefined as never,
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get('content-type')).not.toContain('text/html');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('still serves the shell at the exact /index.html path', async () => {
+    const response = await pages.fetch(
+      new Request('https://dcat.example/index.html'),
+      env,
+      undefined as never,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(shell);
+  });
+
+  it('marks the shell no-cache so deploys are picked up immediately', async () => {
+    const response = await pages.fetch(
+      new Request('https://dcat.example/about'),
+      env,
+      undefined as never,
+    );
+
+    expect(response.headers.get('cache-control')).toBe('no-cache');
   });
 
   it('does not rewrite HTML for asset responses', async () => {

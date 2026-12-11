@@ -590,6 +590,38 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getByRole('img', { name: 'Inventory still loading' })).toBeInTheDocument();
   });
 
+  it('renders the no-inventory full-page state as an h1', () => {
+    const query = {
+      data: null,
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as UseQueryResult<InventorySnapshot, Error>;
+
+    render(
+      <InventoryActionsProvider value={{
+        context,
+        mode: 'live',
+        orgList: { status: 'idle' },
+        onGoToOrgs: vi.fn(),
+        onToggleMode: vi.fn(),
+        isTogglingMode: false,
+        refreshInventory: vi.fn(),
+        cancelRefresh: vi.fn(),
+        isRefreshingInventory: false,
+        refreshError: '',
+      }}>
+        <InventoryBoundary query={query} context={context}>
+          {() => <div>Loaded rows</div>}
+        </InventoryBoundary>
+      </InventoryActionsProvider>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'No inventory available', level: 1 })).toBeInTheDocument();
+  });
+
   it('clears a first-load timeout screen as soon as resume starts', async () => {
     const refetch = vi.fn();
     const resumeDiscovery = vi.fn();
@@ -626,6 +658,8 @@ describe('InventoryBoundary progressive state', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent("Couldn't load the inventory");
+    // Full-page replacement: this title is the page's one h1.
+    expect(screen.getByRole('heading', { name: "Couldn't load the inventory", level: 1 })).toBeInTheDocument();
     expect(alert).toHaveTextContent("The connection didn't respond in time.");
     await userEvent.click(within(alert).getByRole('button', { name: 'Resume loading' }));
     expect(resumeDiscovery).toHaveBeenCalledTimes(1);

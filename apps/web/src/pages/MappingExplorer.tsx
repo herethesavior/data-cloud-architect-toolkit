@@ -141,7 +141,7 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
           {
             id: 'markdown',
             label: 'Markdown',
-            description: 'Architecture documentation',
+            description: 'Complete architecture documentation (full inventory)',
             icon: 'book',
             onSelect: () => download('markdown', exportInventoryMarkdown(inventory), 'md', 'text/markdown'),
           },
@@ -188,7 +188,7 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
               }
               meta={<Badge tone="brand">{shownFamilyCountLabel(inventory, 'mappings', mappings.length, inventory.mappings.length, 'mappings')}</Badge>}
             />
-            {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
+            <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
             {mappings.length === 0 ? (
               <EmptyState

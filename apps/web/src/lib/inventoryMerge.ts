@@ -265,6 +265,70 @@ function reconcileCapabilities(
 }
 
 /**
+ * Union the progress families of both snapshots, newest entry wins per family.
+ * A scoped refresh carries progress for its scope only; taking it wholesale
+ * would erase every other family's settled/partial state, letting banners
+ * claim "Inventory complete" over families that never finished and degrading
+ * settled count labels to "loaded so far" until the next full refresh.
+ */
+function mergeProgress(
+  previous: DiscoveryProgress | undefined,
+  incoming: DiscoveryProgress | undefined,
+): DiscoveryProgress | undefined {
+  if (!incoming) return undefined;
+  if (!previous) return incoming;
+  // A full snapshot (every relay chunk, every full refresh) already carries
+  // each family; only a scoped refresh drops families, and only then is the
+  // union needed. Wholesale incoming also preserves progress identity for
+  // unchanged-family merges.
+  const incomingNames = new Set(incoming.families.map((family) => family.family));
+  if (previous.families.every((family) => incomingNames.has(family.family))) return incoming;
+  const incomingByFamily = new Map(incoming.families.map((family) => [family.family, family]));
+  // A terminal scoped snapshot from a NEW generation supersedes the previous
+  // run: its still-running/not-started entries will never be updated again,
+  // so freeze them as partial instead of leaving "still loading" claims
+  // (isFamilyLoading reads hasMore) pinned to families nothing is loading.
+  const sameGeneration = incoming.generation != null && incoming.generation === previous.generation;
+  const terminalizeStale = incoming.state !== 'running' && !sameGeneration;
+  const families = previous.families.map((family) => {
+    const incomingFamily = incomingByFamily.get(family.family);
+    if (incomingFamily) return incomingFamily;
+    if (terminalizeStale && (family.status === 'running' || family.status === 'not-started')) {
+      return { ...family, status: 'partial' as const, hasMore: false };
+    }
+    return family;
+  });
+  const known = new Set(previous.families.map((family) => family.family));
+  for (const family of incoming.families) {
+    if (!known.has(family.family)) families.push(family);
+  }
+  const totals = families.map((family) =>
+    family.expectedTotal ?? (family.total !== null && (!family.hasMore || family.total > family.loaded)
+      ? family.total
+      : null));
+  const allComplete = families.every((family) => family.status === 'complete' && !family.hasMore);
+  // A scoped refresh runs a new server generation; unscopped entries still
+  // marked running in the previous snapshot then belong to a superseded run
+  // that will never update them again, so they must not resurrect a running
+  // state (perpetual spinner). Within the same generation they are genuinely
+  // still in flight and running stays truthful.
+  const anyActive = families.some((family) => family.hasMore || family.status === 'running');
+  return {
+    ...incoming,
+    families,
+    loaded: families.reduce((sum, family) => sum + family.loaded, 0),
+    total: totals.every((total): total is number => total !== null)
+      ? totals.reduce((sum, total) => sum + total, 0)
+      : null,
+    state: incoming.state === 'running' || (sameGeneration && anyActive)
+      ? 'running'
+      : allComplete
+        ? 'complete'
+        : previous.state === 'failed' ? 'failed' : 'partial',
+  };
+}
+
+/**
  * Keep everything the user can see while a new discovery runs, reconcile rows
  * by identity as each page arrives, and only trust a clean terminal pass to
  * remove rows. Metadata always comes from the newest snapshot, except where the
@@ -310,5 +374,8 @@ export function mergeInventorySnapshot(previous: InventorySnapshot | undefined, 
     warnings,
   );
   merged.capabilities = reconcileCapabilities(previous, incoming, visibleCounts);
+  const progress = mergeProgress(previous.progress, incoming.progress);
+  if (progress) merged.progress = progress;
+  else delete merged.progress;
   return merged as unknown as InventorySnapshot;
 }

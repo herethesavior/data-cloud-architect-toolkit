@@ -736,7 +736,7 @@ function ErdExplorerView({
     {
       id: 'markdown',
       label: 'Markdown',
-      description: 'Architecture documentation',
+      description: 'Complete architecture documentation (full inventory)',
       icon: 'book',
       onSelect: () => download('markdown', exportInventoryMarkdown(inventory), 'md', 'text/markdown'),
     },
@@ -826,7 +826,7 @@ function ErdExplorerView({
         }
       />
 
-      {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
+      <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
       <div ref={canvasRef} className="erd-fullscreen-shell">
       <div className="mb-3 flex flex-wrap items-center gap-2">

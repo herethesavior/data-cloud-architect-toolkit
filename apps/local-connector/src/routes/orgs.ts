@@ -101,34 +101,38 @@ export async function resolveInventory(state: AppState, org: OrgSummary, force =
     && Date.now() - cached.at < INVENTORY_CACHE_TTL_MS) {
     return cached.inventory;
   }
-  if (!force) {
-    const inFlight = state.inventoryInFlight.get(org.alias);
-    if (inFlight) return inFlight;
-  }
-  const run = (async () => {
-    for (let attempt = 0; attempt < INVENTORY_DRAIN_MAX_SESSIONS; attempt += 1) {
-      try {
-        // Only the first attempt forces a fresh session. A retry after an
-        // expiry joins whatever session is current for the alias instead of
-        // stopping it, so two concurrent force callers settle on one load.
-        const started = await startDiscoverySession(state, org, { refresh: force && attempt === 0 });
-        return await drainDiscoverySession(state, org, started.sessionId, signal);
-      } catch (error) {
-        // A session can expire (or be invalidated) mid-drain; starting a
-        // fresh one preserves the load instead of failing the caller.
-        if (!(error instanceof CliError) || error.code !== 'SESSION_EXPIRED' || attempt === INVENTORY_DRAIN_MAX_SESSIONS - 1) {
-          throw error;
-        }
+  // Single-flight covers only the session START. Each caller then drains
+  // with its own signal, so one caller's disconnect ends only its own wait
+  // instead of rejecting every caller sharing the load. A caller arriving
+  // after the start settles joins the registered session the same way.
+  const startShared = async (refresh: boolean): Promise<string> => {
+    if (!refresh) {
+      const inFlight = state.inventoryInFlight.get(org.alias);
+      if (inFlight) return inFlight;
+    }
+    const run = startDiscoverySession(state, org, { refresh }).then((started) => started.sessionId);
+    state.inventoryInFlight.set(org.alias, run);
+    try {
+      return await run;
+    } finally {
+      if (state.inventoryInFlight.get(org.alias) === run) state.inventoryInFlight.delete(org.alias);
+    }
+  };
+  for (let attempt = 0; attempt < INVENTORY_DRAIN_MAX_SESSIONS; attempt += 1) {
+    try {
+      // The start itself can be superseded (epoch bump during its probe);
+      // that SESSION_EXPIRED belongs in the same retry as a mid-drain
+      // expiry instead of failing every joined caller. Only the first
+      // attempt forces a fresh session; retries join the current one.
+      const sessionId = await startShared(force && attempt === 0);
+      return await drainDiscoverySession(state, org, sessionId, signal);
+    } catch (error) {
+      if (!(error instanceof CliError) || error.code !== 'SESSION_EXPIRED' || attempt === INVENTORY_DRAIN_MAX_SESSIONS - 1) {
+        throw error;
       }
     }
-    throw new CliError('SESSION_EXPIRED', 'This discovery session expired. Starting a fresh inventory load.');
-  })();
-  state.inventoryInFlight.set(org.alias, run);
-  try {
-    return await run;
-  } finally {
-    if (state.inventoryInFlight.get(org.alias) === run) state.inventoryInFlight.delete(org.alias);
   }
+  throw new CliError('SESSION_EXPIRED', 'This discovery session expired. Starting a fresh inventory load.');
 }
 
 /**
@@ -264,7 +268,9 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       if (!found) {
         return reply.code(404).send({ error: { code: 'ORG_NOT_FOUND', message: 'Org alias is not authenticated.' } });
       }
-      return state.mode === 'demo' ? found : state.cli.displayOrg(alias);
+      return state.mode === 'demo'
+        ? found
+        : state.cli.displayOrg(alias, { signal: clientAbortSignal(request, reply) });
     } catch (error) {
       return sendRouteError(reply, error);
     }

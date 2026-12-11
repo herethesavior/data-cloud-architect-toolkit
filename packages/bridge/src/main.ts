@@ -34,7 +34,7 @@ Normal output stays bounded during long runs; repeated failures are summarized.`
 const configPath = join(homedir(), '.dcat', 'bridge.json');
 const lockPath = join(homedir(), '.dcat', 'bridge.lock');
 
-const BRIDGE_ALREADY_RUNNING = 'Another DCAT bridge is already running on this computer. Stop it before starting a new one.';
+const BRIDGE_ALREADY_RUNNING = () => `Another DCAT bridge is already running on this computer. Stop it before starting a new one. If no bridge is running, delete ${lockPath} and retry.`;
 
 function handoffPredecessorPid(): number | null {
   const sentinel = process.env.DCAT_BRIDGE_READY_SENTINEL ?? '';
@@ -59,9 +59,24 @@ function pidAlive(pid: number): boolean {
  */
 async function acquireBridgeLock(): Promise<() => Promise<void>> {
   await mkdir(join(homedir(), '.dcat'), { recursive: true, mode: 0o700 });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       await writeFile(lockPath, String(process.pid), { encoding: 'utf8', flag: 'wx' });
+      // Verify the path still names THIS process before running. A starter
+      // suspended between wx-create and pid-write can be unlinked as stale
+      // by a second starter and resume writing into the unlinked inode;
+      // without this check both would proceed (on POSIX the late writer's
+      // pid never reaches the path, so only the verifier can catch it).
+      let verified = false;
+      for (let check = 0; check < 10 && !verified; check += 1) {
+        try {
+          verified = (await readFile(lockPath, 'utf8')).trim() === String(process.pid);
+        } catch { /* Path momentarily replaced; keep checking briefly. */ }
+        if (!verified) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      if (!verified) {
+        throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING());
+      }
       return async () => {
         try {
           const holder = await readFile(lockPath, 'utf8');
@@ -71,10 +86,29 @@ async function acquireBridgeLock(): Promise<() => Promise<void>> {
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error;
     }
-    let holderPid = Number.NaN;
+    let holderText: string;
     try {
-      holderPid = Number.parseInt(await readFile(lockPath, 'utf8'), 10);
-    } catch { /* Holder released it meanwhile; retry the create. */ }
+      holderText = await readFile(lockPath, 'utf8');
+    } catch {
+      // Holder released it meanwhile; retry the create.
+      continue;
+    }
+    // A concurrent starter creates the file before its pid lands in it. An
+    // empty read in that window is a live starter, not a stale lock: give
+    // the writer a moment to land its pid. A starter killed inside the
+    // open->write window instead leaves an empty file forever — after a
+    // generous wait it is indistinguishable from abandoned, so fall through
+    // to the stale-holder unlink below (re-read confirmed) rather than
+    // bricking every later start until manual deletion.
+    for (let wait = 0; holderText.trim() === '' && wait < 20; wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      try {
+        holderText = await readFile(lockPath, 'utf8');
+      } catch {
+        break;
+      }
+    }
+    const holderPid = Number.parseInt(holderText, 10);
     // Update handoff: the spawning predecessor names itself via
     // DCAT_BRIDGE_HANDOFF_FROM (only honored alongside its own ready
     // sentinel). Stealing from exactly that pid is what lets the
@@ -86,11 +120,19 @@ async function acquireBridgeLock(): Promise<() => Promise<void>> {
       continue;
     }
     if (Number.isInteger(holderPid) && holderPid !== process.pid && pidAlive(holderPid)) {
-      throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING);
+      throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING());
+    }
+    // Stale holder: re-read immediately before unlinking so a lock another
+    // starter reclaimed in the meantime (its pid now in the file) is never
+    // deleted out from under its new owner.
+    try {
+      if (await readFile(lockPath, 'utf8') !== holderText) continue;
+    } catch {
+      continue;
     }
     await unlink(lockPath).catch(() => undefined);
   }
-  throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING);
+  throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING());
 }
 
 async function withBridgeLock<T>(run: () => Promise<T>): Promise<T> {

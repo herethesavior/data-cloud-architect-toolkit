@@ -518,7 +518,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
         const exportItems: ExportMenuItem[] = [
           { id: 'csv', label: 'CSV', description: 'Visible transforms', icon: 'download', onSelect: () => download('csv') },
           { id: 'json', label: 'JSON', description: 'Current snapshot', icon: 'download', onSelect: () => download('json') },
-          { id: 'markdown', label: 'Markdown', description: 'Architecture summary', icon: 'book', onSelect: () => download('markdown') },
+          { id: 'markdown', label: 'Markdown', description: 'Complete architecture summary (full inventory)', icon: 'book', onSelect: () => download('markdown') },
         ];
 
         const columns: DataTableColumn<DataTransform>[] = [
@@ -611,7 +611,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                 </>
               )}
             />
-            {exportMessage ? <p className="mb-4 text-xs text-ink-soft" role="status">{exportMessage}</p> : null}
+            <p className={`mb-4 text-xs text-ink-soft min-h-4${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
 
             {capability && (capability.status === 'error' || capability.status === 'forbidden' || capability.status === 'unsupported') ? (
               <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-ink-soft" role="note">

@@ -17,7 +17,7 @@ import type { WorkspaceMode } from '../lib/workspace.ts';
 import { EmptyState, ErrorState, LoadingState } from '../components/DataStates.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, Button, CopyButton, DataTable, Panel } from '../components/ui/index.ts';
+import { Badge, Button, CopyButton, DataTable, PaginatedList, Panel } from '../components/ui/index.ts';
 import type { DataTableColumn } from '../components/ui/index.ts';
 
 const aliasPattern = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
@@ -360,11 +360,38 @@ export function OrgConnections({
     }
   }, [activeOrgs, confirmingAlias]);
 
+  // Swapping the Hide button for Confirm/Cancel (and later removing the row)
+  // unmounts the focused element; move focus explicitly instead of dropping
+  // it to <body>, where the next Tab would restart at the top of the page.
+  // The same actions render twice (phone card + desktop table row), so the
+  // rescue targets the visible copy by aria-label rather than a shared id.
+  const focusById = (id: string) => {
+    requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }));
+  };
+  const focusButtonByLabel = (label: string) => {
+    requestAnimationFrame(() => {
+      const escaped = label.replace(/["\\]/g, '\\$&');
+      const buttons = document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${escaped}"]`);
+      const visible = [...buttons].find((button) => button.getClientRects().length > 0) ?? buttons[0];
+      visible?.focus({ preventScroll: true });
+    });
+  };
+
+  useEffect(() => {
+    if (confirmingAlias) focusButtonByLabel(`Confirm hide ${confirmingAlias}`);
+  }, [confirmingAlias]);
+
   const removeOrg = (alias: string) => {
     onRemoveOrg(alias);
     setConfirmingAlias(null);
     setRemovalNotice(`${alias} is hidden from DCAT only. Salesforce CLI authentication is unchanged.`);
     if (connectedAlias === alias) setConnectedAlias(null);
+    focusById('org-removal-notice');
+  };
+
+  const cancelRemove = (alias: string) => {
+    setConfirmingAlias(null);
+    focusButtonByLabel(`Hide ${alias}`);
   };
 
   const restoreOrg = (alias: string) => {
@@ -426,7 +453,7 @@ export function OrgConnections({
               </Button>
               <Button
                 variant="quiet"
-                onClick={() => setConfirmingAlias(null)}
+                onClick={() => cancelRemove(org.alias)}
                 className="px-2.5 py-1 text-xs"
                 aria-label={`Cancel remove ${org.alias}`}
               >
@@ -481,7 +508,7 @@ export function OrgConnections({
   return (
     <>
       <PageIntro
-        title="Connect an org"
+        title="Org Connections"
         description={demo
           ? 'Demo mode uses labelled sample data. Salesforce CLI, the bridge, and org connection are not needed.'
           : `Set up Salesforce CLI on ${bridgeComputer}, connect your Salesforce org, then read its inventory here.`}
@@ -776,7 +803,7 @@ export function OrgConnections({
           }
         >
           {removalNotice ? (
-            <p className="mb-3 rounded-lg border border-line bg-surface-alt px-3 py-2 text-xs text-ink-soft" role="status">
+            <p id="org-removal-notice" tabIndex={-1} className="mb-3 rounded-lg border border-line bg-surface-alt px-3 py-2 text-xs text-ink-soft outline-none" role="status">
               {removalNotice}
             </p>
           ) : null}
@@ -831,16 +858,71 @@ export function OrgConnections({
             />
           ) : null}
           {orgListReady && !inventoryLocked && activeOrgs.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <DataTable columns={columns} rows={activeOrgs} getRowKey={(org) => org.alias} ariaLabel="Authenticated Salesforce orgs" pageSize={50} />
-            </div>
+            <>
+              <div className="md:hidden">
+                <PaginatedList
+                  items={activeOrgs}
+                  pageSize={50}
+                  getKey={(org) => org.alias}
+                  container={(children) => <div className="grid gap-2">{children}</div>}
+                  render={(org) => {
+                    const byKey = new Map(columns.map((column) => [column.key, column]));
+                    return (
+                      <div className="panel w-full p-4">
+                        {byKey.get('alias')?.render(org)}
+                        <dl className="mt-3 space-y-1.5 text-xs text-ink-soft">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <dt className="shrink-0 text-ink-faint">Username</dt>
+                            <dd className="min-w-0 text-right">{byKey.get('username')?.render(org)}</dd>
+                          </div>
+                          <div className="flex items-baseline justify-between gap-3">
+                            <dt className="shrink-0 text-ink-faint">Environment</dt>
+                            <dd className="min-w-0 text-right">{byKey.get('environment')?.render(org)}</dd>
+                          </div>
+                        </dl>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                          {byKey.get('status')?.render(org)}
+                          {byKey.get('action')?.render(org)}
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+              </div>
+              <div className="panel hidden overflow-hidden md:block">
+                <DataTable columns={columns} rows={activeOrgs} getRowKey={(org) => org.alias} ariaLabel="Authenticated Salesforce orgs" pageSize={50} />
+              </div>
+            </>
           ) : null}
           {orgListReady && showHidden && hiddenOrgs.length > 0 ? (
             <div className="mt-4 space-y-2 rounded-lg border border-line bg-surface-alt p-3">
               <p className="text-xs text-ink-soft">
                 Hidden from DCAT only. Restoring an org does not change Salesforce CLI authentication.
               </p>
-              <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+              <div className="md:hidden">
+                <PaginatedList
+                  items={hiddenOrgs}
+                  pageSize={50}
+                  getKey={(org) => org.alias}
+                  container={(children) => <div className="grid gap-2">{children}</div>}
+                  render={(org) => {
+                    const byKey = new Map(hiddenColumns.map((column) => [column.key, column]));
+                    return (
+                      <div className="panel w-full p-4">
+                        {byKey.get('alias')?.render(org)}
+                        <dl className="mt-3 space-y-1.5 text-xs text-ink-soft">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <dt className="shrink-0 text-ink-faint">Environment</dt>
+                            <dd className="min-w-0 text-right">{byKey.get('environment')?.render(org)}</dd>
+                          </div>
+                        </dl>
+                        <div className="mt-3 flex justify-end">{byKey.get('action')?.render(org)}</div>
+                      </div>
+                    );
+                  }}
+                />
+              </div>
+              <div className="panel hidden overflow-hidden bg-surface md:block">
                 <DataTable columns={hiddenColumns} rows={hiddenOrgs} getRowKey={(org) => org.alias} ariaLabel="Orgs hidden from DCAT" pageSize={50} />
               </div>
             </div>

@@ -26,6 +26,72 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Design pass phases on this branch, each proven by failing tests or browser
+  measurements first and landed as its own green commit. Responsive
+  completeness: Data Dictionary, every Audiences & Profiles family tab, and
+  Org Connections (active and hidden) render phone cards below the md
+  breakpoint instead of forcing horizontal scroll through a wide table, with
+  full task parity — the shared table sort state now also drives a phone
+  sort control. The table's fixed 680px minimum width is gone, so drawer
+  sub-tables size to their container. Accessibility structure: exactly one
+  h1 per page (the main-content title; the app header title is now plain
+  context text, and Org Connections/Help page titles match their nav names),
+  full-page loading states render as h1, and directly-nested h3/h4 headings
+  (Data Space cards, Help panels, About chapters, command palette) were
+  promoted to valid outline levels. Visual consistency at small widths:
+  every screen now fits a 320px viewport with no horizontal overflow
+  (including a long unbreakable lineage gap label that widened the page),
+  and dictionary card links carry finger-sized hit areas without growing
+  desktop table rows.
+- Strict re-review hardening, again proven test-first: full-page
+  error/empty/no-org states keep exactly one h1 after the heading change;
+  superseded-generation progress can no longer stick on "running" or leave
+  stale families claiming to load; epoch-superseded discovery starts report
+  SESSION_EXPIRED so existing recovery layers restart them transparently;
+  the bridge lock verifies ownership after acquiring it; the hosted shell
+  serves `/index.html` again; Data Space join-key precedence is unified on
+  both sides of the join; installer kill reasons survive late error events;
+  and the inventory-path loading priority from the merged discovery change
+  was integrated and re-verified end to end (all modes).
+- Sitewide production review 4 (local + hosted), every fix proven by a failing
+  test, executable probe, or browser measurement first. Reported bugs: the
+  ERD/Lineage API-name filter no longer jumps the layout when it activates
+  (Clear, status, and below-status rows stay mounted at reserved size, and
+  the status row no longer widens the toolbar control), `Starts with` is now
+  the default name-match operator, and Data Space counts read every
+  documented membership shape (`dataspaceInfo`, bare `dataspace`, and
+  developer-name-before-label joins) so assigned DMOs/DLOs/streams count.
+  Hosted: demo inventory now serves through the progressive session routes
+  the web client calls (a fresh demo visit previously failed as "bridge too
+  old"); a protocol probe answered without a protocol number reads as
+  outdated; a wiped relay DO reports pairing-reset on request polls like its
+  sibling operations; the SPA shell answers 404 for missing asset paths,
+  revalidates on every load, and hosted responses carry a same-origin CSP;
+  the relay deploy workflow also triggers on the core/test-fixtures packages
+  the Worker bundles. Data correctness: scoped refreshes keep unscopped
+  families' progress in the merged cache; distinct same-named streams from
+  different connectors survive producer dedupe; persisted snapshots with
+  schema-valid null transform inputs and dev-hub/other org environments are
+  no longer dropped or degraded on rehydration. Local connector and bridge:
+  a mode or API-version change landing during the version probe supersedes
+  that start instead of registering a load in demo mode or reverting the
+  saved selection; one caller's disconnect no longer fails joiners sharing
+  an inventory drain; org display propagates browser disconnects; a
+  foreign-org session id reports SESSION_EXPIRED so the client recovers
+  fresh; CLI status re-probes after a transient startup failure; empty
+  pairing responses fail cleanly; installer timeouts reject even when the
+  killed child closes promptly; the bridge lock waits out a starter that
+  has not written its pid yet and verifies lock ownership after acquiring
+  it (a lock abandoned empty by a killed starter is reclaimed); the local
+  web build lock is pid-owned so slow live builds are never stolen.
+  UI/UX: ObjectExplorer
+  stats and the Change Impact target count stop presenting loading counts
+  as settled; the DLO drawer keys/links duplicate-named streams and
+  mappings by their full identity; the org Hide confirmation keeps keyboard
+  focus in the row; page status lines reserve their height and the copy
+  button reserves its widest label; Markdown exports disclose that they
+  contain the full inventory. The bridge self-update tests now run against
+  a throwaway home instead of the developer's real bridge lock file.
 - Sitewide production review (local + hosted), every fix proven by a failing
   test, executable probe, or browser check first. Hosted relay: a
   claimed-but-cancelled task no longer wedges the relay slot forever (the

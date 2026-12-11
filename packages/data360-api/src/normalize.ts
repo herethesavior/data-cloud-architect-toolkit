@@ -142,9 +142,19 @@ function nestedString(record: JsonRecord, path: readonly string[]): string | nul
 }
 
 /**
+ * The one precedence both sides of the Data Space join use — the Data Space
+ * card key and each object's membership value MUST resolve through the same
+ * field order or assigned objects count as belonging to no space. Developer
+ * names first: `name` can carry the display label ("Sales Space") while the
+ * join key is the developer name ("sales_space"). `label` is never a key:
+ * a label-only info object must not shadow a real membership read from
+ * another shape (e.g. a stream's target DLO).
+ */
+const DATA_SPACE_KEY_FIELDS = ['developerName', 'apiName', 'spaceName', 'name', 'Name', 'id'] as const;
+
+/**
  * Salesforce Data 360 returns data spaces as `dataSpaceInfo`, sometimes as a
- * single object and sometimes as a one-item array. Read the developer name
- * first so it matches the Data Space card join key.
+ * single object and sometimes as a one-item array.
  */
 function dataSpaceName(value: unknown): string | null {
   if (Array.isArray(value)) {
@@ -155,9 +165,22 @@ function dataSpaceName(value: unknown): string | null {
     return null;
   }
   if (isRecord(value)) {
-    return firstString(value, ['name', 'apiName', 'developerName', 'spaceName', 'label', 'id']);
+    return firstString(value, DATA_SPACE_KEY_FIELDS);
   }
   return asString(value);
+}
+
+/**
+ * One entry's Data Space membership, across every spelling Salesforce uses:
+ * a direct `dataSpace`/`dataSpaceName` string (plus the lowercase
+ * `dataspace`/`dataspaceName` DTO variants), or nested `dataSpaceInfo` /
+ * `dataspaceInfo`. Missing any spelling silently zeroes that object's
+ * Data Space counts, so all of them are read here and nowhere else.
+ */
+function entryDataSpace(entry: JsonRecord): string | null {
+  return firstString(entry, ['dataSpace', 'dataSpaceName', 'dataspace', 'dataspaceName', 'space', 'DataSpace'])
+    ?? dataSpaceName(entry.dataSpaceInfo)
+    ?? dataSpaceName(entry.dataspaceInfo);
 }
 
 function asNumber(value: unknown): number | null {
@@ -294,7 +317,9 @@ export function normalizeDataSpaces(raw: unknown, context: NormalizeContext): No
       skipped += 1;
       continue;
     }
-    const apiName = firstString(entry, ['apiName', 'name', 'developerName', 'spaceName', 'Name', 'id']);
+    // Same precedence as the object-side join key (DATA_SPACE_KEY_FIELDS):
+    // divergent orders would zero every count when both identifiers exist.
+    const apiName = firstString(entry, DATA_SPACE_KEY_FIELDS);
     if (!apiName) {
       skipped += 1;
       continue;
@@ -333,8 +358,7 @@ export function normalizeDlos(raw: unknown, context: NormalizeContext): Normaliz
       apiName,
       label: firstString(entry, ['label', 'displayName', 'Label']),
       category: firstString(entry, ['category', 'objectCategory', 'Category']),
-      dataSpace: firstString(entry, ['dataSpace', 'dataSpaceName', 'space', 'DataSpace'])
-        ?? dataSpaceName(entry.dataSpaceInfo),
+      dataSpace: entryDataSpace(entry),
       source: firstString(entry, ['source', 'sourceName', 'sourceObject', 'connector']),
       fields: normalizeFields(fieldSource(entry), context),
       provenance: makeProvenance(context),
@@ -365,8 +389,7 @@ export function normalizeDmos(raw: unknown, context: NormalizeContext): Normaliz
       apiName,
       label: firstString(entry, ['label', 'displayName', 'Label']),
       category: firstString(entry, ['category', 'objectCategory', 'Category']),
-      dataSpace: firstString(entry, ['dataSpace', 'dataSpaceName', 'space', 'DataSpace'])
-        ?? dataSpaceName(entry.dataSpaceInfo),
+      dataSpace: entryDataSpace(entry),
       isCustom: firstBoolean(entry, ['isCustom', 'custom', 'isCustomObject'])
         ?? (creationType ? /^custom$/i.test(creationType) : null),
       isEnabled: firstBoolean(entry, ['isEnabled', 'enabled']),
@@ -558,9 +581,7 @@ export function normalizeDataStreams(raw: unknown, context: NormalizeContext): N
       // only reliable join key for Data Space card counts.
       targetDlo: firstString(entry, ['targetDlo', 'targetDloName', 'targetObject', 'dlo', 'target'])
         ?? (dloInfo ? firstString(dloInfo, ['name', 'apiName', 'developerName', 'objectName']) : null),
-      dataSpace: firstString(entry, ['dataSpace', 'dataSpaceName', 'space', 'DataSpace'])
-        ?? dataSpaceName(entry.dataSpaceInfo)
-        ?? (dloInfo ? dataSpaceName(dloInfo.dataSpaceInfo) : null),
+      dataSpace: entryDataSpace(entry) ?? (dloInfo ? entryDataSpace(dloInfo) : null),
       status: firstString(entry, ['status', 'streamStatus', 'ingestionStatus', 'Status'])
         ?? firstString(entry, ['lastRunStatus']),
       refreshMetadata: firstString(entry, ['refreshMetadata', 'refreshRate', 'lastRefreshed', 'lastRun'])
@@ -612,7 +633,7 @@ export function normalizeDataTransforms(raw: unknown, context: NormalizeContext)
         return text ? redactSensitive(text) : text;
       })(),
       visualDefinition: parseTransformVisualDefinition(entry),
-      dataSpace: firstString(entry, ['dataSpace', 'dataSpaceName', 'space', 'DataSpace']),
+      dataSpace: entryDataSpace(entry),
       createdAt: firstString(entry, ['createdAt', 'createdDate', 'createdOn', 'CreatedDate']),
       modifiedAt: firstString(entry, ['modifiedAt', 'lastModifiedAt', 'modifiedDate', 'LastModifiedDate']),
       owner: firstString(entry, ['owner', 'ownerName', 'createdBy', 'CreatedBy']),

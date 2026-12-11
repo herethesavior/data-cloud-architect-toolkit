@@ -812,7 +812,7 @@ function DataLineageExplorerView({
         }
       />
 
-      {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
+      <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
       <div ref={canvasRef} className="lineage-fullscreen-shell">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -1328,9 +1328,9 @@ function DataLineageExplorerView({
                 >
                   <div className="flex items-center gap-2">
                     <Badge tone={gap.severity === 'warning' ? 'danger' : 'neutral'} dot>{gap.severity}</Badge>
-                    <span className="text-xs font-medium text-ink">{gap.label}</span>
+                    <span className="min-w-0 break-all text-xs font-medium text-ink">{gap.label}</span>
                   </div>
-                  <p className="mt-1 text-[11px] text-ink-soft">{gap.detail}</p>
+                  <p className="mt-1 break-all text-[11px] text-ink-soft">{gap.detail}</p>
                 </button>
               )}
             />

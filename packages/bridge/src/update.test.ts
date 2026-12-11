@@ -1,9 +1,23 @@
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { CommandResult, CommandRunner } from './install.ts';
 import { prepareBridgeUpdate } from './update.ts';
+
+/**
+ * Every update runs against a throwaway home. The handoff reads and rewrites
+ * `<home>/.dcat/bridge.lock` at its deadline, so pointing it at the real
+ * home would make the outcome depend on (and mutate!) a bridge the
+ * developer happens to be running.
+ */
+function tempHome(): string {
+  return mkdtempSync(join(tmpdir(), 'dcat-bridge-update-'));
+}
+
+function lockPathIn(homeDir: string): string {
+  return join(homeDir, '.dcat', 'bridge.lock');
+}
 
 function runner(results: Array<{ stdout?: string; stderr?: string; exitCode?: number }>): CommandRunner {
   const run = vi.fn(async (): Promise<CommandResult> => {
@@ -45,7 +59,7 @@ describe('bridge self-update', () => {
     const logger = vi.fn();
 
     const update = await prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: commandRunner,
       spawnDetached,
       logger,
@@ -81,7 +95,7 @@ describe('bridge self-update', () => {
     const child = detachedChild();
     const spawnDetached = vi.fn((_command: string, _args: readonly string[], _options: unknown) => child);
     const update = await prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: runner([{ stdout: '"0.2.2"' }, {}]),
       spawnDetached,
     });
@@ -97,14 +111,39 @@ describe('bridge self-update', () => {
   });
 
   it('reclaims the lock file when the replacement took it and then died', async () => {
-    const lockPath = join(homedir(), '.dcat', 'bridge.lock');
-    const prior = existsSync(lockPath) ? readFileSync(lockPath, 'utf8') : null;
+    const homeDir = tempHome();
+    const lockPath = lockPathIn(homeDir);
     const child = detachedChild();
+    mkdirSync(dirname(lockPath), { recursive: true });
+    writeFileSync(lockPath, '999999937\n');
+    const update = await prepareBridgeUpdate({
+      env: { PATH: '/usr/bin' }, homeDir,
+      runner: runner([{ stdout: '"0.2.2"' }, {}]),
+      spawnDetached: () => child,
+      readyTimeoutMs: 300,
+    });
+
+    const completion = update.complete();
+    child.emit('spawn');
+    await expect(completion).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
+    // The dead replacement's pid is gone from the lock: this process holds
+    // it again so a manual start cannot create a second bridge.
+    expect(readFileSync(lockPath, 'utf8').trim()).toBe(String(process.pid));
+  });
+
+  it('hands off when a live replacement holds the lock but never signals ready', async () => {
+    const homeDir = tempHome();
+    const lockPath = lockPathIn(homeDir);
+    const child = detachedChild();
+    mkdirSync(dirname(lockPath), { recursive: true });
+    // A separate live process holds the lock, as a replacement that started
+    // but never reached its first relay poll would.
+    const { spawn } = await import('node:child_process');
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30_000)'], { stdio: 'ignore' });
     try {
-      mkdirSync(dirname(lockPath), { recursive: true });
-      writeFileSync(lockPath, '999999937\n');
+      writeFileSync(lockPath, `${holder.pid}\n`);
       const update = await prepareBridgeUpdate({
-        env: { PATH: '/usr/bin' },
+        env: { PATH: '/usr/bin' }, homeDir,
         runner: runner([{ stdout: '"0.2.2"' }, {}]),
         spawnDetached: () => child,
         readyTimeoutMs: 300,
@@ -112,23 +151,18 @@ describe('bridge self-update', () => {
 
       const completion = update.complete();
       child.emit('spawn');
-      await expect(completion).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
-      // The dead replacement's pid is gone from the lock: this process holds
-      // it again so a manual start cannot create a second bridge.
-      expect(readFileSync(lockPath, 'utf8').trim()).toBe(String(process.pid));
+      // The replacement owns the lock and the token now; succeeding (and
+      // letting this process exit) beats serving as a second bridge.
+      await expect(completion).resolves.toBeUndefined();
     } finally {
-      if (prior === null) {
-        try { unlinkSync(lockPath); } catch { /* already gone */ }
-      } else {
-        writeFileSync(lockPath, prior);
-      }
+      holder.kill();
     }
   });
 
   it('keeps serving with the old bridge when the replacement never becomes ready', async () => {
     const child = detachedChild();
     const update = await prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: runner([{ stdout: '"0.2.2"' }, {}]),
       spawnDetached: () => child,
       readyTimeoutMs: 300,
@@ -141,19 +175,19 @@ describe('bridge self-update', () => {
 
   it('refuses to install when npm cannot return a valid version', async () => {
     await expect(prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: runner([{ stdout: 'not json' }]),
       spawnDetached: vi.fn(),
     })).rejects.toMatchObject({ code: 'UNEXPECTED_RESPONSE' });
 
     await expect(prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: runner([{ stdout: '"latest"', exitCode: 1 }]),
       spawnDetached: vi.fn(),
     })).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
 
     await expect(prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: runner([{ stdout: '"../../evil"' }]),
       spawnDetached: vi.fn(),
     })).rejects.toMatchObject({ code: 'UNEXPECTED_RESPONSE' });
@@ -167,7 +201,7 @@ describe('bridge self-update', () => {
     const spawnDetached = vi.fn();
 
     await expect(prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: commandRunner,
       spawnDetached,
     })).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
@@ -177,7 +211,7 @@ describe('bridge self-update', () => {
 
   it('reports synchronous and asynchronous spawn failures through the handoff', async () => {
     const sync = await prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: runner([{ stdout: '"0.2.2"' }, {}]),
       spawnDetached: () => {
         throw new Error('spawn failed');
@@ -187,7 +221,7 @@ describe('bridge self-update', () => {
 
     const child = detachedChild();
     const asyncUpdate = await prepareBridgeUpdate({
-      env: { PATH: '/usr/bin' },
+      env: { PATH: '/usr/bin' }, homeDir: tempHome(),
       runner: runner([{ stdout: '"0.2.2"' }, {}]),
       spawnDetached: () => child,
     });

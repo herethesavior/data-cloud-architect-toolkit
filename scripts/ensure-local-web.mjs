@@ -4,7 +4,7 @@
 // source. Standard library only, like scripts/doctor.mjs.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -115,29 +115,78 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Serialize concurrent `npm start` rebuilds; Vite empties the output dir. */
-function acquireBuildLock(lockDir) {
-  // Wait past the 120 s stale-lock age below: a build killed mid-run (or one
-  // whose holder died) must become stealable within a single retry, not
-  // after it has already timed out and told the user to delete the lock.
-  for (let attempt = 0; attempt < 600; attempt += 1) {
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+function buildLockOwnerPid(lockDir) {
+  try {
+    const pid = Number.parseInt(readFileSync(join(lockDir, 'owner.json'), 'utf8'), 10);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Serialize concurrent `npm start` rebuilds; Vite empties the output dir.
+ *
+ * Ownership is the holder's pid, not the lock's age: a legitimate cold build
+ * can outlast any fixed stale threshold (and spawnSync blocks this process,
+ * so no heartbeat can refresh the lock mid-build). A live holder is waited
+ * on however long it takes; only a dead holder — or a lock whose owner
+ * never landed and is well past the mkdir-to-write window — is stealable.
+ */
+export function acquireBuildLock(lockDir, { timeoutMs = 150_000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
     try {
       mkdirSync(lockDir);
-      return;
+      break;
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
-      // A lock older than any plausible build belongs to a killed process;
-      // steal it instead of blocking every later start.
-      try {
-        if (Date.now() - statSync(lockDir).mtimeMs > 120_000) {
-          rmSync(lockDir, { recursive: true, force: true });
-          continue;
-        }
-      } catch { /* Holder released it meanwhile; retry the mkdir. */ }
+      const ownerPid = buildLockOwnerPid(lockDir);
+      let steal = false;
+      if (ownerPid !== null) {
+        steal = !pidAlive(ownerPid);
+      } else {
+        try {
+          steal = Date.now() - statSync(lockDir).mtimeMs > 10_000;
+        } catch { /* Holder released it meanwhile; retry the mkdir. */ }
+      }
+      if (steal) {
+        rmSync(lockDir, { recursive: true, force: true });
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for the local web build lock at ${lockDir}. If no build is running, delete it and retry.`);
+      }
       sleepSync(250);
     }
   }
-  throw new Error(`Timed out waiting for the local web build lock at ${lockDir}. If no build is running, delete it and retry.`);
+  try {
+    writeFileSync(join(lockDir, 'owner.json'), `${process.pid}\n`);
+  } catch (error) {
+    // Never leak an ownerless lock dir we just created: later runs can only
+    // steal it via the 10s age rule, delaying the next start. Cleanup is
+    // best-effort — the original write error is the one to surface.
+    try {
+      rmSync(lockDir, { recursive: true, force: true });
+    } catch { /* Best effort; the write error below is authoritative. */ }
+    throw error;
+  }
+}
+
+/** Release only our own lock; a process that stole a dead lock keeps its ownership. */
+export function releaseBuildLock(lockDir) {
+  if (buildLockOwnerPid(lockDir) === process.pid) {
+    rmSync(lockDir, { recursive: true, force: true });
+  }
 }
 
 function main() {
@@ -185,7 +234,7 @@ function main() {
       }
     }
   } finally {
-    rmSync(lockDir, { recursive: true, force: true });
+    releaseBuildLock(lockDir);
   }
   if (exitCode !== 0) process.exit(exitCode);
 }

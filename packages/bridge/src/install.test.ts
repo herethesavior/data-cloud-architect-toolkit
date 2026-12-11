@@ -103,6 +103,56 @@ describe('createNodeCommandRunner', () => {
     }
   });
 
+  it('rejects with the timeout when the killed child closes promptly', async () => {
+    // A child that obeys SIGTERM closes before the grace timer fires. That
+    // close must not masquerade as a normal result (exitCode 1, empty
+    // output): the timeout is the reason the call ended, and callers rely
+    // on the rejection to tell a hung command from a merely failing one.
+    vi.useFakeTimers();
+    try {
+      const child = fakeChild();
+      const spawnFn = (() => child) as unknown as Parameters<typeof createNodeCommandRunner>[1];
+      const runner = createNodeCommandRunner(1_000, spawnFn);
+      const pending = runner.run('npm', ['install'], {});
+      const rejection = expect(pending).rejects.toMatchObject({
+        code: 'COMMAND_FAILED',
+        message: expect.stringContaining('did not finish'),
+      });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(child.kill).toHaveBeenCalledTimes(1);
+      child.emit('close', null, 'SIGTERM');
+      await rejection;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the timeout reason when the killed child then emits an error', async () => {
+    vi.useFakeTimers();
+    try {
+      const child = fakeChild();
+      const spawnFn = (() => child) as unknown as Parameters<typeof createNodeCommandRunner>[1];
+      const runner = createNodeCommandRunner(1_000, spawnFn);
+      const pending = runner.run('npm', ['install'], {});
+      const rejection = expect(pending).rejects.toMatchObject({
+        code: 'COMMAND_FAILED',
+        message: expect.stringContaining('did not finish'),
+      });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(child.kill).toHaveBeenCalledTimes(1);
+      child.emit('error', new Error('kill failed'));
+      // Settlement still waits out the grace timer (which also arms SIGKILL
+      // escalation); the late error must not settle early with a different
+      // classification or orphan the kill timers.
+      await vi.advanceTimersByTimeAsync(1_500);
+      await rejection;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('kills the installer child when the caller signal fires', async () => {
     vi.useFakeTimers();
     try {

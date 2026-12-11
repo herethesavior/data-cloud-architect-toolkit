@@ -422,7 +422,7 @@ async function runBridgeLoop(options: BridgeOptions): Promise<void> {
     }, options.signal, PAIR_TIMEOUT_MS);
     // Never persist an unchecked token: a malformed 200 would overwrite the
     // saved pairing with garbage and strand the bridge on auth errors.
-    if (!agentTokenSchema.safeParse(paired.agentToken).success) {
+    if (!agentTokenSchema.safeParse(paired?.agentToken).success) {
       throw new CliError('UNEXPECTED_RESPONSE', 'The relay returned an invalid pairing response.');
     }
     token = paired.agentToken;

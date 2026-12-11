@@ -84,7 +84,8 @@ function isValidPersistedSnapshot(data: unknown): data is InventorySnapshot {
     && typeof record.org?.alias === 'string';
 }
 
-const ORG_ENVIRONMENTS = new Set(['production', 'sandbox', 'developer', 'scratch', 'unknown']);
+/** Mirrors the orgSummary environment enum in @dcat/core (domain.ts). */
+const ORG_ENVIRONMENTS = new Set(['production', 'sandbox', 'scratch', 'dev-hub', 'other', 'unknown']);
 
 /** Entry-level org contract: an alias identifies the row; everything else is repaired or defaulted. */
 function normalizePersistedOrgs(data: unknown): Array<Record<string, unknown>> | null {
@@ -162,7 +163,9 @@ function normalizePersistedSnapshot(data: InventorySnapshot): InventorySnapshot 
     if (field === 'dataTransforms'
       && rows.some((row) => {
         const transform = row as Record<string, unknown>;
-        const stringList = (value: unknown) => value === undefined
+        // Null is schema-valid (the producer emits it when no lineage was
+        // recovered); only non-list shapes violate the render contract.
+        const stringList = (value: unknown) => value === undefined || value === null
           || (Array.isArray(value) && value.every((entry) => typeof entry === 'string'));
         return !stringList(transform.inputs) || !stringList(transform.outputs);
       })) return null;

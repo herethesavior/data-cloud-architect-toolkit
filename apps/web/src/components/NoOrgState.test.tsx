@@ -26,15 +26,43 @@ function actions(overrides: Partial<InventoryActions> = {}): InventoryActions {
   };
 }
 
-function renderState(value: InventoryActions) {
-  render(
+function renderState(value: InventoryActions, headingLevel?: 1 | 2) {
+  return render(
     <InventoryActionsProvider value={value}>
-      <NoOrgState />
+      <NoOrgState headingLevel={headingLevel} />
     </InventoryActionsProvider>,
   );
 }
 
 describe('NoOrgState', () => {
+  it('is the page h1 when it replaces the whole page', () => {
+    renderState(actions());
+    expect(screen.getByRole('heading', { name: 'No org selected', level: 1 })).toBeInTheDocument();
+  });
+
+  it('renders the checking and error branches as an h1 too', () => {
+    const checking = renderState(actions({ orgList: { status: 'checking' } }));
+    // The checking heading describes the in-flight check, not a settled
+    // no-org conclusion the user has not reached yet.
+    expect(screen.getByRole('heading', { name: 'Checking for Salesforce orgs', level: 1 })).toBeInTheDocument();
+    checking.unmount();
+
+    renderState(actions({
+      orgList: {
+        status: 'error',
+        message: 'bridge down',
+        retry: vi.fn(),
+      },
+    }));
+    expect(screen.getByRole('heading', { name: "Couldn't check for Salesforce orgs", level: 1 })).toBeInTheDocument();
+  });
+
+  it('demotes to h2 when the page already carries its h1 (Dashboard)', () => {
+    renderState(actions(), 2);
+    expect(screen.getByRole('heading', { name: 'No org selected', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No org selected', level: 1 })).not.toBeInTheDocument();
+  });
+
   it('keeps the local live-mode recovery actions unchanged', () => {
     renderState(actions());
 
@@ -67,7 +95,7 @@ describe('NoOrgState', () => {
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent('Checking for Salesforce orgs...');
     expect(status).toHaveAttribute('aria-busy', 'true');
-    expect(screen.queryByText('No org selected')).not.toBeInTheDocument();
+    expect(screen.queryByText('Choose an authenticated Salesforce org')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select an org' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Use demo mode' })).not.toBeInTheDocument();
   });

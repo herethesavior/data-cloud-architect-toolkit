@@ -108,7 +108,7 @@ test('dictionary CSV exports the visible fields, not the whole inventory', async
 test('palette data-space result lands on its Data Spaces card', async ({ page }) => {
   await mockDemo(page);
   await page.goto('/');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Search metadata' });
   await expect(palette).toBeVisible();
@@ -170,7 +170,7 @@ test('switching orgs in the header picker lands on the Dashboard', async ({ page
   await expect(page.locator('h1')).toHaveText('DLO Explorer');
   await page.getByLabel('Selected organization').selectOption('second-org');
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
 });
 
 test('stream target facts and data-space pagination keep clear separation', async ({ page }) => {
@@ -289,7 +289,7 @@ test('command palette reports loading during the first inventory load', async ({
 test('keyboard navigation moves focus to the page main region', async ({ page }) => {
   await mockDemo(page);
   await page.goto('/dashboard');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   const link = page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Spaces' });
   await link.focus();
   await page.keyboard.press('Enter');
@@ -331,11 +331,78 @@ test('a slow first org fetch does not overwrite the saved org selection', async 
   await expect(page.getByLabel('Selected organization')).toHaveValue('second-org');
 });
 
+test('dictionary fields and impact actions fit a phone viewport without horizontal scrolling', async ({ page }) => {
+  await mockDemo(page);
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto('/dictionary');
+
+  // Phone layout is cards, not the 680px-minimum table: the table must be
+  // hidden and the first card's Analyze impact action reachable in-viewport
+  // without any horizontal scrolling.
+  await expect(page.getByRole('table', { name: 'Data dictionary fields' })).toBeHidden();
+  const impact = page.getByRole('link', { name: 'Analyze impact' }).first();
+  await expect(impact).toBeVisible();
+  const box = await impact.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(376);
+  // A bare text link is a 16px-tall tap target; the card link keeps a
+  // finger-sized hit area without growing the desktop table row.
+  expect(box!.height).toBeGreaterThanOrEqual(28);
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+  // The phone sort control drives the same state as the desktop headers:
+  // sorting by Field reorders the cards alphabetically by field API name.
+  await page.getByLabel('Sort by').selectOption('field');
+  const fieldOrder = await page.evaluate(() => {
+    const cards = Array.from(document.querySelectorAll('.panel'))
+      .filter((el) => el.getBoundingClientRect().width > 0 && el.textContent?.includes('Analyze impact'));
+    return cards.slice(0, 5).map((card) => card.querySelector('dl dd .mono')?.textContent?.trim() ?? '');
+  });
+  expect(fieldOrder).toEqual([...fieldOrder].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })));
+});
+
+test('audiences segments open from phone cards without horizontal scrolling', async ({ page }) => {
+  await mockDemo(page);
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto('/audiences');
+
+  await expect(page.getByRole('table', { name: 'Segments results' })).toBeHidden();
+  const cardTitle = page.locator('button').filter({ hasText: 'Engaged Accounts' }).first();
+  await expect(cardTitle).toBeVisible();
+  const box = await cardTitle.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(376);
+  await cardTitle.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('org connections actions fit a phone viewport without horizontal scrolling', async ({ page }) => {
+  await mockDemo(page);
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto('/orgs');
+
+  await expect(page.getByRole('table', { name: 'Authenticated Salesforce orgs' })).toBeHidden();
+  const hide = page.getByRole('button', { name: /^Hide / }).first();
+  await expect(hide).toBeVisible();
+  const box = await hide.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(376);
+  expect(box!.height).toBeGreaterThanOrEqual(32);
+});
+
 test('sidebar destinations are reachable without a sliced group at 900px height', async ({ page }) => {
   await mockDemo(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/dashboard');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await expect.poll(async () => page.evaluate(() => {
     const container = document.querySelector('#desktop-sidebar .overflow-y-auto');
     const settings = Array.from(document.querySelectorAll('#desktop-sidebar a'))

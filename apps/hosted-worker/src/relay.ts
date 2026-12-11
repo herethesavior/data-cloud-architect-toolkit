@@ -292,7 +292,10 @@ async function probeRelayDo(env: Env): Promise<RelayDoStatus> {
     } else if (response.ok) {
       const body = await response.json().catch(() => null) as { protocol?: unknown } | null;
       const protocol = typeof body?.protocol === 'number' && Number.isFinite(body.protocol) ? body.protocol : null;
-      status = protocol !== null && protocol < requiredProtocol
+      // A 200 without a protocol number is not proof of compatibility: a
+      // drifted deployment answering the path without the probe contract
+      // must read as outdated, not ok.
+      status = protocol === null || protocol < requiredProtocol
         ? { state: 'outdated', protocol, requiredProtocol }
         : { state: 'ok', protocol, requiredProtocol };
     }

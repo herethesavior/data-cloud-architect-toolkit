@@ -1,4 +1,4 @@
-import app from './index.ts';
+import app, { CONTENT_SECURITY_POLICY } from './index.ts';
 import { PAGE_SEO, SITE_URL, seoPageFromPath, seoPath } from '../../web/src/lib/seoPages.ts';
 import type { AssetFetcher, Env } from './types.ts';
 
@@ -9,6 +9,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': CONTENT_SECURITY_POLICY,
 };
 
 function withSecurityHeaders(response: Response): Response {
@@ -67,11 +68,26 @@ async function serveShell(request: Request, env: PagesEnv): Promise<Response> {
   const contentType = response.headers.get('content-type') ?? '';
   if (response.status !== 200 || !contentType.includes('text/html')) return response;
 
-  const html = applyPageMetadata(await response.text(), new URL(request.url).pathname);
+  const pathname = new URL(request.url).pathname;
+  // The SPA fallback answers unknown paths with the shell — including paths
+  // that look like files (a cached shell asking for a removed hashed asset).
+  // Serving HTML there gives the browser a MIME error instead of a 404.
+  // The one dotted path that IS the shell stays served.
+  if (pathname !== '/index.html' && /\.[^/]+$/.test(pathname)) {
+    return new Response('Not found', {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    });
+  }
+
+  const html = applyPageMetadata(await response.text(), pathname);
   const headers = new Headers(response.headers);
   // The patched shell has a different length and entity tag than the asset.
   headers.delete('content-length');
   headers.delete('etag');
+  // The shell is the only entry point to hashed assets; it must revalidate
+  // on every load or a deploy keeps serving the previous bundle pointers.
+  headers.set('cache-control', 'no-cache');
   return new Response(html, { status: response.status, statusText: response.statusText, headers });
 }
 

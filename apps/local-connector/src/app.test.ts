@@ -13,6 +13,7 @@ import {
   buildIdentityResolutionPath,
   buildSegmentPath,
 } from '@dcat/data360-api';
+import { CliError } from '@dcat/salesforce-cli';
 import type { ProcessRunner, RunOptions } from '@dcat/salesforce-cli';
 import {
   activationsJson,
@@ -27,6 +28,7 @@ import {
   dataSpacesJson,
   dataStreamsJson,
   dataTransformsJson,
+  demoOrgs,
   dlosJson,
   dmosJson,
   identityResolutionsJson,
@@ -42,6 +44,8 @@ import {
 } from '@dcat/test-fixtures';
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
+import { resolveInventory } from './routes/orgs.ts';
+import { createAppState } from './state.ts';
 
 const localHeaders = { host: 'localhost:3847' };
 const testCompatibilityPath = join(tmpdir(), 'dcat-app-test-compatibility.json');
@@ -128,6 +132,35 @@ function liveCliRunner(transformBodies: { detail?: string; runHistory?: string }
 }
 
 describe('local connector API', () => {
+  it('recovers CLI status after a transient startup probe failure', async () => {
+    // A cold first `sf --version` can time out and freeze installed:false at
+    // startup, locking inventory in the UI. Status reads must re-probe in
+    // the background and pick the CLI up once it answers.
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    let versionProbes = 0;
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === '--version') {
+          versionProbes += 1;
+          if (versionProbes === 1) throw new CliError('TIMEOUT', 'sf --version timed out');
+        }
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+
+    const first = await app.inject({ method: 'GET', url: '/api/health', headers: localHeaders });
+    expect(first.json()).toMatchObject({ cli: { installed: false } });
+
+    await new Promise((resolve) => setTimeout(resolve, 5_200));
+    await vi.waitFor(async () => {
+      const again = await app.inject({ method: 'GET', url: '/api/health', headers: localHeaders });
+      expect(again.json()).toMatchObject({ cli: { installed: true } });
+    }, { timeout: 10_000, interval: 500 });
+    await app.close();
+  }, 20_000);
+
   it('reports health in demo mode without touching the CLI', async () => {
     const app = await demoApp();
     const response = await app.inject({ method: 'GET', url: '/api/health', headers: localHeaders });
@@ -715,6 +748,83 @@ describe('local connector API', () => {
     await app.close();
   });
 
+  it('does not let a probe finished after a compatibility change overwrite the saved selection', async () => {
+    // The start captures the selection at probe time; saving a new specific
+    // version mid-probe invalidates that probe. The completion must not
+    // silently revert the in-memory selection to the probe's, and the start
+    // must not register a load at the superseded version.
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api') await new Promise((resolve) => setTimeout(resolve, 600));
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+    const address = await app.listen({ port: 0 });
+    const pending = fetch(`${address}/api/orgs/demo-uat/inventory/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dcat-token': 'phase1-test-token' },
+      body: JSON.stringify({ refresh: true }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const saved = await fetch(`${address}/api/compatibility`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dcat-token': 'phase1-test-token' },
+      body: JSON.stringify({ mode: 'specific', version: '68.0' }),
+    });
+    expect(saved.status).toBe(200);
+
+    const started = await pending;
+    expect(started.status).not.toBe(200);
+    // SESSION_EXPIRED (not a hard cancellation) so the web client's
+    // fresh-session recovery restarts the load under the saved selection.
+    expect(await started.json()).toMatchObject({ error: { code: 'SESSION_EXPIRED' } });
+    const compatibility = await (await fetch(`${address}/api/compatibility`, { headers: localHeaders })).json() as { selection: unknown };
+    expect(compatibility.selection).toEqual({ mode: 'specific', version: '68.0' });
+    await app.close();
+  });
+
+  it('does not register a discovery session whose probe finished after a switch to demo', async () => {
+    // Demo mode must never invoke the CLI. A switch landing while the version
+    // probe is in flight supersedes that start: no session registers and no
+    // family REST calls fire after the switch.
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    const restPaths: string[] = [];
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api') {
+          restPaths.push(String(args[3] ?? ''));
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+    const address = await app.listen({ port: 0 });
+    const pending = fetch(`${address}/api/orgs/demo-uat/inventory/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dcat-token': 'phase1-test-token' },
+      body: JSON.stringify({ refresh: true }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const switched = await fetch(`${address}/api/mode`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dcat-token': 'phase1-test-token' },
+      body: JSON.stringify({ mode: 'demo' }),
+    });
+    expect(switched.status).toBe(200);
+
+    const started = await pending;
+    expect(started.status).not.toBe(200);
+    expect(await started.json()).toMatchObject({ error: { code: 'SESSION_EXPIRED' } });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(restPaths.some((path) => path.includes('/ssot/'))).toBe(false);
+    await app.close();
+  });
+
   it('aborts transform detail CLI work when the browser disconnects', async () => {
     const config = testConfig('live');
     const inner = liveCliRunner();
@@ -742,6 +852,65 @@ describe('local connector API', () => {
 
     expect(detailSignal).toBeDefined();
     expect(detailSignal?.aborted).toBe(true);
+    await app.close();
+  });
+
+  it('does not fail a joined inventory drain when the first caller disconnects', async () => {
+    // Two cold-cache callers share one discovery drain. The first caller's
+    // disconnect ends only its own wait; the second caller is still waiting
+    // on the same load and must receive its result, not the cancellation.
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api' && String(args[3] ?? '').includes('/ssot/data-spaces')) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+        return inner.run(args, options);
+      },
+    };
+    const state = createAppState(config, runner);
+    const org = demoOrgs[0]!;
+    const first = new AbortController();
+    const firstPending = resolveInventory(state, org, false, first.signal);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const secondPending = resolveInventory(state, org, false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    first.abort();
+
+    await expect(firstPending).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
+    const second = await secondPending;
+    expect(second.org.alias).toBe(org.alias);
+    expect(second.dataSpaces.length).toBeGreaterThan(0);
+  });
+
+  it('aborts org display CLI work when the browser disconnects', async () => {
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    let displaySignal: AbortSignal | undefined;
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'org' && args[1] === 'display') {
+          displaySignal = options?.signal;
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+    const address = await app.listen({ port: 0 });
+    const controller = new AbortController();
+    const pending = fetch(`${address}/api/orgs/demo-uat`, {
+      headers: localHeaders,
+      signal: controller.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(displaySignal).toBeDefined();
+    expect(displaySignal?.aborted).toBe(true);
     await app.close();
   });
 

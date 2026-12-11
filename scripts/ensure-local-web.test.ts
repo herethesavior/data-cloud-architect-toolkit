@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assessLocalBuild, assetPathFromIndex, bundleIsHostedBuild, bundleIsLocalBuild, localBuildInputs } from './ensure-local-web.mjs';
+import { acquireBuildLock, assessLocalBuild, assetPathFromIndex, bundleIsHostedBuild, bundleIsLocalBuild, localBuildInputs, releaseBuildLock } from './ensure-local-web.mjs';
 
 const tempDirs: string[] = [];
 
@@ -120,6 +120,55 @@ describe('ensure-local-web script', () => {
     const result = runStagedScript(root, { VITE_HOSTED: 'true' });
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(join(root, 'vite-hosted-env.txt'), 'utf8')).toBe('false');
+  });
+});
+
+describe('build lock ownership', () => {
+  function lockDirWithOwner(ownerPid: number | null, ageMs = 0): string {
+    const root = mkdtempSync(join(tmpdir(), 'dcat-build-lock-'));
+    tempDirs.push(root);
+    const lockDir = join(root, '.lock');
+    mkdirSync(lockDir);
+    if (ownerPid !== null) writeFileSync(join(lockDir, 'owner.json'), `${ownerPid}\n`);
+    if (ageMs > 0) {
+      const past = new Date(Date.now() - ageMs);
+      utimesSync(lockDir, past, past);
+    }
+    return lockDir;
+  }
+
+  it('records its own pid as owner on acquire', () => {
+    const lockDir = lockDirWithOwner(null);
+    rmSync(lockDir, { recursive: true, force: true });
+    acquireBuildLock(lockDir);
+    expect(readFileSync(join(lockDir, 'owner.json'), 'utf8').trim()).toBe(String(process.pid));
+    releaseBuildLock(lockDir);
+    expect(existsSync(lockDir)).toBe(false);
+  });
+
+  it('steals the lock of a dead holder immediately', () => {
+    const lockDir = lockDirWithOwner(999_999_937);
+    acquireBuildLock(lockDir, { timeoutMs: 2_000 });
+    expect(readFileSync(join(lockDir, 'owner.json'), 'utf8').trim()).toBe(String(process.pid));
+  });
+
+  it('never steals the lock of a live holder, however old the directory looks', async () => {
+    const { spawn } = await import('node:child_process');
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+    try {
+      const lockDir = lockDirWithOwner(holder.pid!, 300_000);
+      expect(() => acquireBuildLock(lockDir, { timeoutMs: 600 })).toThrow(/Timed out waiting/);
+      // The live holder's lock and ownership survive the attempt untouched.
+      expect(readFileSync(join(lockDir, 'owner.json'), 'utf8').trim()).toBe(String(holder.pid));
+    } finally {
+      holder.kill();
+    }
+  });
+
+  it('releaseBuildLock leaves another owner\'s lock in place', () => {
+    const lockDir = lockDirWithOwner(999_999_937);
+    releaseBuildLock(lockDir);
+    expect(existsSync(lockDir)).toBe(true);
   });
 });
 

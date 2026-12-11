@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_NAME_PATTERN_FILTER,
   describeNamePatternFilter,
   isNamePatternActive,
   matchesNamePattern,
@@ -7,6 +8,12 @@ import {
 } from './graphNameFilter.ts';
 
 describe('name pattern filter', () => {
+  it('defaults new patterns to starts-with, the family-prefix job this filter exists for', () => {
+    expect(DEFAULT_NAME_PATTERN_FILTER.operator).toBe('starts-with');
+    expect(matchesNamePattern('EDP_Account__dll', { ...DEFAULT_NAME_PATTERN_FILTER, value: 'EDP_' })).toBe(true);
+    expect(matchesNamePattern('Legacy_EDP_Account__dll', { ...DEFAULT_NAME_PATTERN_FILTER, value: 'EDP_' })).toBe(false);
+  });
+
   it('matches case-insensitively and trims the pattern', () => {
     expect(matchesNamePattern('EDP_Account__dll', { operator: 'starts-with', value: ' edp_' })).toBe(true);
     expect(matchesNamePattern('EDP_Account__dll', { operator: 'starts-with', value: 'LEGACY_' })).toBe(false);
@@ -30,6 +37,16 @@ describe('name pattern filter', () => {
       expect(matchesNamePattern('Anything__dll', filter)).toBe(true);
     }
     expect(isNamePatternActive({ operator: 'starts-with', value: 'EDP_' })).toBe(true);
+  });
+
+  it('bounds the described pattern so long values cannot wrap status lines grow', () => {
+    const long = 'Guard_DLO_001_Extra_Long_Pattern_That_Wraps_A_Lot';
+    const described = describeNamePatternFilter({ operator: 'starts-with', value: long });
+    expect(described.length).toBeLessThan(long.length);
+    expect(described).toContain('…');
+    // Short patterns describe verbatim.
+    expect(describeNamePatternFilter({ operator: 'starts-with', value: 'EDP_' }))
+      .toBe('API name starts with “EDP_”');
   });
 
   it('describes the active pattern in plain language for summaries', () => {

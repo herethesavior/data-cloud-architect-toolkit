@@ -398,6 +398,85 @@ describe('mergeInventorySnapshot', () => {
     expect(merged.dataStreams.find((row) => row.sourceConnector === 'B')).toBe(second);
   });
 
+  it('keeps unscopped family progress when a scoped refresh merges in', () => {
+    // A scoped refresh arrives with progress families for its scope only.
+    // Taking that progress wholesale would erase the other families' settled
+    // or partial state: banners start claiming "Inventory complete" over a
+    // family that actually failed, and settled badges degrade to loaded-so-far.
+    const previous = snapshot(
+      {},
+      progress('partial', {
+        segments: { status: 'partial', loaded: 1, total: 2, pagesFetched: 1, hasMore: false },
+        'data-streams': { status: 'complete', loaded: 6, total: 6, pagesFetched: 1 },
+        dlos: { status: 'complete', loaded: 4, total: 4, pagesFetched: 1 },
+      }),
+    );
+    previous.segments = structuredClone(demoInventory.segments);
+    const scoped = snapshot(
+      {},
+      {
+        ...progress('complete', { dlos: { status: 'complete', loaded: 4, total: 4, pagesFetched: 1 } }),
+        families: [{ family: 'dlos', status: 'complete', loaded: 4, total: 4, pagesFetched: 1, hasMore: false, error: null }],
+        loaded: 4,
+        total: 4,
+      },
+    );
+
+    const merged = mergeInventorySnapshot(previous, scoped);
+    const byFamily = new Map(merged.progress!.families.map((family) => [family.family, family]));
+
+    expect(byFamily.get('segments')).toMatchObject({ status: 'partial', loaded: 1 });
+    expect(byFamily.get('data-streams')).toMatchObject({ status: 'complete', loaded: 6 });
+    expect(byFamily.get('dlos')).toMatchObject({ status: 'complete', loaded: 4 });
+    // The unscopped partial family survives, so the merged snapshot must not
+    // claim a clean complete either.
+    expect(merged.progress!.state).not.toBe('complete');
+    expect(merged.progress!.loaded).toBe(11);
+  });
+
+  it('does not resurrect a running state from a superseded generation', () => {
+    // A scoped refresh starts a new server generation. Unscopped families
+    // still marked running/hasMore in the previous snapshot belong to the
+    // superseded run: keeping state 'running' would spin forever, because
+    // no further snapshot will ever update those entries.
+    const previous = snapshot({}, progress('running', {
+      segments: { status: 'running', loaded: 1, total: null, pagesFetched: 1, hasMore: true },
+      dlos: { status: 'running', loaded: 2, total: null, pagesFetched: 1, hasMore: true },
+    }));
+    const scoped = snapshot({}, {
+      ...progress('complete', { dlos: { status: 'complete', loaded: 4, total: 4, pagesFetched: 1 } }),
+      generation: 'generation-2',
+      families: [{ family: 'dlos', status: 'complete', loaded: 4, total: 4, pagesFetched: 1, hasMore: false, error: null }],
+      loaded: 4,
+      total: 4,
+    });
+
+    const merged = mergeInventorySnapshot(previous, scoped);
+    expect(merged.progress!.state).toBe('partial');
+    // The retained unscopped entry stays visible for labels/banners, frozen
+    // as partial (not perpetually "still loading" via hasMore).
+    expect(merged.progress!.families.find((f) => f.family === 'segments'))
+      .toMatchObject({ loaded: 1, status: 'partial', hasMore: false });
+  });
+
+  it('keeps running while the same generation still has active families', () => {
+    // Same-generation continuation (scoped chunks of the session already in
+    // flight): unscopped families marked running are genuinely still working.
+    const previous = snapshot({}, progress('running', {
+      segments: { status: 'running', loaded: 1, total: null, pagesFetched: 1, hasMore: true },
+      dlos: { status: 'running', loaded: 2, total: null, pagesFetched: 1, hasMore: true },
+    }));
+    const scoped = snapshot({}, {
+      ...progress('complete', { dlos: { status: 'complete', loaded: 4, total: 4, pagesFetched: 1 } }),
+      families: [{ family: 'dlos', status: 'complete', loaded: 4, total: 4, pagesFetched: 1, hasMore: false, error: null }],
+      loaded: 4,
+      total: 4,
+    });
+
+    const merged = mergeInventorySnapshot(previous, scoped);
+    expect(merged.progress!.state).toBe('running');
+  });
+
   it('replaces relationships only when their source family finished cleanly', () => {
     const previous = snapshot({ relationships: structuredClone(demoInventory.relationships) }, progress('running'));
     const incoming = snapshot({}, progress('running'));

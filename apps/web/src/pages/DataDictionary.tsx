@@ -14,8 +14,8 @@ import { ExportNotice } from '../components/ExportNotice.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, Button, DataTable, Panel, SearchField } from '../components/ui/index.ts';
-import type { DataTableColumn } from '../components/ui/index.ts';
+import { Badge, Button, ColumnSortControls, DataTable, PaginatedList, Panel, SearchField, sortRowsByColumn } from '../components/ui/index.ts';
+import type { DataTableColumn, DataTableSortState } from '../components/ui/index.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import { focusHref, pageForFocus } from '../lib/focusLink.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
@@ -57,7 +57,7 @@ function makeColumns(
               event.preventDefault();
               onFocusObject(focus);
             }}
-            className="font-medium text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
+            className="inline-block -my-2 py-2 font-medium text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand"
             title={`Open ${row.objectApiName}`}
           >
             {row.objectLabel}
@@ -96,7 +96,7 @@ function makeColumns(
         onNavigate('change-impact');
       };
       return (
-        <a href={href} onClick={onClick} className="text-xs font-semibold text-brand underline underline-offset-2">
+        <a href={href} onClick={onClick} className="inline-block -my-2 px-1 py-2 text-xs font-semibold text-brand underline underline-offset-2">
           Analyze impact
         </a>
       );
@@ -181,6 +181,9 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
   const [search, setSearch] = useState('');
   const [type, setType] = useState<'all' | 'DLO' | 'DMO'>('all');
   const [message, setMessage] = useState('');
+  // Lifted so the phone sort controls and the desktop table headers drive
+  // one shared sort (the table is hidden on phones, cards on desktop).
+  const [sort, setSort] = useState<DataTableSortState | null>(null);
   const columns = makeColumns(onNavigate, onFocusObject);
 
   return (
@@ -255,7 +258,7 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                 <strong>Review before sharing.</strong> Exported metadata can reveal internal architecture and naming conventions. It contains no customer records.
               </p>
             </Panel>
-            {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
+            <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
             {rows.length === 0 ? (
               <EmptyState
@@ -279,16 +282,65 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                   : undefined}
               />
             ) : (
-              <Panel padded={false} className="overflow-hidden">
-                <DataTable
-                  columns={columns}
-                  rows={rows}
-                  getRowKey={(row) => row.key}
-                  ariaLabel="Data dictionary fields"
-                  pageSize={100}
-                  emptyMessage="No fields match the current filters."
-                />
-              </Panel>
+              <>
+                {/* The wrapper hides the whole mobile list — cards, sort
+                    controls, and pagination — on desktop; hiding only the
+                    card container would orphan extra focusable controls
+                    above the desktop table. */}
+                <div className="md:hidden">
+                  <ColumnSortControls columns={columns} sort={sort} onSortChange={setSort} />
+                  <PaginatedList
+                    items={sortRowsByColumn(rows, columns, sort)}
+                    pageSize={100}
+                    resetSignal={`${sort?.key ?? ''}:${sort?.direction ?? ''}|${rows[0]?.key ?? ''}:${rows.length}`}
+                    getKey={(row) => row.key}
+                    container={(children) => <div className="grid gap-2">{children}</div>}
+                    render={(row) => {
+                      const byKey = new Map(columns.map((column) => [column.key, column]));
+                      const fact = (key: string) => {
+                        const column = byKey.get(key);
+                        if (!column) return null;
+                        return (
+                          <div className="flex items-baseline justify-between gap-3">
+                            <dt className="shrink-0 text-ink-faint">{typeof column.header === 'string' ? column.header : key}</dt>
+                            <dd className="min-w-0 text-right">{column.render(row)}</dd>
+                          </div>
+                        );
+                      };
+                      return (
+                        <div className="panel w-full p-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">{byKey.get('object')?.render(row)}</div>
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                              {byKey.get('type')?.render(row)}
+                              {row.field.isPrimaryKey ? byKey.get('key')?.render(row) : null}
+                            </div>
+                          </div>
+                          <dl className="mt-3 space-y-1.5 text-xs text-ink-soft">
+                            {fact('field')}
+                            {fact('label')}
+                            {fact('dataType')}
+                            {fact('space')}
+                          </dl>
+                          <div className="mt-3">{byKey.get('impact')?.render(row)}</div>
+                        </div>
+                      );
+                    }}
+                  />
+                </div>
+                <Panel padded={false} className="hidden overflow-hidden md:block">
+                  <DataTable
+                    columns={columns}
+                    rows={rows}
+                    getRowKey={(row) => row.key}
+                    ariaLabel="Data dictionary fields"
+                    pageSize={100}
+                    emptyMessage="No fields match the current filters."
+                    sort={sort}
+                    onSortChange={setSort}
+                  />
+                </Panel>
+              </>
             )}
           </>
         );

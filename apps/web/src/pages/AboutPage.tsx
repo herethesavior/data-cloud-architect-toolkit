@@ -78,7 +78,7 @@ function StoryCard({ icon, tag, title, children }: { icon?: IconName; tag?: stri
         </span>
       ) : null}
       {tag ? <p className="story-tag">{tag}</p> : null}
-      <h4 className="story-card-title">{title}</h4>
+      <h3 className="story-card-title">{title}</h3>
       <p className="story-card-text">{children}</p>
     </div>
   );
@@ -147,7 +147,7 @@ function RoadmapColumn({ kicker, title, description, current = false, items }: {
   return (
     <div className={`story-roadmap-col ${current ? 'story-roadmap-current' : ''}`}>
       <p className="story-roadmap-kicker">{kicker}</p>
-      <h4 className="story-card-title">{title}</h4>
+      <h3 className="story-card-title">{title}</h3>
       <p className="story-card-text">{description}</p>
       <div className="story-roadmap-items">
         {items.map((item) => (
@@ -184,7 +184,7 @@ function SlidePanel({ label, title, children, tone }: {
   return (
     <section className={`slide-panel ${tone ? `slide-panel-${tone}` : 'slide-panel-neutral'}`}>
       <SlideLabel>{label}</SlideLabel>
-      {title ? <h4 className="slide-panel-title">{title}</h4> : null}
+      {title ? <h3 className="slide-panel-title">{title}</h3> : null}
       <div className="slide-panel-body">{children}</div>
     </section>
   );
@@ -210,7 +210,7 @@ function SlidePhase({ kicker, title, description, items, current = false }: {
   return (
     <div className={`slide-phase ${current ? 'slide-phase-current' : ''}`}>
       <SlideLabel>{kicker}</SlideLabel>
-      <h4 className="slide-phase-title">{title}</h4>
+      <h3 className="slide-phase-title">{title}</h3>
       <p className="slide-phase-description">{description}</p>
       <ul className="slide-phase-items">
         {items.map((item) => (
@@ -474,19 +474,19 @@ const chapters: Chapter[] = [
         <div className="slide-capability">
           <SlideLabel>01 · Discover</SlideLabel>
           <Icon name="layers" size={22} />
-          <h4>See what is there</h4>
+          <h3>See what is there</h3>
           <p>Explore Data Spaces, DLOs, DMOs, streams, mappings, transforms, and available metadata.</p>
         </div>
         <div className="slide-capability">
           <SlideLabel>02 · Understand</SlideLabel>
           <Icon name="graph" size={22} />
-          <h4>Connect the pieces</h4>
+          <h3>Connect the pieces</h3>
           <p>Visualize relationships, field mappings, transformations, and end-to-end data lineage.</p>
         </div>
         <div className="slide-capability">
           <SlideLabel>03 · Validate</SlideLabel>
           <Icon name="shield" size={22} />
-          <h4>Review with evidence</h4>
+          <h3>Review with evidence</h3>
           <p>Inspect provenance, confidence, retrieval status, and gaps instead of treating every relationship as fact.</p>
         </div>
       </div>
@@ -1067,7 +1067,7 @@ function ChapterView({ chapter, mode }: { chapter: Chapter; mode: 'story' | 'pre
     >
       <div className="story-chapter-head">
         <p className="story-eyebrow">{chapter.eyebrow}</p>
-        <h3 id={headingId} className="story-title">{chapter.title}</h3>
+        <h2 id={headingId} className="story-title">{chapter.title}</h2>
         {lead ? <p className="story-lead">{lead}</p> : null}
       </div>
       <div className="story-body">{body}</div>

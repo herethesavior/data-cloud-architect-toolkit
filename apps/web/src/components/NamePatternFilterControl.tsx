@@ -79,30 +79,42 @@ export function NamePatternFilterControl({
           onKeyDown={(event) => { if (event.key === 'Enter') onEnter?.(); }}
         />
       </label>
-      {active ? (
-        <button
-          type="button"
-          className="btn-quiet px-2.5 text-xs"
-          onClick={() => {
-            onChange({ ...filter, value: '' });
-            // The button unmounts with the cleared value; keep keyboard
-            // focus in the pattern field instead of dropping it to <body>.
-            inputRef.current?.focus();
-          }}
-        >
-          Clear
-        </button>
-      ) : null}
-      {active ? (
-        <p className="basis-full text-xs text-ink-soft" role="status">
-          {describeNamePatternFilter(filter)} — <span className="tabular-nums">{matchCount}</span> of{' '}
-          <span className="tabular-nums">{totalCount}</span> match{matchCount === 1 ? '' : 'es'}
-          {matchCount === 0 ? '. Try a different pattern or clear it.' : ''}
-        </p>
-      ) : null}
-      {active && belowStatus ? (
-        <div className="flex basis-full flex-wrap items-center gap-2">{belowStatus}</div>
-      ) : null}
+      {/* Clear, the status line, and the below-status row stay mounted at a
+          fixed reserved height in every state (the status row reserves
+          three lines on phones, where its sentence can wrap). Mounting them
+          on the first keystroke is what made the toolbar and guard panel
+          jump; while inactive they are invisible and non-interactive. */}
+      <button
+        type="button"
+        className={`btn-quiet px-2.5 text-xs${active ? '' : ' invisible'}`}
+        disabled={!active}
+        tabIndex={active ? undefined : -1}
+        aria-hidden={active ? undefined : true}
+        onClick={() => {
+          onChange({ ...filter, value: '' });
+          // Clearing hides the button; keep keyboard focus in the pattern
+          // field instead of dropping it to <body>.
+          inputRef.current?.focus();
+        }}
+      >
+        Clear
+      </button>
+      {/* w-0 + min-w-full (not basis-full): the row takes the container width
+          without contributing its text width to the container's intrinsic
+          size, which otherwise widens the toolbar control on activation and
+          re-wraps its neighbours. */}
+      <p className={`min-h-12 w-0 min-w-full text-xs text-ink-soft sm:min-h-4${active ? '' : ' invisible'}`} role="status">
+        {active ? (
+          <>
+            {describeNamePatternFilter(filter)} — <span className="tabular-nums">{matchCount}</span> of{' '}
+            <span className="tabular-nums">{totalCount}</span> match{matchCount === 1 ? '' : 'es'}
+            {matchCount === 0 ? '. Try a different pattern or clear it.' : ''}
+          </>
+        ) : null}
+      </p>
+      <div className="flex min-h-8 w-0 min-w-full flex-wrap items-center gap-2 sm:min-h-4">
+        {active ? belowStatus : null}
+      </div>
       {suggestions.length > 0 ? (
         <p className="flex basis-full flex-wrap items-center justify-center gap-1.5 text-xs text-ink-soft">
           <span>Common starts:</span>

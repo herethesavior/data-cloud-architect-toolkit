@@ -775,6 +775,14 @@ function identityFor(family: AnyFamily, item: unknown): string {
     // and later generations reconcile the same row.
     return `mapping|${String(record.sourceObject ?? '')}|${String(record.targetObject ?? '')}|${fields}`;
   }
+  if (family === 'data-streams' && typeof item === 'object' && item !== null) {
+    // Two streams can share one API name across connectors/targets; identity
+    // is name|connector|target, matching the browser merge's streamRowKey so
+    // chunks and later generations reconcile the same rows.
+    const record = item as Record<string, unknown>;
+    const segment = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+    return `stream|${segment(record.apiName)}|${segment(record.sourceConnector)}|${segment(record.targetDlo)}`;
+  }
   if (typeof item === 'object' && item !== null) {
     const record = item as Record<string, unknown>;
     // Prefixed keys (matching the browser merge) so an id can never collide

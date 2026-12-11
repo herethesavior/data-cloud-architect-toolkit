@@ -119,6 +119,46 @@ describe('hosted session contract', () => {
     expect((await inventory.json() as { mode: string }).mode).toBe('demo');
   });
 
+  it('serves demo inventory through the progressive session routes the web client calls', async () => {
+    // The web client loads inventory exclusively through
+    // POST .../inventory/session (then polls .../session/:id while running).
+    // The Worker must expose the same contract as the local connector, or a
+    // fresh hosted demo visit fails with a route 404 the client reads as a
+    // too-old bridge.
+    const env = makeEnv();
+    const session = await startSession(env);
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+
+    const started = await app.request('/api/orgs/demo-uat/inventory/session', {
+      method: 'POST',
+      headers: { ...session.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'client-session-1' }),
+    }, env);
+    expect(started.status).toBe(200);
+    const startedBody = await started.json() as { sessionId: string; snapshot: { mode: string } };
+    expect(startedBody.sessionId).toBe('client-session-1');
+    expect(startedBody.snapshot.mode).toBe('demo');
+
+    const poll = await app.request('/api/orgs/demo-uat/inventory/session/client-session-1', {
+      method: 'POST',
+      headers: { ...session.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    }, env);
+    expect(poll.status).toBe(200);
+    const pollBody = await poll.json() as { sessionId: string; snapshot: { mode: string } };
+    expect(pollBody.sessionId).toBe('client-session-1');
+    expect(pollBody.snapshot.mode).toBe('demo');
+
+    // Session routes are mutations: they require the session token, like the
+    // local connector's requireSessionToken guard.
+    const denied = await app.request('/api/orgs/demo-uat/inventory/session', {
+      method: 'POST',
+      headers: { cookie: session.cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    }, env);
+    expect(denied.status).toBe(401);
+  });
+
   it('no longer exposes OAuth routes', async () => {
     const env = makeEnv();
     for (const path of ['/api/auth/login', '/api/auth/callback', '/api/auth/status', '/api/auth/logout']) {
@@ -1607,6 +1647,22 @@ describe('hosted bridge relay', () => {
     expect((await polled.json() as { error: { code: string } }).error.code).toBe('BRIDGE_PAIRING_RESET');
   });
 
+  it('reports a wiped relay DO as a pairing reset when polling a request', async () => {
+    // Against the real DO core (not a stubbed 401): after the DO store is
+    // wiped, /request authorization fails. Polling must surface the same
+    // BRIDGE_PAIRING_RESET recovery as the sibling operations, not a
+    // forwarded generic 404.
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    await postJson('/api/relay/pair', { code: pairing.code, cli }, {}, env);
+
+    env.RELAY_DO = new FakeRelayDO();
+    const polled = await app.request('/api/relay/requests/request-1234', { headers: session.headers }, env);
+    expect(polled.status).toBe(409);
+    expect((await polled.json() as { error: { code: string } }).error.code).toBe('BRIDGE_PAIRING_RESET');
+  });
+
   it('invalidates the pairing code when relay initialization fails', async () => {
     const env = makeEnv();
     const session = await startSession(env);
@@ -1766,6 +1822,21 @@ describe('hosted bridge relay', () => {
     const response = await app.request('/api/health', {}, env);
     const body = await response.json() as { relay: { state: string } };
     expect(body.relay.state).toBe('outdated');
+  });
+
+  it('reports a relay DO that answers the probe without a protocol number as outdated', async () => {
+    // A drifted deployment can answer 200 to /protocol without speaking the
+    // probe contract. "ok" with a null protocol would hide that drift until
+    // pairing fails generically.
+    const env = makeEnv();
+    env.RELAY_DO = stubRelayDo(async (request) => new URL(request.url).pathname === '/protocol'
+      ? new Response(JSON.stringify({}), { headers: { 'content-type': 'application/json' } })
+      : new Response('{}', { headers: { 'content-type': 'application/json' } }));
+
+    const response = await app.request('/api/health', {}, env);
+    const body = await response.json() as { relay: { state: string; protocol: number | null } };
+    expect(body.relay.state).toBe('outdated');
+    expect(body.relay.protocol).toBeNull();
   });
 
   it('fails pairing with BRIDGE_RELAY_OUTDATED (and keeps the code) when the DO predates the pairing claim', async () => {

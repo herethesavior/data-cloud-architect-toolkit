@@ -1,8 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { isValidTransformId } from '@dcat/core';
 import { demoInventory, demoOrgs, demoTransformBundles } from '@dcat/test-fixtures';
 import { sendError, sendRouteError } from '../errors.ts';
 import { bridgeStatusForSession, clearRelayRequest, queueModeChange, relayDoStatus, RELAY_VERSION } from '../relay.ts';
+import { randomToken } from '../crypto.ts';
 import { hasValidCsrf, reloadSession, resolveSession, saveSession } from '../session.ts';
 import type { Env, SessionRecord } from '../types.ts';
 
@@ -136,6 +137,43 @@ export function apiRoutes() {
       const org = demoOrg(session, alias);
       if (!org) return sendError(context, 404, 'ORG_NOT_FOUND', 'Org alias is not authenticated.');
       return context.json(demoInventory);
+    } catch (error) {
+      return sendRouteError(context, error);
+    }
+  });
+
+  // The web client loads inventory only through the progressive session
+  // routes (the local connector's contract), in demo mode included. Serving
+  // just the legacy GET left a fresh hosted demo visit with a route 404 the
+  // client reads as "bridge too old". The demo snapshot is settled, so both
+  // the start and the poll answer it directly.
+  const demoInventorySession = async (context: Context<{ Bindings: Env }>, alias: string, sessionId: string) => {
+    if (!validAlias(alias)) {
+      return sendError(context, 400, 'INVALID_ARGUMENT', 'The org alias contains unsupported characters.');
+    }
+    const session = await resolveSession(context, context.env, { mint: false });
+    if (!hasValidCsrf(context, session)) {
+      return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
+    }
+    if (!demoOrg(session, alias)) {
+      return sendError(context, 404, 'ORG_NOT_FOUND', 'Org alias is not authenticated.');
+    }
+    return context.json({ sessionId, snapshot: demoInventory });
+  };
+
+  app.post('/api/orgs/:alias/inventory/session', async (context) => {
+    try {
+      const body = (await context.req.json().catch(() => ({}))) as { sessionId?: unknown };
+      const sessionId = typeof body.sessionId === 'string' && body.sessionId ? body.sessionId : randomToken(16);
+      return await demoInventorySession(context, context.req.param('alias'), sessionId);
+    } catch (error) {
+      return sendRouteError(context, error);
+    }
+  });
+
+  app.post('/api/orgs/:alias/inventory/session/:sessionId', async (context) => {
+    try {
+      return await demoInventorySession(context, context.req.param('alias'), context.req.param('sessionId'));
     } catch (error) {
       return sendRouteError(context, error);
     }

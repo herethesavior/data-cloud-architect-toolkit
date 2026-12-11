@@ -255,6 +255,6 @@ describe('Dashboard discovery health', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Checking for Salesforce orgs...');
     expect(screen.queryByRole('button', { name: 'Use demo mode' })).not.toBeInTheDocument();
-    expect(screen.queryByText('No org selected')).not.toBeInTheDocument();
+    expect(screen.queryByText('Choose an authenticated Salesforce org')).not.toBeInTheDocument();
   });
 });

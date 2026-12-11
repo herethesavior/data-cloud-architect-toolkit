@@ -410,7 +410,7 @@ export function Settings({
         <Panel>
           <SectionHeading title="Appearance" description="Switch themes here or use the toggle in the header." />
           <div
-            className="inline-flex rounded-lg border border-line bg-surface-alt p-1"
+            className="inline-flex max-w-full flex-wrap rounded-lg border border-line bg-surface-alt p-1"
             role="group"
             aria-label="Theme preference"
           >
@@ -445,7 +445,7 @@ export function Settings({
                 </p>
               </div>
               <div
-                className="inline-flex rounded-lg border border-line bg-surface-alt p-0.5"
+                className="inline-flex max-w-full flex-wrap rounded-lg border border-line bg-surface-alt p-0.5"
                 role="group"
                 aria-label="Dark palette"
               >

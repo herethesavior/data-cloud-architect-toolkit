@@ -174,6 +174,83 @@ describe('Data 360 response normalization', () => {
     });
   });
 
+  it('reads every documented Data Space membership shape so assigned objects are counted', () => {
+    // Salesforce returns membership as `dataSpaceName`, nested `dataSpaceInfo`,
+    // or the lowercase-`dataspaceInfo` DTO spelling, depending on endpoint and
+    // API version. Dropping any of them silently counts assigned DMOs/DLOs as 0.
+    const dloLower = normalizeDlos({
+      dataLakeObjects: [{ name: 'Account_Home__dll', dataspaceInfo: [{ name: 'default' }] }],
+    }, context);
+    expect(dloLower.items[0]).toMatchObject({ dataSpace: 'default' });
+
+    const dmoLower = normalizeDmos({
+      dataModelObject: [{ name: 'Account_DMO__dlm', dataspaceInfo: [{ name: 'default' }], fields: [] }],
+    }, context);
+    expect(dmoLower.items[0]).toMatchObject({ dataSpace: 'default' });
+
+    const dmoBare = normalizeDmos({
+      dataModelObject: [{ name: 'Account_DMO__dlm', dataspace: 'default', fields: [] }],
+    }, context);
+    expect(dmoBare.items[0]).toMatchObject({ dataSpace: 'default' });
+
+    const streamLower = normalizeDataStreams({
+      dataStreams: [{
+        name: 'Account_Home',
+        dataLakeObjectInfo: { name: 'Account_Home__dll', dataspaceInfo: [{ name: 'default' }] },
+      }],
+    }, context);
+    expect(streamLower.items[0]).toMatchObject({ dataSpace: 'default', targetDlo: 'Account_Home__dll' });
+  });
+
+  it('prefers the developer name over a display label for the Data Space join key', () => {
+    // When a space carries both a display name and a developer name, the card
+    // key and the object join key must agree on the developer name; picking
+    // the label on either side makes assigned objects count as zero.
+    const spaces = normalizeDataSpaces({
+      dataSpaces: [{ developerName: 'sales_space', name: 'Sales Space' }],
+    }, context);
+    expect(spaces.items[0]).toMatchObject({ apiName: 'sales_space', label: 'Sales Space' });
+
+    const dmos = normalizeDmos({
+      dataModelObject: [{
+        name: 'Order_DMO__dlm',
+        dataSpaceInfo: [{ name: 'Sales Space', developerName: 'sales_space' }],
+        fields: [],
+      }],
+    }, context);
+    expect(dmos.items[0]).toMatchObject({ dataSpace: 'sales_space' });
+  });
+
+  it('joins card and object keys through one precedence when both identifiers exist', () => {
+    // If a payload carried different apiName and developerName values, the
+    // card key and the object join key must still agree — divergent orders
+    // would silently zero the counts again.
+    const spaces = normalizeDataSpaces({
+      dataSpaces: [{ apiName: 'from_api', developerName: 'from_dev', label: 'Display' }],
+    }, context);
+    expect(spaces.items[0]).toMatchObject({ apiName: 'from_dev' });
+
+    const dmos = normalizeDmos({
+      dataModelObject: [{
+        name: 'Order_DMO__dlm',
+        dataSpaceInfo: [{ apiName: 'from_api', developerName: 'from_dev' }],
+        fields: [],
+      }],
+    }, context);
+    expect(dmos.items[0]).toMatchObject({ dataSpace: 'from_dev' });
+
+    // A label-only info object is display text, not a join key: it must not
+    // shadow the stream's real membership from its target DLO.
+    const streams = normalizeDataStreams({
+      dataStreams: [{
+        name: 'S',
+        dataSpaceInfo: [{ label: 'Sales Space' }],
+        dataLakeObjectInfo: { name: 'A__dll', dataSpaceName: 'sales_space' },
+      }],
+    }, context);
+    expect(streams.items[0]).toMatchObject({ dataSpace: 'sales_space' });
+  });
+
   it('selects only explicitly enabled or custom DMOs for mapping lookups', () => {
     const dmos = normalizeDmos({
       dataModelObject: [

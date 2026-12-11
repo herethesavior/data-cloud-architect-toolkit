@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BRIDGE_PROBE_MAX_TIMEOUT_MS } from '@dcat/core';
@@ -96,7 +96,8 @@ describe('OrgConnections connect wizard', () => {
     const onSelect = vi.fn();
     renderOrgConnections(onSelect, { seedOrgs: [connectedOrg], selectedAlias: 'prod-org' });
 
-    const selected = await screen.findByRole('button', { name: 'prod-org selected' });
+    const table = await screen.findByRole('table', { name: 'Authenticated Salesforce orgs' });
+    const selected = within(table).getByRole('button', { name: 'prod-org selected' });
     expect(selected).toBeDisabled();
     await userEvent.click(selected);
     expect(onSelect).not.toHaveBeenCalled();
@@ -560,16 +561,43 @@ describe('OrgConnections connect wizard', () => {
     vi.mocked(api.orgs).mockResolvedValue([connectedOrg]);
     const { onRemoveOrg } = renderOrgConnections();
 
-    expect(await screen.findByRole('table', { name: 'Authenticated Salesforce orgs' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Hide prod-org' }));
+    const table = await screen.findByRole('table', { name: 'Authenticated Salesforce orgs' });
+    await userEvent.click(within(table).getByRole('button', { name: 'Hide prod-org' }));
 
-    expect(screen.getByText('Hide from DCAT?')).toBeInTheDocument();
+    expect(within(table).getByText('Hide from DCAT?')).toBeInTheDocument();
     expect(onRemoveOrg).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm hide prod-org' }));
+    await userEvent.click(within(table).getByRole('button', { name: 'Confirm hide prod-org' }));
 
     expect(onRemoveOrg).toHaveBeenCalledWith('prod-org');
     expect(await screen.findByText(/hidden from DCAT only/)).toBeInTheDocument();
+  });
+
+  it('keeps keyboard focus inside the row when the hide confirmation swaps buttons', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    vi.mocked(api.orgs).mockResolvedValue([connectedOrg]);
+    renderOrgConnections();
+
+    const table = await screen.findByRole('table', { name: 'Authenticated Salesforce orgs' });
+    const hide = within(table).getByRole('button', { name: 'Hide prod-org' });
+    hide.focus();
+    await userEvent.click(hide);
+
+    // The Hide button unmounted; focus must land on a Confirm button (the
+    // phone card and desktop row both render one; jsdom has no layout to
+    // tell them apart, so either copy having focus proves the rescue ran).
+    const confirms = screen.getAllByRole('button', { name: 'Confirm hide prod-org' });
+    await vi.waitFor(() => expect(confirms).toContain(document.activeElement));
+
+    await userEvent.click(within(table).getByRole('button', { name: 'Cancel remove prod-org' }));
+    const hides = screen.getAllByRole('button', { name: 'Hide prod-org' });
+    await vi.waitFor(() => expect(hides).toContain(document.activeElement));
+
+    await userEvent.click(within(table).getByRole('button', { name: 'Hide prod-org' }));
+    await userEvent.click(within(table).getByRole('button', { name: 'Confirm hide prod-org' }));
+    // The row is gone; focus lands on the removal notice instead of <body>.
+    const notice = await screen.findByText(/hidden from DCAT only/);
+    await vi.waitFor(() => expect(notice).toHaveFocus());
   });
 
   it('shows and restores removed orgs without touching Salesforce CLI auth', async () => {
@@ -582,8 +610,8 @@ describe('OrgConnections connect wizard', () => {
 
     await userEvent.click(showRemoved);
 
-    expect(await screen.findByRole('table', { name: 'Orgs hidden from DCAT' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Restore prod-org' }));
+    const hiddenTable = await screen.findByRole('table', { name: 'Orgs hidden from DCAT' });
+    await userEvent.click(within(hiddenTable).getByRole('button', { name: 'Restore prod-org' }));
 
     expect(onRestoreOrg).toHaveBeenCalledWith('prod-org');
     expect(await screen.findByText(/visible in DCAT again/)).toBeInTheDocument();
@@ -600,9 +628,9 @@ describe('OrgConnections connect wizard', () => {
     vi.mocked(api.orgs).mockResolvedValue([demoOrg, connectedOrg]);
     renderOrgConnections();
 
-    expect(await screen.findByRole('table', { name: 'Authenticated Salesforce orgs' })).toBeInTheDocument();
-    expect(screen.queryByText('demo-uat')).not.toBeInTheDocument();
-    expect(screen.getByText('prod-org')).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Authenticated Salesforce orgs' });
+    expect(within(table).queryByText('demo-uat')).not.toBeInTheDocument();
+    expect(within(table).getByText('prod-org')).toBeInTheDocument();
   });
 
   it('does not write a connect result into the new mode cache after a mode switch', async () => {

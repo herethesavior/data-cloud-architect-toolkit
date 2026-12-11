@@ -16,7 +16,7 @@ describe('HelpPage', () => {
     const onNavigate = vi.fn();
     render(<HelpPage onNavigate={onNavigate} />);
 
-    expect(screen.getByRole('heading', { name: 'Help & documentation' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Help', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Start here' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('What do I need to get started?')).toBeInTheDocument();
     expect(screen.getByText('What do I use after Hypercare?')).toBeInTheDocument();

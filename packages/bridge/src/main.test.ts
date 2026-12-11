@@ -28,7 +28,11 @@ import { BRIDGE_VERSION } from './version.ts';
 describe('@dcat-toolkit/bridge CLI', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    fs.readFile.mockResolvedValue('');
+    // Default fake fs: a successful wx write is immediately readable as the
+    // writer's pid, matching real fs.promises semantics for the lock file.
+    fs.readFile.mockImplementation(async (path: unknown) =>
+      String(path).includes('bridge.lock') ? String(process.pid) : '');
+    fs.writeFile.mockImplementation(async (_path: string, _data: string, _options: unknown) => {});
   });
 
   afterEach(() => {
@@ -72,11 +76,14 @@ describe('@dcat-toolkit/bridge CLI', () => {
   });
 
   it('restarts from saved pairing without asking for a code or credentials', async () => {
-    fs.readFile.mockResolvedValue(JSON.stringify({
-      relayUrl: 'https://dcat.example',
-      token: 'agent-token-1234567890',
-      version: '0.1.0',
-    }));
+    fs.readFile.mockImplementation(async (path: unknown) =>
+      String(path).includes('bridge.lock')
+        ? String(process.pid)
+        : JSON.stringify({
+          relayUrl: 'https://dcat.example',
+          token: 'agent-token-1234567890',
+          version: '0.1.0',
+        }));
 
     await main(['start']);
 
@@ -109,6 +116,98 @@ describe('@dcat-toolkit/bridge CLI', () => {
     }
   });
 
+  it('refuses to steal a lock whose holder has not written its pid yet', async () => {
+    // A concurrent starter creates the lock file before its pid lands in it.
+    // An empty read in that window must not be treated as a stale lock:
+    // unlinking it would let both starters proceed.
+    const { spawn } = await import('node:child_process');
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+    try {
+      let reads = 0;
+      fs.readFile.mockImplementation(async (path: unknown) => {
+        if (String(path).includes('bridge.lock')) {
+          reads += 1;
+          return reads <= 2 ? '' : String(holder.pid);
+        }
+        return JSON.stringify({
+          relayUrl: 'https://dcat.example',
+          token: 'agent-token-1234567890',
+          version: '0.1.0',
+        });
+      });
+      let lockCreated = false;
+      fs.writeFile.mockImplementation(async (path: unknown, _data: unknown, options: unknown) => {
+        if (String(path).includes('bridge.lock') && (options as { flag?: string })?.flag === 'wx') {
+          if (!lockCreated) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+          lockCreated = true;
+        }
+      });
+
+      await expect(main(['start'])).rejects.toThrow('already running');
+      expect(runBridge).not.toHaveBeenCalled();
+      expect(fs.unlink).not.toHaveBeenCalledWith(expect.stringContaining('bridge.lock'));
+    } finally {
+      holder.kill();
+      fs.writeFile.mockReset();
+      fs.writeFile.mockImplementation(async (_path: string, _data: string, _options: unknown) => {});
+      fs.readFile.mockResolvedValue('');
+    }
+  });
+
+  it('reclaims a lock file left empty by a starter killed mid-create', async () => {
+    // A starter killed between wx-create and pid-write leaves an empty file
+    // forever. Waiting must not become a permanent brick: after the grace
+    // window the empty lock is treated as abandoned and reclaimed.
+    let lockContent = '';
+    fs.readFile.mockImplementation(async (path: unknown) => {
+      if (String(path).includes('bridge.lock')) return lockContent;
+      return JSON.stringify({
+        relayUrl: 'https://dcat.example',
+        token: 'agent-token-1234567890',
+        version: '0.1.0',
+      });
+    });
+    let lockAttempts = 0;
+    fs.writeFile.mockImplementation(async (path: unknown, data: unknown, options: unknown) => {
+      if (String(path).includes('bridge.lock') && (options as { flag?: string })?.flag === 'wx') {
+        lockAttempts += 1;
+        if (lockAttempts === 1) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+        lockContent = String(data);
+      }
+    });
+
+    await main(['start']);
+
+    expect(runBridge).toHaveBeenCalled();
+    expect(fs.unlink).toHaveBeenCalledWith(expect.stringContaining('bridge.lock'));
+  }, 15_000);
+
+  it('refuses to run when the lock path no longer names this process after create', async () => {
+    // Late-writer race: this starter's wx write landed on an inode another
+    // starter already unlinked and replaced. The path now names that other
+    // pid, so post-write verification must abort instead of double-running.
+    let replaced = false;
+    fs.readFile.mockImplementation(async (path: unknown) => {
+      if (String(path).includes('bridge.lock')) return replaced ? '424242' : '';
+      return JSON.stringify({
+        relayUrl: 'https://dcat.example',
+        token: 'agent-token-1234567890',
+        version: '0.1.0',
+      });
+    });
+    let lockAttempts = 0;
+    fs.writeFile.mockImplementation(async (path: unknown, _data: unknown, options: unknown) => {
+      if (String(path).includes('bridge.lock') && (options as { flag?: string })?.flag === 'wx') {
+        lockAttempts += 1;
+        if (lockAttempts === 1) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+        replaced = true;
+      }
+    });
+
+    await expect(main(['start'])).rejects.toThrow('already running');
+    expect(runBridge).not.toHaveBeenCalled();
+  }, 15_000);
+
   it('takes over the lock from its named predecessor during an update handoff', async () => {
     const { spawn } = await import('node:child_process');
     const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
@@ -118,8 +217,9 @@ describe('@dcat-toolkit/bridge CLI', () => {
       // exactly that pid instead of refusing to start.
       vi.stubEnv('DCAT_BRIDGE_HANDOFF_FROM', String(holder.pid));
       vi.stubEnv('DCAT_BRIDGE_READY_SENTINEL', '/home/test/.dcat/.update-ready-test');
+      let lockContent = `${holder.pid}\n`;
       fs.readFile.mockImplementation(async (path: unknown) => {
-        if (String(path).includes('bridge.lock')) return `${holder.pid}\n`;
+        if (String(path).includes('bridge.lock')) return lockContent;
         return JSON.stringify({
           relayUrl: 'https://dcat.example',
           token: 'agent-token-1234567890',
@@ -127,10 +227,11 @@ describe('@dcat-toolkit/bridge CLI', () => {
         });
       });
       let lockAttempts = 0;
-      fs.writeFile.mockImplementation(async (path: unknown, _data: unknown, options: unknown) => {
+      fs.writeFile.mockImplementation(async (path: unknown, data: unknown, options: unknown) => {
         if (String(path).includes('bridge.lock') && (options as { flag?: string })?.flag === 'wx') {
           lockAttempts += 1;
           if (lockAttempts === 1) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+          lockContent = String(data);
         }
       });
 
@@ -165,11 +266,14 @@ describe('@dcat-toolkit/bridge CLI', () => {
 
   it('accepts a quiet log level from the environment', async () => {
     vi.stubEnv('DCAT_BRIDGE_LOG_LEVEL', 'quiet');
-    fs.readFile.mockResolvedValue(JSON.stringify({
-      relayUrl: 'https://dcat.example',
-      token: 'agent-token-1234567890',
-      version: '0.1.9',
-    }));
+    fs.readFile.mockImplementation(async (path: unknown) =>
+      String(path).includes('bridge.lock')
+        ? String(process.pid)
+        : JSON.stringify({
+          relayUrl: 'https://dcat.example',
+          token: 'agent-token-1234567890',
+          version: '0.1.9',
+        }));
 
     await main(['start']);
 
@@ -179,11 +283,14 @@ describe('@dcat-toolkit/bridge CLI', () => {
   it('prints formatted startup lines and shares the console sink with the bridge', async () => {
     vi.stubEnv('NO_COLOR', '1');
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    fs.readFile.mockResolvedValue(JSON.stringify({
-      relayUrl: 'https://dcat.example',
-      token: 'agent-token-1234567890',
-      version: '0.1.9',
-    }));
+    fs.readFile.mockImplementation(async (path: unknown) =>
+      String(path).includes('bridge.lock')
+        ? String(process.pid)
+        : JSON.stringify({
+          relayUrl: 'https://dcat.example',
+          token: 'agent-token-1234567890',
+          version: '0.1.9',
+        }));
 
     await main(['start']);
 
@@ -199,11 +306,14 @@ describe('@dcat-toolkit/bridge CLI', () => {
   it('forces colored startup lines and forwards color to the bridge when requested', async () => {
     vi.stubEnv('FORCE_COLOR', '1');
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    fs.readFile.mockResolvedValue(JSON.stringify({
-      relayUrl: 'https://dcat.example',
-      token: 'agent-token-1234567890',
-      version: '0.1.9',
-    }));
+    fs.readFile.mockImplementation(async (path: unknown) =>
+      String(path).includes('bridge.lock')
+        ? String(process.pid)
+        : JSON.stringify({
+          relayUrl: 'https://dcat.example',
+          token: 'agent-token-1234567890',
+          version: '0.1.9',
+        }));
 
     await main(['start', '--color']);
 
@@ -216,11 +326,14 @@ describe('@dcat-toolkit/bridge CLI', () => {
 
   it('honors --no-color over a forced-color environment for the bridge', async () => {
     vi.stubEnv('FORCE_COLOR', '1');
-    fs.readFile.mockResolvedValue(JSON.stringify({
-      relayUrl: 'https://dcat.example',
-      token: 'agent-token-1234567890',
-      version: '0.1.9',
-    }));
+    fs.readFile.mockImplementation(async (path: unknown) =>
+      String(path).includes('bridge.lock')
+        ? String(process.pid)
+        : JSON.stringify({
+          relayUrl: 'https://dcat.example',
+          token: 'agent-token-1234567890',
+          version: '0.1.9',
+        }));
 
     await main(['start', '--no-color']);
 

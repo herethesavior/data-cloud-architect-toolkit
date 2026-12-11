@@ -249,14 +249,14 @@ test('menu links use real paths and browser history restores the right view', as
 
   await page.goBack();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
 
   await page.goForward();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/dlos');
   await expect(page.locator('h1')).toHaveText('DLO Explorer');
 
   await page.goto('/does-not-exist');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await expect.poll(() => new URL(page.url()).pathname).toBe('/');
 
   // Legacy `#page` bookmarks are accepted once and normalized to a real path.
@@ -486,7 +486,7 @@ test('switching demo to live keeps the header height stable and freshness in a c
   await expect(page.getByText('Sample inventory')).toBeVisible();
 
   const header = page.locator('header');
-  const titleBlock = header.locator('h1').locator('..');
+  const titleBlock = header.locator('.app-header-identity [title]').locator('..');
   const titleHeight = () => titleBlock.evaluate((element) => element.getBoundingClientRect().height);
   const demoTitleHeight = await titleHeight();
   await expect(header.getByText(/^Updated /)).toHaveCount(0);
@@ -890,7 +890,9 @@ test('switching to live shows an org-check skeleton while the org list is pendin
 
   const status = page.getByRole('status').filter({ hasText: 'Checking for Salesforce orgs...' });
   await expect(status).toBeVisible();
-  await expect(page.locator('#main-content').getByText('No org selected')).toHaveCount(0);
+  // The idle no-org copy must be gone while checking (the sr-only h1 with
+  // the same words is the page heading, not the idle state).
+  await expect(page.locator('#main-content').getByText('Choose an authenticated Salesforce org')).toHaveCount(0);
   await expect(page.locator('#main-content').getByRole('button', { name: 'Select an org' })).toHaveCount(0);
   await expect(page.locator('#main-content').getByRole('button', { name: 'Use demo mode' })).toHaveCount(0);
   await expect(page.getByLabel('Selected organization')).toContainText('Checking for orgs...');
@@ -945,7 +947,7 @@ test('switching live orgs replaces cached metadata instead of showing the previo
   await page.getByLabel('Selected organization').selectOption('sandbox-org');
 
   // Selecting an org returns to the Dashboard to establish the new context.
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await expect(page.locator('header').getByText('LIVE · SANDBOX', { exact: true })).toBeVisible();
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'DLO Explorer' }).click();
   await expect(rows.getByText('Sandbox Account')).toBeVisible();
@@ -1467,6 +1469,117 @@ test('ERD selection does not resurrect after a guard search excludes and restore
   await page.getByLabel('Find an object or field').fill('Guard_DLO_001');
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(1);
   await expect(page.getByText('Select an object in the diagram to inspect it.')).toBeVisible();
+});
+
+test('ERD guard layout does not jump when the API name pattern becomes active', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+    dataSpace: 'default',
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+
+  const drawAll = page.getByRole('button', { name: /Draw all .* anyway/ });
+  await expect(drawAll).toBeVisible();
+  // Document-relative position: focusing the guard input scrolls it into
+  // view, so viewport-relative boxes would measure the scroll, not layout.
+  // The page also settles after navigation; only a box unchanged across two
+  // reads is a fair baseline.
+  const docBox = () => page.evaluate(() => {
+    const button = Array.from(document.querySelectorAll('button'))
+      .find((b) => /Draw all .* anyway/.test(b.textContent ?? ''));
+    if (!button) return null;
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x + window.scrollX, y: rect.y + window.scrollY };
+  });
+  const stableBox = async () => {
+    let previous: { x: number; y: number } | null = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const box = await docBox();
+      if (box && previous && Math.abs(box.y - previous.y) < 0.5 && Math.abs(box.x - previous.x) < 0.5) return box;
+      previous = box;
+      await page.waitForTimeout(200);
+    }
+    throw new Error('Draw-all button position never stabilized');
+  };
+  const before = await stableBox();
+
+  // Typing the first pattern characters activates starts-with (the default),
+  // which still matches all 180 objects, so the guard stays up — but the
+  // Clear button and status line appearing must not move anything.
+  await page.locator('#erd-guard-name-pattern').fill('Guard_');
+  await expect(page.getByRole('button', { name: 'Clear' }).first()).toBeVisible();
+  await expect(page.getByText(/API name starts with “Guard_”/).first()).toBeVisible();
+
+  const after = await stableBox();
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+});
+
+test('ERD guard layout does not jump at phone width with a long API name pattern', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_With_A_Very_Long_Common_Prefix_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+    dataSpace: 'default',
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+
+  const drawAll = page.getByRole('button', { name: /Draw all .* anyway/ });
+  await expect(drawAll).toBeVisible();
+  // Document-relative, settled reads (same technique as the desktop proof):
+  // viewport-relative boxes would measure focus scroll, not layout.
+  const docBox = () => page.evaluate(() => {
+    const button = Array.from(document.querySelectorAll('button'))
+      .find((b) => /Draw all .* anyway/.test(b.textContent ?? ''));
+    if (!button) return null;
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x + window.scrollX, y: rect.y + window.scrollY };
+  });
+  const stableBox = async () => {
+    let previous: { x: number; y: number } | null = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const box = await docBox();
+      if (box && previous && Math.abs(box.y - previous.y) < 0.5 && Math.abs(box.x - previous.x) < 0.5) return box;
+      previous = box;
+      await page.waitForTimeout(200);
+    }
+    throw new Error('Draw-all button position never stabilized');
+  };
+  const before = await stableBox();
+
+  // A long pattern matching everything keeps the guard up while making the
+  // status sentence wrap at phone width. The reserved status row must
+  // absorb that without moving the panel (bounded display text + reserved
+  // two-line height).
+  await page.locator('#erd-guard-name-pattern').fill('Guard_DLO_With_A_Very_Long_Common_Prefix_');
+  await expect(page.getByText(/API name starts with/).first()).toBeVisible();
+
+  const after = await stableBox();
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
 });
 
 test('pagination keeps keyboard focus when Next disables itself at the last page', async ({ page }) => {
@@ -2210,7 +2323,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await page.locator('header').getByRole('link', { name: 'Help' }).click();
 
   await expect(page.locator('h1')).toHaveText('Help');
-  await expect(page.getByRole('heading', { name: 'Help & documentation' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quick answers' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Start here' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('What do I need to get started?')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Data Lineage Explorer' })).toBeVisible();
@@ -2434,7 +2547,7 @@ test('header stays compact and groups workspace controls', async ({ page }) => {
   await expect(header.getByText('DEMO DATA', { exact: true })).toBeVisible();
   await expect(header.getByRole('button', { name: 'Open org connection details' })).toHaveCount(0);
   await expect(header.getByRole('link', { name: 'Help' })).toContainText('Help');
-  await expect(header.locator('h1')).toHaveAttribute('title', 'Dashboard');
+  await expect(header.locator('.app-header-identity [title]')).toHaveAttribute('title', 'Dashboard');
   await expect(header.getByRole('link', { name: 'DCAT home' })).toBeHidden();
   await expect(page.locator('#desktop-sidebar').getByRole('link', { name: 'DCAT home' })).toHaveAttribute('href', '/');
 
@@ -2495,8 +2608,8 @@ test('brand mark is transparent and the header adapts across screen sizes', asyn
 
   await page.setViewportSize({ width: 768, height: 900 });
   await page.goto('/change-impact');
-  await expect(header.locator('h1')).toHaveText('Change Impact Analyzer');
-  const titleFits = await header.locator('h1').evaluate((element) => element.scrollWidth <= element.clientWidth);
+  await expect(header.locator('.app-header-identity [title]')).toHaveText('Change Impact Analyzer');
+  const titleFits = await header.locator('.app-header-identity [title]').evaluate((element) => element.scrollWidth <= element.clientWidth);
   expect(titleFits).toBe(true);
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -2656,6 +2769,8 @@ test('every screen fits a phone viewport', async ({ page }) => {
   await openDemo(page);
   await expect(page.getByRole('button', { name: 'Explore the inventory' })).toBeVisible();
 
+  for (const width of [390, 320]) {
+  await page.setViewportSize({ width, height: 844 });
   for (const name of [
     'Dashboard',
     'Org Connections',
@@ -2676,11 +2791,12 @@ test('every screen fits a phone viewport', async ({ page }) => {
   ]) {
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name }).click();
-    await expect(page.locator('h1')).toHaveText(name);
+    await expect(page.locator('h1')).toHaveText(name === 'Dashboard' ? /Your Data 360 model/ : name);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
-    expect(overflow, `horizontal overflow on ${name}`).toBeLessThanOrEqual(1);
+    expect(overflow, `horizontal overflow on ${name} at ${width}px`).toBeLessThanOrEqual(1);
+  }
   }
 });
 
@@ -2690,7 +2806,7 @@ test('about page shows the story and a stable, navigable full-screen deck', asyn
 
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'About DCAT' }).click();
   await expect(page.locator('h1')).toHaveText('About DCAT');
-  await expect(page.getByRole('heading', { name: 'About DCAT', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'About DCAT', level: 1 })).toBeVisible();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/about');
   await expect(page.getByRole('navigation', { name: 'Chapters' }).getByRole('button')).toHaveCount(14);
   await expect(page.getByRole('navigation', { name: 'Chapters' }).getByRole('button', { name: /07 Handover/ })).toBeVisible();
@@ -3277,7 +3393,7 @@ test('browser history during a live org switch keeps the selected context', asyn
   const rows = page.getByRole('table', { name: 'DLO Explorer results' });
   await expect(rows.getByText('Production Account')).toBeVisible();
   await page.getByLabel('Selected organization').selectOption('sandbox-org');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
 
   await page.goBack();
   await expect(page.locator('h1')).toHaveText('DLO Explorer');
@@ -3285,7 +3401,7 @@ test('browser history during a live org switch keeps the selected context', asyn
   await expect(rows.getByText('Production Account')).toHaveCount(0);
 
   await page.goForward();
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await expect(page.getByText('Sandbox Account')).toHaveCount(0);
 });
 
