@@ -68,8 +68,12 @@ by release train rather than by individual unpublished versions.
   stops Reset view resurrecting hidden-node positions, uses bridge-computer
   copy in the hosted build, and stops another tab resurrecting cleared
   cached metadata. Publish workflows now pin actions to the same SHAs as CI
-  and do not persist checkout credentials; `npm audit` is clean (lockfile
-  updates within existing ranges).
+  and do not persist checkout credentials. (A lockfile-only `npm audit fix`
+  was evaluated and reverted: the Windows-generated lock omits a Linux-only
+  optional package and breaks `npm ci` in CI; the remaining findings —
+  a low-severity minimatch advisory in production transitives and
+  dev-only ws/miniflare/wrangler advisories — are left to Dependabot's
+  weekly bumps, which generate the lockfile on GitHub.)
 
 ### Changed
 
