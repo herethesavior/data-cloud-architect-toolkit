@@ -890,7 +890,9 @@ test('switching to live shows an org-check skeleton while the org list is pendin
 
   const status = page.getByRole('status').filter({ hasText: 'Checking for Salesforce orgs...' });
   await expect(status).toBeVisible();
-  await expect(page.locator('#main-content').getByText('No org selected')).toHaveCount(0);
+  // The idle no-org copy must be gone while checking (the sr-only h1 with
+  // the same words is the page heading, not the idle state).
+  await expect(page.locator('#main-content').getByText('Choose an authenticated Salesforce org')).toHaveCount(0);
   await expect(page.locator('#main-content').getByRole('button', { name: 'Select an org' })).toHaveCount(0);
   await expect(page.locator('#main-content').getByRole('button', { name: 'Use demo mode' })).toHaveCount(0);
   await expect(page.getByLabel('Selected organization')).toContainText('Checking for orgs...');
