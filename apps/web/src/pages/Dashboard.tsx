@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { MouseEvent } from 'react';
+import { INVENTORY_PATH_FAMILIES } from '@dcat/core';
 import type { ResourceFamily, RetrievalStatus } from '@dcat/core';
 import { downloadTextFile, exportCsvTable, exportInventoryJson, exportInventoryMarkdown } from '@dcat/exporters';
 import { pagePath } from '../navigation.ts';
@@ -57,6 +58,29 @@ function humanize(value: string): string {
   if (acronyms[value]) return acronyms[value];
   return value.replace(/[-_]/g, ' ').replace(/\b\w/g, (character) => character.toUpperCase());
 }
+
+/**
+ * Display metadata per inventory family. The step order itself comes from
+ * `INVENTORY_PATH_FAMILIES` (`@dcat/core`), the same list the discovery
+ * engine uses as its loading priority, so the path shown here always
+ * matches the order families load in.
+ */
+const FLOW_STEP_META: Record<ResourceFamily, { label: string; icon: IconName; page: Page; tab?: string }> = {
+  'data-spaces': { label: 'Data Spaces', icon: 'layers', page: 'data-spaces' },
+  'data-streams': { label: 'Data Streams', icon: 'stream', page: 'data-streams' },
+  dlos: { label: 'Data Lake Objects', icon: 'database', page: 'dlos' },
+  mappings: { label: 'Mappings', icon: 'route', page: 'mappings' },
+  dmos: { label: 'Data Model Objects', icon: 'cube', page: 'dmos' },
+  'data-transforms': { label: 'Data Transforms', icon: 'sparkles', page: 'data-transforms' },
+  'identity-resolutions': { label: 'Identity', icon: 'graph', page: 'audiences', tab: 'identity' },
+  'data-graphs': { label: 'Data Graphs', icon: 'graph', page: 'audiences', tab: 'graphs' },
+  'data-actions': { label: 'Data Actions', icon: 'sparkles', page: 'audiences', tab: 'actions' },
+  'data-action-targets': { label: 'Action Targets', icon: 'plug', page: 'audiences', tab: 'action-targets' },
+  'calculated-insights': { label: 'Insights', icon: 'sparkles', page: 'audiences', tab: 'insights' },
+  segments: { label: 'Segments', icon: 'layers', page: 'audiences', tab: 'segments' },
+  activations: { label: 'Activations', icon: 'stream', page: 'audiences', tab: 'activations' },
+  'activation-targets': { label: 'Targets', icon: 'plug', page: 'audiences', tab: 'targets' },
+};
 
 export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
   const query = useInventory(context);
@@ -125,22 +149,26 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           family: ResourceFamily,
           loaded: number,
         ): string => snapshotCountLabel(inventory, family, loaded);
-        const flowSteps: { label: string; value: string; icon: IconName; page: Page; tab?: string }[] = [
-          { label: 'Data Spaces', value: familyCount('data-spaces', inventory.dataSpaces.length), icon: 'layers', page: 'data-spaces' },
-          { label: 'Data Streams', value: familyCount('data-streams', inventory.dataStreams.length), icon: 'stream', page: 'data-streams' },
-          { label: 'Data Lake Objects', value: familyCount('dlos', inventory.dlos.length), icon: 'database', page: 'dlos' },
-          { label: 'Mappings', value: familyCount('mappings', inventory.mappings.length), icon: 'route', page: 'mappings' },
-          { label: 'Data Model Objects', value: familyCount('dmos', inventory.dmos.length), icon: 'cube', page: 'dmos' },
-          { label: 'Data Transforms', value: familyCount('data-transforms', inventory.dataTransforms.length), icon: 'sparkles', page: 'data-transforms' },
-          { label: 'Identity', value: familyCount('identity-resolutions', (inventory.identityResolutions ?? []).length), icon: 'graph', page: 'audiences', tab: 'identity' },
-          { label: 'Data Graphs', value: familyCount('data-graphs', (inventory.dataGraphs ?? []).length), icon: 'graph', page: 'audiences', tab: 'graphs' },
-          { label: 'Data Actions', value: familyCount('data-actions', (inventory.dataActions ?? []).length), icon: 'sparkles', page: 'audiences', tab: 'actions' },
-          { label: 'Action Targets', value: familyCount('data-action-targets', (inventory.dataActionTargets ?? []).length), icon: 'plug', page: 'audiences', tab: 'action-targets' },
-          { label: 'Insights', value: familyCount('calculated-insights', (inventory.calculatedInsights ?? []).length), icon: 'sparkles', page: 'audiences', tab: 'insights' },
-          { label: 'Segments', value: familyCount('segments', (inventory.segments ?? []).length), icon: 'layers', page: 'audiences', tab: 'segments' },
-          { label: 'Activations', value: familyCount('activations', (inventory.activations ?? []).length), icon: 'stream', page: 'audiences', tab: 'activations' },
-          { label: 'Targets', value: familyCount('activation-targets', (inventory.activationTargets ?? []).length), icon: 'plug', page: 'audiences', tab: 'targets' },
-        ];
+        const flowStepCounts: Record<ResourceFamily, number> = {
+          'data-spaces': (inventory.dataSpaces ?? []).length,
+          'data-streams': (inventory.dataStreams ?? []).length,
+          dlos: (inventory.dlos ?? []).length,
+          mappings: (inventory.mappings ?? []).length,
+          dmos: (inventory.dmos ?? []).length,
+          'data-transforms': (inventory.dataTransforms ?? []).length,
+          'identity-resolutions': (inventory.identityResolutions ?? []).length,
+          'data-graphs': (inventory.dataGraphs ?? []).length,
+          'data-actions': (inventory.dataActions ?? []).length,
+          'data-action-targets': (inventory.dataActionTargets ?? []).length,
+          'calculated-insights': (inventory.calculatedInsights ?? []).length,
+          segments: (inventory.segments ?? []).length,
+          activations: (inventory.activations ?? []).length,
+          'activation-targets': (inventory.activationTargets ?? []).length,
+        };
+        const flowSteps = INVENTORY_PATH_FAMILIES.map((family) => ({
+          ...FLOW_STEP_META[family],
+          value: familyCount(family, flowStepCounts[family]),
+        }));
         const openStepTab = (event: MouseEvent<HTMLAnchorElement>, page: Page, tab: string) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
           event.preventDefault();

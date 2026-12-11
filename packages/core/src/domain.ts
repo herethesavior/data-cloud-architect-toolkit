@@ -1,39 +1,50 @@
 import { z } from 'zod';
 import { apiVersionStatusSchema } from './compatibility.ts';
 
-export const RESOURCE_FAMILIES = [
+/**
+ * The inventory path: the order data flows through an org, as shown on the
+ * Dashboard. This order is also the loading priority — when CLI lanes are
+ * contended, earlier families start first (see `progressive.ts`, which
+ * derives its core and optional selections from this list). Reordering
+ * entries here reorders loading starts and path-shaped listings together;
+ * it does not change any family's measured page size or lane counts.
+ */
+export const INVENTORY_PATH_FAMILIES = [
   'data-spaces',
-  'dlos',
-  'dmos',
-  'mappings',
   'data-streams',
+  'dlos',
+  'mappings',
+  'dmos',
   'data-transforms',
-  'calculated-insights',
-  'segments',
-  'activations',
-  'activation-targets',
   'identity-resolutions',
   'data-graphs',
   'data-actions',
   'data-action-targets',
+  'calculated-insights',
+  'segments',
+  'activations',
+  'activation-targets',
 ] as const;
 
-export type ResourceFamily = (typeof RESOURCE_FAMILIES)[number];
+export const RESOURCE_FAMILIES = INVENTORY_PATH_FAMILIES;
+
+export type ResourceFamily = (typeof INVENTORY_PATH_FAMILIES)[number];
 
 /**
  * Optional families load after the core families, never hold up the core
  * "done" state, and stay quiet when an org cannot provide them. They can be
- * switched off in Settings (see `dcat.optionalFamilies`).
+ * switched off in Settings (see `dcat.optionalFamilies`). Listed in
+ * inventory-path order (see `INVENTORY_PATH_FAMILIES`).
  */
 export const OPTIONAL_FAMILIES = [
-  'calculated-insights',
-  'segments',
-  'activations',
-  'activation-targets',
   'identity-resolutions',
   'data-graphs',
   'data-actions',
   'data-action-targets',
+  'calculated-insights',
+  'segments',
+  'activations',
+  'activation-targets',
 ] as const;
 
 export type OptionalFamily = (typeof OPTIONAL_FAMILIES)[number];

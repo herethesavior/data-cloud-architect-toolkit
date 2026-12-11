@@ -2390,4 +2390,87 @@ describe('progressive discovery', () => {
     }
     expect(progressiveSnapshot(state).progress?.state).toBe('complete');
   });
+
+  it('starts the core family pages in inventory-path order without serialising the tick', async () => {
+    const spacesPath = `${base}/data-spaces?limit=100`;
+    const streamsPath = `${base}/data-streams?limit=10`;
+    // Inventory path core order (mappings sit between DLOs and DMOs in the
+    // path but are per-DMO lookups, so they cannot start before DMOs exist;
+    // they drain right after this tick's core pages, as before).
+    const coreFirstPages = [spacesPath, streamsPath, dloPath, dmoPath, transformPath];
+    const fixturesByPath: Record<string, string> = {
+      [spacesPath]: dataSpacesJson,
+      [streamsPath]: dataStreamsJson,
+      [dloPath]: pagedDlos()[dloPath]!,
+      [dmoPath]: dmosJson,
+      [transformPath]: dataTransformsJson,
+    };
+    const cli = fakeCli();
+    const inner = cli.restGet.bind(cli);
+    const started: string[] = [];
+    const resolvers = new Map<string, (value: string) => void>();
+    cli.restGet = async (alias, path, options) => {
+      if (coreFirstPages.includes(path)) {
+        started.push(path);
+        return new Promise<string>((resolve) => { resolvers.set(path, resolve); });
+      }
+      return inner(alias, path, options);
+    };
+    const pending = createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    // Every core start is issued, in inventory-path order, while none of the
+    // pages has resolved: priority orders concurrent starts, it does not
+    // serialise them or change the measured first-page sizes above.
+    await vi.waitFor(() => expect(started).toEqual(coreFirstPages));
+    for (const path of coreFirstPages) resolvers.get(path)!(fixturesByPath[path]!);
+    await pending;
+    expect(started).toEqual(coreFirstPages);
+  });
+
+  it('starts optional families in inventory-path order only after the core settles', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+
+    const optionalFirstPaths = [
+      buildIdentityResolutionPath('65.0', null),
+      buildDataGraphMetadataPath('65.0', 'default'),
+      buildDataActionPath('65.0', 'default'),
+      buildDataActionTargetPath('65.0'),
+      `${base}/calculated-insights?batchSize=50&offset=0`,
+      buildSegmentPath('65.0', 'default'),
+      buildActivationPath('65.0', null),
+      buildActivationTargetPath('65.0'),
+    ];
+    const positions = optionalFirstPaths.map((path) => cli.calls.indexOf(path));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    // No optional chain starts before the last core DLO page has been fetched.
+    const lastDloPage = `${dloPath}&pageToken=20`;
+    expect(cli.calls.indexOf(lastDloPage)).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...positions)).toBeGreaterThan(cli.calls.lastIndexOf(lastDloPage));
+  });
+
+  it('starts a scoped family refresh in inventory-path order', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+
+    const callsBefore = cli.calls.length;
+    restartProgressiveDiscovery(state, ['dlos', 'mappings', 'data-streams', 'dmos']);
+    await advanceProgressiveDiscovery(state);
+    const scopedCalls = cli.calls.slice(callsBefore);
+
+    const streamsIndex = scopedCalls.indexOf(`${base}/data-streams?limit=10`);
+    const dloIndex = scopedCalls.indexOf(dloPath);
+    const dmoIndex = scopedCalls.indexOf(dmoPath);
+    expect(streamsIndex).toBeGreaterThanOrEqual(0);
+    expect(dloIndex).toBeGreaterThanOrEqual(0);
+    expect(dmoIndex).toBeGreaterThanOrEqual(0);
+    expect(streamsIndex).toBeLessThan(dloIndex);
+    expect(dloIndex).toBeLessThan(dmoIndex);
+    // Mappings stay per-DMO lookups in the same advance: the first mapping
+    // page starts only after the first restarted DMO page has landed.
+    const mappingIndex = scopedCalls.indexOf(buildMappingPath(dmoNames[0]!, '65.0', 'default'));
+    expect(mappingIndex).toBeGreaterThan(dmoIndex);
+  });
 });

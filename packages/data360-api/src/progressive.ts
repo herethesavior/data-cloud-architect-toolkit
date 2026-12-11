@@ -15,7 +15,7 @@ import type {
   RetrievalStatus,
   RetrievalWarning,
 } from '@dcat/core';
-import { DISCOVERY_ACTIVITY_PHASES, OPTIONAL_FAMILIES, RESOURCE_FAMILIES, countGapTolerance, isOptionalFamily } from '@dcat/core';
+import { DISCOVERY_ACTIVITY_PHASES, INVENTORY_PATH_FAMILIES, OPTIONAL_FAMILIES, RESOURCE_FAMILIES, countGapTolerance, isOptionalFamily } from '@dcat/core';
 import type { OptionalFamily } from '@dcat/core';
 import { safeErrorMessage } from '@dcat/salesforce-cli';
 import {
@@ -106,15 +106,37 @@ import {
 } from './pagination.ts';
 import { describeApiVersionResult, resolveApiVersion, type ResolvedApiVersion } from './versions.ts';
 
-/** The five core families. Optional families (OPTIONAL_FAMILIES) load after these settle. */
-const NON_MAPPING_FAMILIES = [
+/**
+ * The five core families, selected in inventory-path order
+ * (`INVENTORY_PATH_FAMILIES` in `@dcat/core` — the Dashboard path order).
+ * The array order is the start priority: `advanceProgressiveDiscovery`
+ * issues one page per active family per tick through `Promise.all`, so when
+ * the CLI layer's shared lanes are contended, earlier path steps enqueue
+ * first. It changes start order only — page sizes, lane counts and drain
+ * caps below are the measured values and stay as they are.
+ *
+ * `mappings` sits between `dlos` and `dmos` in the path but cannot be a
+ * core cursor: mapping lookups are per-DMO and need DMO names that exist
+ * only after DMO pages land. Their drain runs after each tick's core pages
+ * (the earliest point they can start) and before relationship/optional
+ * work, as before. Optional families (OPTIONAL_FAMILIES) load after these
+ * settle, selected in inventory-path order via `OPTIONAL_LOADING_ORDER`.
+ */
+type NonMappingFamily = 'data-spaces' | 'data-streams' | 'dlos' | 'dmos' | 'data-transforms';
+const NON_MAPPING_FAMILY_SET: ReadonlySet<string> = new Set<NonMappingFamily>([
   'data-spaces',
+  'data-streams',
   'dlos',
   'dmos',
-  'data-streams',
   'data-transforms',
-] as const;
-type NonMappingFamily = (typeof NON_MAPPING_FAMILIES)[number];
+]);
+const NON_MAPPING_FAMILIES: readonly NonMappingFamily[] = INVENTORY_PATH_FAMILIES.filter(
+  (family): family is NonMappingFamily => NON_MAPPING_FAMILY_SET.has(family),
+);
+/** Optional families in inventory-path order: the drain's selection priority. */
+const OPTIONAL_LOADING_ORDER: readonly OptionalFamily[] = INVENTORY_PATH_FAMILIES.filter(
+  (family): family is OptionalFamily => isOptionalFamily(family),
+);
 /** Core families plus the optional family names (some join RESOURCE_FAMILIES in later phases). */
 type AnyFamily = ResourceFamily | OptionalFamily;
 type WarningFamily = AnyFamily | 'api-versions' | typeof STREAM_ENRICHMENT_WARNING_FAMILY;
@@ -2357,7 +2379,9 @@ export async function advanceProgressiveDiscovery(
   // Families fetch concurrently (the CLI layer bounds shared reads); each
   // family commits only to its own cursor/items, progress publishes as each
   // page lands, and Promise.all preserves NON_MAPPING_FAMILIES order for the
-  // changed flags.
+  // changed flags. NON_MAPPING_FAMILIES is in inventory-path order, so the
+  // starts enqueue in path order when the CLI lanes are contended — the
+  // fetches themselves still run as one concurrent wave per tick.
   const familyResults = await Promise.all(activeFamilies.map(async (family) => {
     const result = await fetchFamilyPageWithCountRepair(state, family);
     notifyProgress(state, options);
@@ -2505,15 +2529,16 @@ export async function advanceProgressiveDiscovery(
     syncOptionalTasks(state);
     // Bounded refill drain like mappings/relationships: a lane starts the
     // next optional page as soon as one lands instead of waiting for the
-    // slowest page in a wave. Selection keeps family order, and the loop
-    // rechecks the opt-out/stop state before starting each page, so a
-    // mid-flight flip-off (which marks tasks done) starts nothing new.
+    // slowest page in a wave. Selection keeps inventory-path family order
+    // (OPTIONAL_LOADING_ORDER), and the loop rechecks the opt-out/stop state
+    // before starting each page, so a mid-flight flip-off (which marks
+    // tasks done) starts nothing new.
     const inFlight = new Map<OptionalTask, Promise<boolean>>();
     let pages = 0;
     let announced = false;
     while (!stopped() && state.options.includeOptionalFamilies) {
       while (inFlight.size < OPTIONAL_TASK_CONCURRENCY && pages + inFlight.size < OPTIONAL_DRAIN_MAX_PAGES) {
-        const next = OPTIONAL_FAMILIES.flatMap((family) =>
+        const next = OPTIONAL_LOADING_ORDER.flatMap((family) =>
           state.optionalFamilies[family].started
             ? state.optionalFamilies[family].tasks
               .filter((task) => !task.done && !task.failed && !inFlight.has(task))
