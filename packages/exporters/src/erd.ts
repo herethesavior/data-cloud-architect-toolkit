@@ -120,10 +120,17 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
     return y;
   };
 
+  const pairCounts = new Map<string, number>();
   for (const relationship of inventory.relationships) {
     const source = byApiName.get(relationship.source.trim().toLowerCase());
     const target = byApiName.get(relationship.target.trim().toLowerCase());
     if (!source || !target) continue;
+    // Parallel relationships between the same pair need distinct curves or
+    // they overdraw into one visible line.
+    const pairKey = `${source.id}->${target.id}`;
+    const parallel = pairCounts.get(pairKey) ?? 0;
+    pairCounts.set(pairKey, parallel + 1);
+    const bendScale = 1 + parallel * 0.55;
 
     const normalized = normalizeCardinality(relationship.cardinality);
     const labelParts = [relationship.label ?? relationship.certainty, relationship.status].filter(Boolean);
@@ -133,13 +140,23 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
     let labelX: number;
     let labelY: number;
 
-    if (Math.abs(source.y - target.y) < 1) {
+    if (source.id === target.id) {
+      // A self-relationship (e.g. ParentId) loops above its own box; the
+      // generic same-row curve would run straight through the node and be
+      // covered by the node rect drawn afterwards.
+      const x1 = source.x + source.width * 0.72;
+      const x2 = source.x + source.width * 0.28;
+      const y = source.y;
+      path = `M ${x1} ${y} C ${x1} ${y - 56}, ${x2} ${y - 56}, ${x2} ${y}`;
+      labelX = (x1 + x2) / 2;
+      labelY = placeLabel(label, labelX, y - 56);
+    } else if (Math.abs(source.y - target.y) < 1) {
       const forward = target.x >= source.x;
       const x1 = forward ? source.x + source.width : source.x;
       const x2 = forward ? target.x : target.x + target.width;
       const y1 = source.y + source.height / 2;
       const y2 = target.y + target.height / 2;
-      const bend = forward ? 52 : -52;
+      const bend = (forward ? 52 : -52) * bendScale;
       path = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
       labelX = (x1 + x2) / 2;
       labelY = placeLabel(label, labelX, (y1 + y2) / 2 - 10);
@@ -149,7 +166,7 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
       const y1 = downward ? source.y + source.height : source.y;
       const x2 = target.x + target.width / 2;
       const y2 = downward ? target.y : target.y + target.height;
-      const bend = downward ? 40 : -40;
+      const bend = (downward ? 40 : -40) * bendScale;
       path = `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`;
       labelX = (x1 + x2) / 2;
       labelY = placeLabel(label, labelX, (y1 + y2) / 2);
@@ -159,9 +176,10 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
       const y1 = upward ? source.y : source.y + source.height;
       const x2 = target.x + target.width / 2;
       const y2 = upward ? target.y + target.height : target.y;
-      const laneY = upward
+      const laneBase = upward
         ? (source.y + target.y + target.height) / 2
         : (source.y + source.height + target.y) / 2;
+      const laneY = laneBase + (upward ? -1 : 1) * parallel * 24;
       path = `M ${x1} ${y1} C ${x1} ${laneY}, ${x2} ${laneY}, ${x2} ${y2}`;
       labelX = (x1 + x2) / 2;
       labelY = placeLabel(label, labelX, laneY);
@@ -350,13 +368,19 @@ export function exportErdMermaid(
     const joinField = relationship.label?.trim();
     if (!source || !joinField) continue;
     const target = joinField.toLowerCase().replace(/[^a-z0-9]/g, '');
-    // An exact field-name match wins over an earlier suffix-only match.
+    if (!target) continue;
+    // Tiered like the canvas join-field matching (erdGraph.findJoinField),
+    // with exact API names ahead of exact labels: a field really named
+    // AccountId beats an earlier field whose label merely reads "Account".
     const normalizedFields = source.fields.map((candidate) => ({
       candidate,
       name: candidate.apiName.toLowerCase().replace(/[^a-z0-9]/g, ''),
+      label: (candidate.label ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''),
     }));
     const field = normalizedFields.find((entry) => entry.name === target)?.candidate
-      ?? normalizedFields.find((entry) => entry.name.endsWith(target))?.candidate;
+      ?? normalizedFields.find((entry) => entry.label === target)?.candidate
+      ?? normalizedFields.find((entry) => entry.name.endsWith(target))?.candidate
+      ?? normalizedFields.find((entry) => entry.label.endsWith(target))?.candidate;
     if (!field) continue;
     const keys = foreignKeys.get(source.apiName) ?? new Set<string>();
     keys.add(field.apiName);

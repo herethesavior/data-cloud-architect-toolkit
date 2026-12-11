@@ -1,6 +1,6 @@
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
 import { runBridge } from '../../../apps/local-connector/src/bridge.ts';
 import { createBridgeLogger, resolveBridgeLogLevel } from '../../../apps/local-connector/src/bridge-logging.ts';
@@ -32,6 +32,13 @@ const configPath = join(homedir(), '.dcat', 'bridge.json');
 const lockPath = join(homedir(), '.dcat', 'bridge.lock');
 
 const BRIDGE_ALREADY_RUNNING = 'Another DCAT bridge is already running on this computer. Stop it before starting a new one.';
+
+function handoffPredecessorPid(): number | null {
+  const sentinel = process.env.DCAT_BRIDGE_READY_SENTINEL ?? '';
+  if (!basename(sentinel).startsWith('.update-ready-')) return null;
+  const pid = Number.parseInt(process.env.DCAT_BRIDGE_HANDOFF_FROM ?? '', 10);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
 
 function pidAlive(pid: number): boolean {
   try {
@@ -65,6 +72,16 @@ async function acquireBridgeLock(): Promise<() => Promise<void>> {
     try {
       holderPid = Number.parseInt(await readFile(lockPath, 'utf8'), 10);
     } catch { /* Holder released it meanwhile; retry the create. */ }
+    // Update handoff: the spawning predecessor names itself via
+    // DCAT_BRIDGE_HANDOFF_FROM (only honored alongside its own ready
+    // sentinel). Stealing from exactly that pid is what lets the
+    // replacement start while the old bridge is still alive waiting for
+    // the sentinel; any other live holder still refuses startup.
+    const handoffFrom = handoffPredecessorPid();
+    if (handoffFrom !== null && holderPid === handoffFrom) {
+      await unlink(lockPath).catch(() => undefined);
+      continue;
+    }
     if (Number.isInteger(holderPid) && holderPid !== process.pid && pidAlive(holderPid)) {
       throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING);
     }

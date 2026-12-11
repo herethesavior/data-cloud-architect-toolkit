@@ -529,11 +529,12 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
               />
             ) : (
               <>
+                <div className="md:hidden">
                 <PaginatedList
                   items={streams}
                   pageSize={100}
                   getKey={streamRowKey}
-                  container={(children) => <div className="grid gap-2 md:hidden">{children}</div>}
+                  container={(children) => <div className="grid gap-2">{children}</div>}
                   render={(stream) => (
                     <button
                       type="button"
@@ -555,6 +556,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
                     </button>
                   )}
                 />
+                </div>
                 <div className="panel hidden overflow-hidden md:block">
                   <DataTable
                     columns={columns}

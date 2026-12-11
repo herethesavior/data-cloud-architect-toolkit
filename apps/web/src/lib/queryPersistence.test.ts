@@ -95,14 +95,32 @@ describe('deserializePersistedClient', () => {
     expect(dropped({ ...base, warnings: [null] })).toEqual([]);
     expect(dropped({ ...base, dlos: [null] })).toEqual([]);
     expect(dropped({ ...base, dlos: [{ apiName: 'X__dll', fields: 'broken' }] })).toEqual([]);
+    const provenance = { sourceEndpoint: '/ssot/dlos', retrievedAt: '2026-01-01', apiVersion: '65.0', confidence: 'source' };
     const repaired = deserializePersistedClient(persistedWith([
       {
         queryKey: ['inventory', 'live:prod:1'],
-        state: { status: 'success', data: { ...base, dlos: [{ apiName: 'X__dll' }] } },
+        state: { status: 'success', data: { ...base, dlos: [{ apiName: 'X__dll', provenance }] } },
       },
     ]));
     const snapshot = repaired.clientState.queries[0]?.state?.data as { dlos: Array<{ fields: unknown[] }> };
     expect(snapshot.dlos[0]?.fields).toEqual([]);
+    // Rows explorers dereference unconditionally (provenance, transform
+    // input/output lists, relationship endpoints) must be present and
+    // string-shaped, or the snapshot would crash on every reload.
+    expect(dropped({ ...base, dlos: [{ apiName: 'X__dll' }] })).toEqual([]);
+    expect(dropped({ ...base, dlos: [{ apiName: 'X__dll', provenance: { retrievedAt: '2026-01-01' } }] })).toEqual([]);
+    expect(dropped({
+      ...base,
+      dataTransforms: [{ apiName: 'T', provenance, inputs: 'Account_DLO__dll' }],
+    })).toEqual([]);
+    expect(dropped({
+      ...base,
+      relationships: [{ id: 'r1', source: 'A_DMO__dlm', provenance }],
+    })).toEqual([]);
+    expect(dropped({
+      ...base,
+      capabilities: [{ family: 'dlos', status: 'available', message: 42 }],
+    })).toEqual([]);
   });
 
   it('drops org queries whose data is not an array', () => {

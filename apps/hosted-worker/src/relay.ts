@@ -20,7 +20,7 @@ import {
 } from '@dcat/core';
 import { randomToken, tokenFingerprint } from './crypto.ts';
 import { sendError, sendRouteError } from './errors.ts';
-import { RELAY_DO_PROTOCOL_VERSION, type RelayAgentSnapshot } from './relay-do.ts';
+import { boundCli, boundCompatibility, RELAY_DO_PROTOCOL_VERSION, type RelayAgentSnapshot } from './relay-do.ts';
 import { hasValidCsrf, loadSession, reloadSession, resolveSession, saveSession, sessionTtl } from './session.ts';
 import type { Env, SessionRecord } from './types.ts';
 
@@ -229,12 +229,14 @@ async function relayNameFetch(
   name: string,
   path: string,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<Response> {
   const stub = env.RELAY_DO.get(env.RELAY_DO.idFromName(name));
   return stub.fetch(new Request(`${RELAY_DO_ORIGIN}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   }));
 }
 
@@ -255,7 +257,9 @@ export interface RelayDoStatus {
 }
 
 const RELAY_DO_STATUS_TTL_MS = 60_000;
+const RELAY_DO_PROBE_TIMEOUT_MS = 2_000;
 let cachedRelayDoStatus: { checkedAt: number; status: RelayDoStatus } | null = null;
+let relayDoStatusInFlight: Promise<RelayDoStatus> | null = null;
 
 /**
  * Probe the DO class the Pages binding actually reaches. The site (Pages
@@ -268,10 +272,20 @@ export async function relayDoStatus(env: Env): Promise<RelayDoStatus> {
   if (cachedRelayDoStatus && Date.now() - cachedRelayDoStatus.checkedAt < RELAY_DO_STATUS_TTL_MS) {
     return cachedRelayDoStatus.status;
   }
+  // Single-flight like the npm version check: concurrent cold-isolate health
+  // calls share one probe, and the probe itself is deadline-bounded so a
+  // wedged DO class reports `unavailable` instead of hanging /api/health.
+  relayDoStatusInFlight ??= probeRelayDo(env).finally(() => {
+    relayDoStatusInFlight = null;
+  });
+  return relayDoStatusInFlight;
+}
+
+async function probeRelayDo(env: Env): Promise<RelayDoStatus> {
   const requiredProtocol = RELAY_DO_PROTOCOL_VERSION;
   let status: RelayDoStatus = { state: 'unavailable', protocol: null, requiredProtocol };
   try {
-    const response = await relayNameFetch(env, 'protocol-probe', '/protocol', {});
+    const response = await relayNameFetch(env, 'protocol-probe', '/protocol', {}, AbortSignal.timeout(RELAY_DO_PROBE_TIMEOUT_MS));
     if (response.status === 404) {
       // Pre-probe deployments answer "unknown operation" to every new path.
       status = { state: 'outdated', protocol: null, requiredProtocol };
@@ -292,6 +306,7 @@ export async function relayDoStatus(env: Env): Promise<RelayDoStatus> {
 /** Reset only for tests; production relies on the short cache. */
 export function resetRelayDoStatusCache(): void {
   cachedRelayDoStatus = null;
+  relayDoStatusInFlight = null;
 }
 
 async function releasePairingClaim(env: Env, code: string, fingerprint: string): Promise<void> {
@@ -459,6 +474,10 @@ export async function bridgeStatusForSession(
   const agentToken = session.relay.agentToken;
   if (!agentToken) return getBridgeUpdateStatus(session, origin);
 
+  // Start the (single-flight, cached) npm lookup now so it overlaps the
+  // state/probe reads below instead of extending the client's time budget
+  // by a cold registry fetch at the end.
+  void latestBridgeVersion();
   const { status, body } = await agentState(env, session);
   if (isInvalidAgentToken(body, status) || isExplicitlyUnpaired(body, status)) {
     return getBridgeUpdateStatus(unpairedStatusView(session), origin);
@@ -536,7 +555,9 @@ export async function queueModeChange(
       requestId: `mode-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       operation: { operation: 'mode.set', mode },
       createdAt: Date.now(),
-      expiresAt: Date.now() + 60_000,
+      // A busy bridge may not poll again until its current task finishes,
+      // which can take minutes; the queued mode change must survive that.
+      expiresAt: Date.now() + 600_000,
     });
   } catch {
     // Best-effort: the browser session already reflects the new mode.
@@ -695,8 +716,12 @@ export function relayRoutes() {
       try {
         const pairedAt = Date.now();
         const agentVersion = parsed.data.version ?? null;
-        const cli = parseCli(parsed.data.cli) ?? emptyCli();
-        const compatibility = parseCompatibility(parsed.data.compatibility);
+        // Bound bridge-supplied text before it is stored in the KV session,
+        // matching the DO ingestion bounds: an unbounded error string would
+        // otherwise be persisted and re-parsed on every later request.
+        const cli = boundCli(parseCli(parsed.data.cli) ?? emptyCli());
+        const parsedCompatibility = parseCompatibility(parsed.data.compatibility);
+        const compatibility = parsedCompatibility ? boundCompatibility(parsedCompatibility) : null;
         const initialized = await relayFetch(context.env, agentToken, '/init', {
           agentToken,
           sessionId: session.id,
@@ -936,6 +961,13 @@ export function relayRoutes() {
       const pairingCode = session.relay.pairingCode;
       if (agentToken) await revokeAgentToken(context.env, session);
       const latest = await reloadSession(context.env, session);
+      // A pairing that completed while the revocation above was in flight
+      // saved a different token: revoke that one too before clearing, or
+      // its bridge stays authorized in its DO until the session expires.
+      const latestToken = latest.relay.agentToken;
+      if (latestToken && latestToken !== agentToken) {
+        await revokeAgentToken(context.env, latest);
+      }
       const latestPairingCode = latest.relay.pairingCode;
       resetSessionRelay(latest);
       if (pairingCode) await context.env.DCAT_SESSIONS.delete(`pairing:${pairingCode}`);

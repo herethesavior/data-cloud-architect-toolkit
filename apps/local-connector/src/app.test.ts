@@ -364,7 +364,8 @@ describe('local connector API', () => {
     }
     expect(body.progress?.state).toBe('complete');
     expect(body.mode).toBe('live');
-    expect(body.apiVersion).toBe('67.0');
+    // Fixture org offers only 65.0/64.0; the recommended pin falls back.
+    expect(body.apiVersion).toBe('65.0');
     expect(body.dlos.length).toBeGreaterThan(0);
     expect(body.dmos.length).toBeGreaterThan(0);
     expect(body.dataSpaces.length).toBeGreaterThan(0);
@@ -372,7 +373,7 @@ describe('local connector API', () => {
     expect(body.capabilities.every((capability: { status: string }) => capability.status === 'available')).toBe(true);
     expect(body.warnings).toHaveLength(0);
     expect(JSON.stringify(body)).not.toContain('DISCOVERY_PENDING');
-    expect(body.dlos[0].provenance).toMatchObject({ apiVersion: '67.0', confidence: 'source' });
+    expect(body.dlos[0].provenance).toMatchObject({ apiVersion: '65.0', confidence: 'source' });
     await app.close();
   });
 
@@ -503,16 +504,16 @@ describe('local connector API', () => {
     expect(bundle.transform).toMatchObject({ apiName: 'Account_Transform', type: 'Batch' });
     expect(bundle.runs).toHaveLength(2);
     expect(bundle.schedule).toMatchObject({ cadence: 'Daily', enabled: true });
-    expect(bundle.transform.provenance).toMatchObject({ apiVersion: '67.0', confidence: 'source' });
+    expect(bundle.transform.provenance).toMatchObject({ apiVersion: '65.0', confidence: 'source' });
     expect(bundle.sections).toEqual({ detail: 'available', runHistory: 'available', schedule: 'available' });
 
     const restPaths = vi.mocked(runner.run).mock.calls
       .map(([args]) => args[3])
       .filter((path) => path?.includes('/data-transforms/'));
     expect(restPaths).toEqual(expect.arrayContaining([
-      '/services/data/v67.0/ssot/data-transforms/Account_Transform?filterGroup=Big',
-      '/services/data/v67.0/ssot/data-transforms/Account_Transform/run-history',
-      '/services/data/v67.0/ssot/data-transforms/Account_Transform/schedule',
+      '/services/data/v65.0/ssot/data-transforms/Account_Transform?filterGroup=Big',
+      '/services/data/v65.0/ssot/data-transforms/Account_Transform/run-history',
+      '/services/data/v65.0/ssot/data-transforms/Account_Transform/schedule',
     ]));
     await app.close();
   });
@@ -711,6 +712,68 @@ describe('local connector API', () => {
     await new Promise((resolve) => setTimeout(resolve, 1200));
 
     expect(restPaths.some((path) => path.includes('/ssot/data-spaces'))).toBe(false);
+    await app.close();
+  });
+
+  it('aborts transform detail CLI work when the browser disconnects', async () => {
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    let detailSignal: AbortSignal | undefined;
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api' && String(args[3] ?? '').includes('/data-transforms/Account_Transform')) {
+          detailSignal = options?.signal;
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+    const address = await app.listen({ port: 0 });
+    const controller = new AbortController();
+    const pending = fetch(`${address}/api/orgs/demo-uat/data-transforms/Account_Transform?apiVersion=65.0`, {
+      headers: localHeaders,
+      signal: controller.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(detailSignal).toBeDefined();
+    expect(detailSignal?.aborted).toBe(true);
+    await app.close();
+  });
+
+  it('aborts an org login when the browser disconnects', async () => {
+    const config = testConfig('live');
+    const inner = liveCliRunner();
+    let loginSignal: AbortSignal | undefined;
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'org' && args[1] === 'login') {
+          loginSignal = options?.signal;
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+        return inner.run(args, options);
+      },
+    };
+    const app = await buildApp({ config, runner });
+    const address = await app.listen({ port: 0 });
+    const controller = new AbortController();
+    const pending = fetch(`${address}/api/orgs/connect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dcat-token': 'phase1-test-token', ...localHeaders },
+      body: JSON.stringify({ alias: 'demo-uat' }),
+      signal: controller.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(loginSignal).toBeDefined();
+    expect(loginSignal?.aborted).toBe(true);
     await app.close();
   });
 

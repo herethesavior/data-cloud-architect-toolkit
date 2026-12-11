@@ -1,8 +1,9 @@
 const REDACTED = '[REDACTED]';
 
 const credentialKey = String.raw`(?:access[_-]?token|refresh[_-]?token|auth[_-]?token|sfdx[_-]?auth[_-]?url|auth[_-]?url|password|client[_-]?secret|api[_-]?key|id[_-]?token|session[_-]?id|token|private[_-]?key|jwt|secret)`;
-const sensitiveJsonValue = new RegExp(`("[\\w-]*?(?:${credentialKey})[\\w-]*"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"`, 'gi');
-const sensitiveAssignment = new RegExp(String.raw`(?<![\w"'])([\w-]*?(?:${credentialKey})[\w-]*\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',}\]]+)`, 'gi');
+const sensitiveJsonValue = new RegExp(`("[\\w.\\-]*?(?:${credentialKey})[\\w.\\-]*"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"`, 'gi');
+const sensitiveJsonArray = new RegExp(`("[\\w.\\-]*?(?:${credentialKey})[\\w.\\-]*"\\s*:\\s*\\[)(?:\\s*"(?:\\\\.|[^"\\\\])*",?)+\\s*(\\])`, 'gi');
+const sensitiveAssignment = new RegExp(String.raw`(?<![\w"'])([\w.\-]*?(?:${credentialKey})[\w.\-]*\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',}\]]+)`, 'gi');
 const authUrl = /\b(?:force|sf):\/\/[^\s"'<>]+/gi;
 const urlUserinfo = /(:\/\/)[^/\s"'<>@]+:[^/\s"'<>@]*@/g;
 const bearerValue = /\bBearer\s*[:=]?\s*[A-Za-z0-9._~+/=!-]{20,}/gi;
@@ -28,6 +29,7 @@ export function stripCliNotices(text: string): string {
 /** Remove credential-shaped values from any text before it is logged or returned. */
 export function redactSensitive(text: string): string {
   return text
+    .replace(sensitiveJsonArray, `$1"${REDACTED}"$2`)
     .replace(sensitiveJsonValue, `$1"${REDACTED}"`)
     .replace(sensitiveAssignment, `$1${REDACTED}`)
     .replace(authUrl, REDACTED)

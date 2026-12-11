@@ -643,6 +643,103 @@ describe('hosted bridge relay', () => {
     expect(await response.json()).toMatchObject({ error: { code: 'BRIDGE_BUSY' } });
   });
 
+  it('bounds bridge-supplied CLI and compatibility data before storing the pairing', async () => {
+    const kv = new FakeKV();
+    const env = makeTestEnv(kv);
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const supported = Array.from({ length: 500 }, (_, index) => `v${index}.0`);
+    await postJson('/api/relay/pair', {
+      code: pairing.code,
+      cli: {
+        installed: true,
+        version: 'x'.repeat(500),
+        error: `access_token=supersecretvalue ${'y'.repeat(5_000)}`,
+      },
+      compatibility: {
+        selection: { mode: 'latest' },
+        used: '67.0',
+        latest: '67.0',
+        recommended: '67.0',
+        supported,
+        verifiedAt: null,
+        probeStatus: 'available',
+      },
+    }, {}, env);
+
+    const stored = [...kv.store.values()]
+      .map((raw) => JSON.parse(raw) as { relay?: { cli?: { version?: string; error?: string }; compatibility?: { supported?: string[] } } })
+      .find((record) => record.relay?.compatibility);
+    expect(stored?.relay?.cli?.version?.length).toBeLessThanOrEqual(64);
+    expect(stored?.relay?.cli?.error?.length).toBeLessThanOrEqual(600);
+    expect(stored?.relay?.cli?.error).not.toContain('supersecretvalue');
+    expect(stored?.relay?.compatibility?.supported).toHaveLength(128);
+  });
+
+  it('revokes a token paired concurrently while an unpair is in flight', async () => {
+    const kv = new FakeKV();
+    const revoked = new Set<string>();
+    const tokenA = 'a'.repeat(43);
+    const tokenB = 'b'.repeat(43);
+    const env = makeTestEnv(kv, stubRelayDo(async (request) => {
+      const path = new URL(request.url).pathname;
+      const body = await request.clone().json() as { agentToken?: string };
+      if (path === '/unpair') {
+        revoked.add(body.agentToken ?? '');
+        // A second tab completes pairing with token B while A's revocation
+        // is still in flight: the KV session now points at B.
+        for (const [key, raw] of kv.store) {
+          if (!key.startsWith('session:')) continue;
+          const record = JSON.parse(raw) as { relay: { agentToken: string } };
+          record.relay.agentToken = tokenB;
+          kv.store.set(key, JSON.stringify(record));
+        }
+        return new Response(JSON.stringify({ paired: false }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (path === '/poll') {
+        if (revoked.has(body.agentToken ?? '')) return relayError('INVALID_AGENT_TOKEN', 'revoked', 401);
+        return new Response(JSON.stringify({ status: 'ok', tasks: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+    const session = await startSession(env);
+    const cookieSessionId = session.cookie.split('=')[1]!;
+    const record = JSON.parse(kv.store.get(`session:${cookieSessionId}`)!) as { relay: { agentToken: string | null } };
+    record.relay.agentToken = tokenA;
+    kv.store.set(`session:${cookieSessionId}`, JSON.stringify(record));
+
+    await postJson('/api/relay/unpair', {}, session.headers, env);
+
+    const poll = await app.request('/api/relay/poll', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ agentToken: tokenB, cli }),
+    }, env);
+    expect(poll.status).toBe(401);
+    expect(revoked.has(tokenB)).toBe(true);
+  });
+
+  it('keeps a hung relay probe from hanging health checks', async () => {
+    let protocolCalls = 0;
+    const env = makeTestEnv(new FakeKV(), stubRelayDo(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/protocol') {
+        protocolCalls += 1;
+        return new Promise<Response>((_resolve, reject) => {
+          request.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      }
+      return relayError('NOT_FOUND', 'unknown', 404);
+    }));
+
+    const health = await Promise.race([
+      (async () => (await (await app.request('/api/health', {}, env)).json()) as { relay?: { state?: string } })(),
+      new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('health hung')), 4_000)),
+    ]);
+    expect(health.relay?.state).toBe('unavailable');
+    expect(protocolCalls).toBe(1);
+  });
+
   it('rejects malformed agent tokens before materializing a Durable Object', async () => {
     const relayDo = new FakeRelayDO();
     const env = makeTestEnv(new FakeKV(), relayDo);
@@ -2043,5 +2140,167 @@ describe('relay chunked delivery retries', () => {
 
     expect(nextAlarm).toBeNull();
     expect(sessionMeta()).toEqual([]);
+  });
+});
+
+describe('relay slot lifecycle', () => {
+  const agentToken = 'agent-token-1234567890';
+  const sessionId = 'session-1';
+
+  function postToRelay(core: RelayDurableObjectCore, path: string, body: unknown): Promise<Response> {
+    return core.fetch(new Request(`https://relay${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+  }
+
+  async function initCore(core: RelayDurableObjectCore): Promise<void> {
+    await postToRelay(core, '/init', { agentToken, sessionId, pairedAt: Date.now(), cli });
+  }
+
+  async function queue(core: RelayDurableObjectCore, body: Record<string, unknown>): Promise<Response> {
+    return postToRelay(core, '/queue', { agentToken, sessionId, cli, ...body });
+  }
+
+  it('frees the slot after a claimed-but-cancelled task responds', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'cli.status' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    await postToRelay(core, '/cancel', { agentToken, sessionId, requestId: 'request-1' });
+    await postToRelay(core, '/respond', {
+      agentToken,
+      response: { id: 'request-1', ok: true, result: { installed: true, version: '2.0.0', error: null } },
+    });
+
+    const next = await queue(core, {
+      operation: { operation: 'org.list' },
+      requestId: 'request-2',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    expect(next.status).toBe(200);
+    expect(await next.json()).toMatchObject({ id: 'request-2', status: 'pending' });
+  });
+
+  it('frees the slot after a claimed-but-cancelled task expires unanswered', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'cli.status' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 1_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    await postToRelay(core, '/cancel', { agentToken, sessionId, requestId: 'request-1' });
+
+    const next = await queue(core, {
+      operation: { operation: 'org.list' },
+      requestId: 'request-2',
+      now: now + 5_000,
+      createdAt: now + 5_000,
+      expiresAt: now + 65_000,
+    });
+    expect(next.status).toBe(200);
+  });
+
+  it('accepts mode.set while a long claimed task is still running', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'inventory.start', alias: 'demo-uat' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 300_000,
+    });
+    // The bridge claims the task and then works for over a minute without
+    // polling, so its last-seen time is stale when the mode change arrives.
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    await postToRelay(core, '/cancel', { agentToken, sessionId, requestId: 'request-1' });
+
+    const modeSet = await queue(core, {
+      operation: { operation: 'mode.set', mode: 'demo' },
+      requestId: 'mode-1',
+      now: now + 70_000,
+      createdAt: now + 70_000,
+      expiresAt: now + 70_000 + 600_000,
+    });
+    expect(modeSet.status).toBe(200);
+
+    const claimed = await (await postToRelay(core, '/poll', { agentToken, cli, wait: false })).json() as {
+      tasks: Array<{ operation: { operation: string } }>;
+    };
+    expect(claimed.tasks[0]?.operation).toEqual({ operation: 'mode.set', mode: 'demo' });
+  });
+
+  it('delivers stored chunks after the original request deadline within a grace window', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'inventory.start', alias: 'demo-uat' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 30_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    const row = demoInventory.dlos[0]!;
+    const snapshot = {
+      ...structuredClone(demoInventory),
+      dlos: Array.from({ length: 9_000 }, (_, index) => ({ ...structuredClone(row), apiName: `Bulk_${index}__dll` })),
+    };
+    await postToRelay(core, '/respond', {
+      agentToken,
+      response: { id: 'request-1', ok: true, result: { snapshot } },
+    });
+
+    // The browser acknowledges after the original queue deadline; the data
+    // is already stored, so delivery should continue briefly instead of
+    // expiring mid-stream.
+    const state = await (await postToRelay(core, '/request', {
+      agentToken,
+      sessionId,
+      id: 'request-1',
+      wait: false,
+      now: now + 45_000,
+    })).json() as { status: string; chunked?: boolean };
+    expect(state).toMatchObject({ status: 'running', chunked: true });
+  });
+
+  it('reports a waited-on request as cancelled when a newer request overwrites it', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'cli.status' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    const waiting = postToRelay(core, '/request', {
+      agentToken, sessionId, id: 'request-1', wait: true,
+    });
+    // Let the waiter register, then cancel request-1 and queue over it.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    await postToRelay(core, '/cancel', { agentToken, sessionId, requestId: 'request-1' });
+    await queue(core, {
+      operation: { operation: 'org.list' },
+      requestId: 'request-2',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+
+    const waited = await (await waiting).json() as { status: string; error?: { code?: string } };
+    expect(waited).toMatchObject({ status: 'failed', error: { code: 'CANCELLED' } });
   });
 });

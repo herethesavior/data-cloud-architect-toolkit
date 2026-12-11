@@ -135,7 +135,19 @@ export function parseOrgList(raw: string): OrgSummary[] {
     const summary = toOrgSummary(entry, defaultUsername);
     const key = summary.username ?? summary.orgId ?? summary.alias;
     const existing = byKey.get(key);
-    if (!existing || (!existing.alias && summary.alias)) byKey.set(key, summary);
+    // The same org can appear in several collections with different detail:
+    // `other` may carry only a username while `orgs` has the real alias and
+    // connection status. A synthesized alias (the username again) must never
+    // shadow a real one, and known facts beat unknown ones.
+    const richer = existing && (
+      (existing.alias === existing.username && summary.alias !== summary.username)
+      || (!existing.connectedStatus && summary.connectedStatus)
+      || (existing.environment === 'unknown' && summary.environment !== 'unknown')
+      || (!existing.instanceUrl && summary.instanceUrl)
+      || (!existing.isDefault && summary.isDefault)
+      || (!existing.isDevHub && summary.isDevHub)
+    );
+    if (!existing || richer) byKey.set(key, summary);
   }
 
   return [...byKey.values()].sort((a, b) => a.alias.localeCompare(b.alias));

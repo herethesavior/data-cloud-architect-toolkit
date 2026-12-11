@@ -56,8 +56,8 @@ export function ConfirmDialog({
       <button
         type="button"
         aria-label="Dismiss dialog"
-        disabled={busy}
-        onClick={onClose}
+        aria-disabled={busy || undefined}
+        onClick={() => { if (!busy) onClose(); }}
         className="absolute inset-0 cursor-default bg-ink/40"
       />
       <div
@@ -86,16 +86,25 @@ export function ConfirmDialog({
           ) : null}
         </div>
         <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">
+          {/* Busy controls stay focusable with aria-disabled: a natively
+              disabled focused button drops keyboard focus to <body> while
+              the modal is still open (same pattern as Pagination). */}
           <button
             type="button"
             data-dialog-cancel
-            onClick={onClose}
-            disabled={busy}
-            className="btn-secondary"
+            onClick={() => { if (!busy) onClose(); }}
+            aria-disabled={busy || undefined}
+            className="btn-secondary aria-disabled:opacity-50"
           >
             {cancelLabel}
           </button>
-          <Button variant="danger" onClick={onConfirm} disabled={busy} aria-busy={busy}>
+          <Button
+            variant="danger"
+            onClick={() => { if (!busy) onConfirm(); }}
+            aria-disabled={busy || undefined}
+            aria-busy={busy}
+            className="aria-disabled:opacity-50"
+          >
             {busy ? 'Working...' : confirmLabel}
           </Button>
         </div>

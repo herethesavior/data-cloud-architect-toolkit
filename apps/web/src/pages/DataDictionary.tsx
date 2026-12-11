@@ -152,7 +152,11 @@ function exportText(inventory: InventorySnapshot, rows: DictionaryRow[], totalRo
     };
   }
   if (format === 'markdown') {
-    const cell = (value: string | null | undefined) => (value ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+    const cell = (value: string | null | undefined) => (value ?? '')
+      .replace(/\\/g, '\\\\')
+      .replace(/\|/g, '\\|')
+      .replace(/\r\n|\r|\n/g, ' ')
+      .replace(/</g, '&lt;');
     const lines = [
       '# Data Dictionary',
       '',

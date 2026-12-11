@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
@@ -17,9 +17,30 @@ export interface PreparedBridgeUpdate {
 }
 
 interface DetachedChild {
+  pid?: number;
   once(event: 'spawn', listener: () => void): unknown;
   once(event: 'error', listener: (error: Error) => void): unknown;
   unref(): void;
+}
+
+const BRIDGE_LOCK_PATH = () => join(homedir(), '.dcat', 'bridge.lock');
+
+function lockHolderPid(): number | null {
+  try {
+    const pid = Number.parseInt(readFileSync(BRIDGE_LOCK_PATH(), 'utf8'), 10);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
 }
 
 type SpawnDetached = (
@@ -110,7 +131,13 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
           [...npm.args, 'exec', '--yes', `--package=${BRIDGE_PACKAGE}@${version}`, '--', 'dcat-bridge', 'start', ...(options.logArgs ?? [])],
           {
             cwd: process.cwd(),
-            env: { ...env, DCAT_BRIDGE_READY_SENTINEL: sentinelPath },
+            env: {
+              ...env,
+              DCAT_BRIDGE_READY_SENTINEL: sentinelPath,
+              // Lets the replacement take the single-instance lock from this
+              // process instead of refusing to start while we wait for it.
+              DCAT_BRIDGE_HANDOFF_FROM: String(process.pid),
+            },
             detached: true,
             stdio: 'ignore',
             windowsHide: true,
@@ -137,13 +164,31 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
         if (settled) return;
         child.unref();
         logger(`Bridge update ${version} installed. Starting the replacement bridge.`);
+        // The timers stay ref'd on purpose: they are the only handles left
+        // while the relay loop waits here, and an unref'd deadline would let
+        // this process exit before the handoff settles (replacement already
+        // refused by the lock, lock file stranded on a dead pid).
         deadlineTimer = setTimeout(() => {
-          finish(() => reject(new CliError(
-            'COMMAND_FAILED',
-            `Replacement bridge ${version} did not become ready within ${Math.round(readyTimeoutMs / 1_000)} seconds. The previous bridge keeps serving.`,
-          )));
+          finish(() => {
+            const holder = lockHolderPid();
+            if (holder !== null && holder !== process.pid && pidAlive(holder)) {
+              // The replacement took the lock and is alive but never became
+              // ready (e.g. the relay is unreachable): it owns the token
+              // now, so succeed and let this process exit instead of
+              // serving as a second bridge.
+              resolve();
+              return;
+            }
+            // The replacement never took the lock, or took it and died:
+            // reclaim it so this process remains the one instance.
+            try { unlinkSync(BRIDGE_LOCK_PATH()); } catch { /* Already gone. */ }
+            try { writeFileSync(BRIDGE_LOCK_PATH(), String(process.pid)); } catch { /* Best effort. */ }
+            reject(new CliError(
+              'COMMAND_FAILED',
+              `Replacement bridge ${version} did not become ready within ${Math.round(readyTimeoutMs / 1_000)} seconds. The previous bridge keeps serving.`,
+            ));
+          });
         }, readyTimeoutMs);
-        deadlineTimer.unref?.();
         pollTimer = setInterval(() => {
           if (!existsSync(sentinelPath)) return;
           try {
@@ -151,7 +196,6 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
           } catch { /* Best-effort cleanup of our own handshake file. */ }
           finish(() => resolve());
         }, 200);
-        pollTimer.unref?.();
       });
     }),
   };

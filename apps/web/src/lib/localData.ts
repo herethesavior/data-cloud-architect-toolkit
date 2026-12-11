@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { clearPersistedCache } from './queryPersistence.ts';
+import { CACHE_CLEAR_EPOCH_KEY, clearPersistedCache } from './queryPersistence.ts';
 import { isContextScopedQuery } from './workspace.ts';
 
 const DCAT_KEY_PREFIX = 'dcat.';
@@ -27,9 +27,16 @@ function removeKeys(keys: string[]): void {
   }
 }
 
-/** Only DCAT-owned keys are removed; unrelated browser data is left alone. */
+/**
+ * Only DCAT-owned keys are removed; unrelated browser data is left alone.
+ * The cache-clear epoch survives on purpose: it is the cross-tab tombstone
+ * that stops another tab's persister from resurrecting erased metadata, and
+ * deleting it here (erase runs after the cache clear that sets it) would
+ * silently re-arm those writes.
+ */
 export function clearDcatLocalPreferences(): void {
-  removeKeys(localStorageKeys().filter((key) => key.startsWith(DCAT_KEY_PREFIX)));
+  removeKeys(localStorageKeys().filter((key) =>
+    key.startsWith(DCAT_KEY_PREFIX) && key !== CACHE_CLEAR_EPOCH_KEY));
 }
 
 /** ERD and Lineage layouts are stored per context, so every key uses a prefix. */

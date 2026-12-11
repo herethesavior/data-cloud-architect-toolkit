@@ -179,15 +179,34 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
   ];
 }
 
+/** Lower rank wins; exact names must survive the result cap. */
+function commandResultRank(result: CommandResult, needle: string): number {
+  const apiName = result.apiName.toLowerCase();
+  const label = result.label.toLowerCase();
+  if (apiName === needle) return 0;
+  if (apiName.startsWith(needle)) return 1;
+  if (label.startsWith(needle)) return 2;
+  if (apiName.includes(needle)) return 3;
+  if (label.includes(needle)) return 4;
+  return 5;
+}
+
 export function filterCommandResults(results: CommandResult[], query: string): CommandResult[] {
   if (!query.trim()) return results.slice(0, COMMAND_RESULT_LIMIT);
+  const needle = query.trim().toLowerCase();
   return results
-    .filter((result) => matchesQuery(query, [
+    .map((result, index) => ({ result, index }))
+    .filter(({ result }) => matchesQuery(query, [
       result.typeLabel,
       result.label,
       result.apiName,
       result.dataSpace ?? '',
       result.searchText ?? '',
     ]))
-    .slice(0, COMMAND_RESULT_LIMIT);
+    // Rank before capping: build order is family-major, so an exact match in
+    // a later family would otherwise be squeezed out by earlier families.
+    .sort((left, right) => commandResultRank(left.result, needle) - commandResultRank(right.result, needle)
+      || left.index - right.index)
+    .slice(0, COMMAND_RESULT_LIMIT)
+    .map(({ result }) => result);
 }

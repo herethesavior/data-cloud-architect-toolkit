@@ -46,6 +46,18 @@ export function bundleIsLocalBuild(assetText) {
     && !markers.some(([, , kind]) => kind === 'hosted');
 }
 
+/**
+ * Mirror guard for hosted builds: the bundle must carry a hosted sentinel
+ * and no local one. Ambient shell env can flip VITE_HOSTED under
+ * `--mode hosted`, producing a local-behaviour bundle in the hosted output
+ * directory; scripts/build-pages.mjs refuses to package those.
+ */
+export function bundleIsHostedBuild(assetText) {
+  const markers = [...assetText.matchAll(/([a-z]+)-v\d+-(local|hosted)/g)];
+  return markers.some(([, , kind]) => kind === 'hosted')
+    && !markers.some(([, , kind]) => kind === 'local');
+}
+
 function newestMtimeMs(path) {
   let newest = 0;
   const visit = (candidate) => {

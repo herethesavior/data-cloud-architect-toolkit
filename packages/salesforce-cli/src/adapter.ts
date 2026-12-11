@@ -100,6 +100,13 @@ export function validateRestPath(path: string): string {
 function isNonHttpRestFailure(error: unknown): boolean {
   const message = safeErrorMessage(error);
   if (error instanceof CliError && error.code === 'OUTPUT_LIMIT') return false;
+  // An expired/invalid session is a shared-auth-state failure even when the
+  // CLI phrases it with a numeric HTTP status ("status code 401 ...
+  // access token expired"): a serial retry after the token refresh can
+  // succeed, so this check must win over the HTTP-level patterns below.
+  if (/\bINVALID_SESSION_ID\b|session[^:]*\b(?:expired|invalid)\b|access token expired|token expired|authentication expired|not authenticated|oauth[^:]*\b(?:expired|invalid)\b/i.test(message)) {
+    return true;
+  }
   if (/\b(NOT_FOUND|INTERNAL_ERROR|INVALID_INPUT|FORBIDDEN|FUNCTIONALITY_NOT_ENABLED|BAD_REQUEST|METHOD_NOT_ALLOWED|REQUIRED_PARAM_MISSING|UNKNOWN_ENDPOINT|INVALID_REQUEST)\b/i.test(message)) {
     return false;
   }

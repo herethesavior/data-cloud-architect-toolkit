@@ -279,7 +279,14 @@ function DataLineageExplorerView({
   useEffect(() => {
     const wasShowing = prevShowGuardRef.current;
     prevShowGuardRef.current = showLineageGuard;
-    if (wasShowing && !showLineageGuard) fitDrawnView();
+    if (wasShowing && !showLineageGuard) {
+      fitDrawnView();
+      // Typing in the guard's pattern field unmounts it as the guard lifts,
+      // dropping focus to <body>; move it to the toolbar field instead.
+      if (document.activeElement === document.body) {
+        document.getElementById('lineage-toolbar-name-pattern')?.focus({ preventScroll: true });
+      }
+    }
   }, [showLineageGuard, fitDrawnView]);
   const handleNameFilterChange = (next: NamePatternFilter) => {
     const wasActive = isNamePatternActive(nameFilter);
@@ -909,11 +916,11 @@ function DataLineageExplorerView({
             : 'Select a step to highlight every path into and out of it.'}
         </span>
         <div className="ml-auto inline-flex flex-wrap items-center gap-1.5">
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : undefined} onClick={() => handleDirection(direction)}>Auto layout</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} onClick={() => handleDirection(direction)}>Auto layout</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" onClick={handleReset}>Reset view</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : undefined} aria-label="Zoom in" onClick={handleZoomIn}>Zoom in</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : undefined} aria-label="Fit diagram" onClick={handleFit}>Fit</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Zoom in" onClick={handleZoomIn}>Zoom in</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Fit diagram" onClick={handleFit}>Fit</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={grid} onClick={toggleGrid}>Grid {grid ? 'on' : 'off'}</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={minimap} onClick={toggleMinimap}>Minimap {minimap ? 'on' : 'off'}</button>
           <button

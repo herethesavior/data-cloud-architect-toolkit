@@ -1488,13 +1488,42 @@ test('pagination keeps keyboard focus when Next disables itself at the last page
   await expect(next).toBeEnabled();
   await page.evaluate(() => {
     const main = document.querySelector('main');
-    const button = main ? Array.from(main.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === 'Next page') : undefined;
+    // The visible (desktop table) Next button; the mobile list's copy is
+    // display:none at this width and cannot take focus.
+    const button = main ? Array.from(main.querySelectorAll('button')).find((b) =>
+      b.getAttribute('aria-label') === 'Next page' && b.getClientRects().length > 0) : undefined;
     button?.focus();
   });
   await page.keyboard.press('Enter');
   await expect(page.getByText('Page 2 of 2')).toBeVisible();
   const active = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
   expect(active).toBe('Next page');
+});
+
+test('desktop DLO list shows exactly one pagination bar', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 120 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Page_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Page DLO ${index}`,
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/dlos');
+  await expect(page.locator('table').getByText('Page_DLO_000__dll')).toBeVisible();
+  // The mobile card list's pagination must not also show (or stay
+  // keyboard-focusable) above the desktop table.
+  await expect.poll(() => page.evaluate(() =>
+    Array.from(document.querySelectorAll('main *'))
+      .filter((element) => element.children.length === 0
+        && element.textContent === 'Page 1 of 2'
+        && element.getClientRects().length > 0)
+      .length)).toBe(1);
 });
 
 test('ERD canvas catches up when progressive discovery adds objects after mount', async ({ page }) => {
@@ -1570,6 +1599,56 @@ test('ERD large-org guard asks to narrow the view instead of drawing everything'
   await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
   await page.getByRole('button', { name: 'Draw all 180 anyway' }).click();
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(180, { timeout: 15_000 });
+});
+
+test('lineage guard disables canvas controls that have no canvas', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 210 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/lineage');
+  await expect(page.getByText(/is too many to draw at once/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Zoom in' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Fit diagram' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Auto layout' })).toBeDisabled();
+  // Reset view still works behind the guard (it is not a canvas control).
+  await expect(page.getByRole('button', { name: 'Reset view' })).toBeEnabled();
+});
+
+test('ERD guard pattern narrowing keeps keyboard focus in the toolbar field', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+  await page.locator('#erd-guard-name-pattern').fill('Guard_DLO_001');
+  await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(1);
+
+  // The guard field unmounted as the guard lifted; focus belongs on the
+  // toolbar's equivalent field, not on <body>.
+  const focusedId = await page.evaluate(() => document.activeElement?.id ?? '');
+  expect(focusedId).toBe('erd-toolbar-name-pattern');
 });
 
 test('ERD guard search with no matches does not claim the org has no objects', async ({ page }) => {

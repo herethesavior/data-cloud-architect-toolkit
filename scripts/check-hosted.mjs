@@ -86,6 +86,39 @@ const poll = await call('/api/relay/poll', {
 if (poll.status !== 200 || !Array.isArray(poll.json?.tasks)) fail('poll', poll);
 console.log('ok bridge poll');
 
+// Round-trip one real operation ("org.list") through the relay: queue it as
+// the browser would, claim it as the bridge would, answer it, and read the
+// completed state back. A deployment whose pairing works but whose task
+// queue/claim/respond path drifted must fail here, not in front of a user.
+const queued = await call('/api/relay/requests', {
+  method: 'POST',
+  token: csrf,
+  body: { operation: 'org.list' },
+});
+if (queued.status !== 200 || !queued.json?.id) fail('queue org.list', queued);
+
+const claimed = await call('/api/relay/poll', {
+  method: 'POST',
+  body: { agentToken, version: '0.0.0-check-hosted', cli, wait: false },
+});
+const task = claimed.json?.tasks?.find((candidate) => candidate.id === queued.json.id);
+if (claimed.status !== 200 || !task || task.operation?.operation !== 'org.list') {
+  fail('claim org.list', claimed);
+}
+console.log('ok bridge claimed queued operation');
+
+const responded = await call('/api/relay/respond', {
+  method: 'POST',
+  body: { agentToken, response: { id: task.id, ok: true, result: [] } },
+});
+if (responded.status !== 200) fail('respond org.list', responded);
+
+const completed = await call(`/api/relay/requests/${encodeURIComponent(task.id)}`, { token: csrf });
+if (completed.status !== 200 || completed.json?.status !== 'completed' || !Array.isArray(completed.json?.result)) {
+  fail('read org.list result', completed);
+}
+console.log('ok relay operation round-trip');
+
 const status = await call('/api/relay/status');
 if (status.status !== 200 || status.json?.paired !== true) fail('relay status', status);
 console.log('ok relay status reports paired');

@@ -245,6 +245,13 @@ async function relayCall<T>(operation: RelayOperation, signal?: AbortSignal, onC
   let activeRequestId: string | null = null;
   let ackedChunkIndex: number | null = null;
   let cancelSent = false;
+  // The next relay caller must wait for the cancellation to land server-side,
+  // not just for its POST to start: a create that overtakes the cancel hits
+  // BRIDGE_BUSY against the operation being abandoned. Deferred (rather than
+  // the send promise itself) because the send may only start after the
+  // aborted caller has already released the chain slot.
+  let finishCancel: () => void = () => undefined;
+  const cancelSettled = new Promise<void>((resolve) => { finishCancel = resolve; });
   const cancelRelayRequest = (id: string) => {
     if (cancelSent) return;
     cancelSent = true;
@@ -261,7 +268,7 @@ async function relayCall<T>(operation: RelayOperation, signal?: AbortSignal, onC
       clearCachedSession();
       token = (await getSession()).token;
       await send(token);
-    }).catch(() => undefined);
+    }).catch(() => undefined).then(() => finishCancel(), () => finishCancel());
   };
   // The next relay caller waits for an aborted call's create POST to settle,
   // but not for the rest of that call: the browser is already released and the
@@ -283,7 +290,11 @@ async function relayCall<T>(operation: RelayOperation, signal?: AbortSignal, onC
       if (isHosted() && await hostedUsesFixtures() && operation.operation !== 'cli.status') {
         throw new ApiError('INVALID_ARGUMENT', 'Switch to live mode to use the local bridge.');
       }
-      const deadline = Date.now() + RELAY_OPERATION_TIMEOUT_MS[operation.operation];
+      let deadline = Date.now() + RELAY_OPERATION_TIMEOUT_MS[operation.operation];
+      // Chunk arrivals prove progress past the original deadline (the relay
+      // grants stored chunks a delivery grace), so extend the client budget
+      // per chunk — bounded so a dripping bridge cannot extend forever.
+      const hardDeadline = deadline + 600_000;
       const createRequest = () => relayRequest<{ id: string }>('/api/relay/requests', {
         method: 'POST',
         body: operation,
@@ -339,6 +350,7 @@ async function relayCall<T>(operation: RelayOperation, signal?: AbortSignal, onC
           // Only acknowledge a chunk that actually reached the caller. The next
           // poll uses this index so a timeout can re-deliver rather than skip it.
           ackedChunkIndex = state.chunkIndex ?? null;
+          deadline = Math.max(deadline, Math.min(hardDeadline, Date.now() + 30_000));
           onChunk?.(state.result as T);
           continue;
         }
@@ -355,15 +367,22 @@ async function relayCall<T>(operation: RelayOperation, signal?: AbortSignal, onC
     } finally {
       // Covers early failures before a relay request id exists.
       finishCreate();
+      // No cancellation was sent on this path, so nothing can overtake the
+      // next caller; release it here instead of stranding the queue.
+      if (!cancelSent) finishCancel();
     }
   };
 
   const result = relayChain.then(execute);
   const settled = Promise.race([result, cancellation]);
   // A normal caller keeps the queue until it settles. An aborted caller only
-  // blocks the next one until its un-abortable create POST has resolved; the
-  // abandoned request is cancelled by id and cannot steal that next caller's slot.
-  relayChain = settled.then(() => undefined, () => createSettled);
+  // blocks the next one until its un-abortable create POST has resolved and
+  // its cancellation has landed; the abandoned request then cannot steal
+  // that next caller's slot.
+  relayChain = settled.then(
+    () => undefined,
+    () => Promise.all([createSettled, cancelSettled]).then(() => undefined),
+  );
   try {
     return await settled;
   } finally {

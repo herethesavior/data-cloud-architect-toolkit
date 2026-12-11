@@ -46,6 +46,16 @@ describe('local data controls', () => {
     expect(window.localStorage.getItem('unrelated-app')).toBe('keep');
   });
 
+  it('preserves the cross-tab cache-clear epoch so another tab cannot resurrect erased metadata', () => {
+    window.localStorage.setItem('dcat.mode', 'demo');
+    window.localStorage.setItem('dcat.cacheClearedAt', '123456');
+
+    clearDcatLocalPreferences();
+
+    expect(window.localStorage.getItem('dcat.mode')).toBeNull();
+    expect(window.localStorage.getItem('dcat.cacheClearedAt')).toBe('123456');
+  });
+
   it('removes saved layouts for every context without touching other preferences', () => {
     window.localStorage.setItem('dcat.erd.v1.demo:demo-uat', '{}');
     window.localStorage.setItem('dcat.lineage.v1.live:org:00D', '{}');

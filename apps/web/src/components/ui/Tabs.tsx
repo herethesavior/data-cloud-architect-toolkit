@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 export interface TabItem {
@@ -20,6 +20,24 @@ export function Tabs({ items, label, activeId, onActiveChange }: TabsProps) {
   const [internalActiveId, setInternalActiveId] = useState(items[0]?.id ?? '');
   const currentId = activeId ?? internalActiveId;
   const activeItem = items.find((item) => item.id === currentId) ?? items[0];
+  const panelRef = useRef<HTMLDivElement>(null);
+  const previousActiveIdRef = useRef(activeItem?.id ?? '');
+  const focusWasInPanelRef = useRef(false);
+
+  // A control inside the outgoing panel (e.g. an overview card that jumps
+  // to another tab) unmounts with it, dropping keyboard focus to <body>.
+  // When the panel had focus, move it into the incoming panel instead.
+  useEffect(() => {
+    const previousId = previousActiveIdRef.current;
+    const nextId = activeItem?.id ?? '';
+    previousActiveIdRef.current = nextId;
+    if (previousId === nextId) return;
+    const hadFocusInPanel = focusWasInPanelRef.current;
+    focusWasInPanelRef.current = false;
+    if (hadFocusInPanel && document.activeElement === document.body) {
+      panelRef.current?.focus({ preventScroll: true });
+    }
+  }, [activeItem?.id]);
 
   if (!activeItem) return null;
 
@@ -72,11 +90,13 @@ export function Tabs({ items, label, activeId, onActiveChange }: TabsProps) {
         })}
       </div>
       <div
+        ref={panelRef}
         role="tabpanel"
         id={`${baseId}-panel-${activeItem.id}`}
         aria-labelledby={`${baseId}-tab-${activeItem.id}`}
         tabIndex={0}
         className="pt-4"
+        onFocusCapture={() => { focusWasInPanelRef.current = true; }}
       >
         {activeItem.content}
       </div>

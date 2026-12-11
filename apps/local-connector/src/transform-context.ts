@@ -32,6 +32,7 @@ export async function resolveTransformContext(
   org: OrgSummary,
   id: string,
   apiVersionHint?: string,
+  signal?: AbortSignal,
 ): Promise<TransformContext> {
   const cached = state.inventoryCache?.alias === org.alias ? state.inventoryCache.inventory : null;
   // A running or finished discovery session for this alias already knows the
@@ -46,6 +47,6 @@ export async function resolveTransformContext(
   const seed = seedFor(cached, id) ?? seedFor(sessionSnapshot, id);
   if (apiVersion) return { apiVersion, seed };
 
-  const inventory = await resolveInventory(state, org);
+  const inventory = await resolveInventory(state, org, false, signal);
   return { apiVersion: inventory.apiVersion ?? null, seed: seedFor(inventory, id) ?? seed };
 }

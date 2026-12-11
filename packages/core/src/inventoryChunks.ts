@@ -307,6 +307,11 @@ export function chunkInventorySnapshot(
   if (replicated.pending.length <= 1 && !replicated.compacted && byteLength(snapshot) <= maxBytes) {
     return [snapshot];
   }
+  // A zero-row snapshot yields no pending chunk at all; without this seed the
+  // vacuous cap check below would return zero chunks and lose every warning.
+  if (replicated.pending.length === 0) {
+    replicated.pending.push({ snapshot: emptySnapshot(snapshot, sourceWarnings), omitted: new Set<string>() });
+  }
   const replicatedFinal = finalizeAll(replicated.pending);
   if (replicatedFinal.every((chunk) => byteLength(chunk) <= maxBytes)) {
     return replicatedFinal;
@@ -319,7 +324,10 @@ export function chunkInventorySnapshot(
   // across one chunk sequence when merging.
   const { pending } = buildPending([]);
   if (pending.length === 0) pending.push({ snapshot: emptySnapshot(snapshot, []), omitted: new Set<string>() });
-  const reserve = Math.min(4_096, Math.max(256, Math.floor(maxBytes / 8)));
+  // Finalize re-adds the chunked/omitted/more-items warnings (worst case a
+  // few KB across every family); hold that much back so no chunk crosses
+  // the cap after partitioning.
+  const reserve = Math.min(4_096, Math.max(512, Math.floor(maxBytes / 4)));
   const budget = Math.max(1, maxBytes - reserve);
   let warningIndex = 0;
   const fillChunk = (entry: PendingChunk): void => {

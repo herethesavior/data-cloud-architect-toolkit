@@ -134,7 +134,7 @@ function mergeCompactSeed(normalized: DataTransform, seed: DataTransform | null)
 }
 
 function prepareSchedule(schedule: TransformSchedule): Prepared<TransformSchedule> {
-  const raw = omitIfTooLarge(schedule.raw, { omitted: true, reason: OMITTED_METADATA_MESSAGE });
+  const raw = omitIfTooLarge(sanitizeRaw(schedule.raw), { omitted: true, reason: OMITTED_METADATA_MESSAGE });
   return { value: { ...schedule, raw: raw.value }, omitted: raw.omitted };
 }
 

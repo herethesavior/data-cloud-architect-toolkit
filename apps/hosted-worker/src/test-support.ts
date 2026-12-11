@@ -134,6 +134,6 @@ export class FakeRelayDO implements DurableObjectNamespaceLike {
   }
 }
 
-export function makeTestEnv(kv: FakeKV = new FakeKV(), relayDo: FakeRelayDO = new FakeRelayDO()): Env {
+export function makeTestEnv(kv: FakeKV = new FakeKV(), relayDo: DurableObjectNamespaceLike = new FakeRelayDO()): Env {
   return { DCAT_SESSIONS: kv, RELAY_DO: relayDo };
 }

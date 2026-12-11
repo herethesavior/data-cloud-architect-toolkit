@@ -1,11 +1,26 @@
 import type { Context } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
-import { sendError, sendRouteError } from './errors.ts';
+import { sanitizeExternalText, sendError, sendRouteError } from './errors.ts';
 
 function fakeContext() {
   const json = vi.fn((body: unknown, status: number) => ({ body, status }));
   return { context: { json } as unknown as Context, json };
 }
+
+describe('sanitizeExternalText', () => {
+  it('redacts the credential shapes the canonical bridge redactor covers', () => {
+    expect(sanitizeExternalText('sessionId=00D000000000001AAA!AQEAxyzsecret')).not.toContain('AQEAxyzsecret');
+    expect(sanitizeExternalText('token=abc123secretvalue')).not.toContain('abc123secretvalue');
+    expect(sanitizeExternalText('force://PlatformCLI:secret@demo.my.salesforce.com')).not.toContain('secret@');
+    expect(sanitizeExternalText('{"auth.accessToken":"sk-live-1234567890"}')).not.toContain('sk-live-1234567890');
+    expect(sanitizeExternalText('Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456')).not.toContain('abcdefghijklmnopqrstuvwxyz');
+  });
+
+  it('keeps ordinary diagnostic text readable and bounded', () => {
+    expect(sanitizeExternalText('Salesforce CLI is not installed.')).toBe('Salesforce CLI is not installed.');
+    expect(sanitizeExternalText('x'.repeat(2_000))).toHaveLength(500);
+  });
+});
 
 describe('route error copy', () => {
   it('hides unexpected runtime detail from the browser', () => {

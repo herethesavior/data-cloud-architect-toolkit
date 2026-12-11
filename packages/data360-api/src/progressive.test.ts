@@ -559,6 +559,36 @@ describe('progressive discovery', () => {
     expect(skipped[0]!.message).toMatch(/^3 item\(s\) were skipped/);
   });
 
+  it('reports skipped mapping rows in the cumulative skipped warning', async () => {
+    const accountMappingPath = buildMappingPath('Account_DMO__dlm', '65.0', 'default');
+    const cli = fakeCli({
+      [accountMappingPath]: JSON.stringify({
+        records: [
+          {
+            apiName: 'Account_Map',
+            sourceObject: 'Account_DLO__dll',
+            targetObject: 'Account_DMO__dlm',
+            fieldMappings: [{ sourceField: 'Id', targetField: 'Id' }],
+          },
+          { apiName: 'Missing_Target_1', sourceObject: 'Account_DLO__dll', fieldMappings: [] },
+          { apiName: 'Missing_Target_2', sourceObject: 'Account_DLO__dll', fieldMappings: [] },
+        ],
+      }),
+    });
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+
+    const skipped = state.warnings.filter((warning) => warning.family === 'mappings' && warning.code === 'ITEMS_SKIPPED');
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]!.message).toMatch(/^2 item\(s\) were skipped/);
+  });
+
   it('emits one mapping warning per failed DMO with the classified severity', async () => {
     for (const [label, output, severity] of [
       ['forbidden', 'ERROR running api request rest: status code 403 Forbidden', 'error'],
@@ -2004,6 +2034,115 @@ describe('progressive discovery', () => {
     expect(state.relationshipQueries.tasks).toEqual([]);
     expect(state.families.dlos.items).toHaveLength(dlosBefore);
     expect(state.mappings.items).toHaveLength(mappingsBefore);
+  });
+
+  it('does not duplicate rows when a scoped restart lands while a page is in flight', async () => {
+    const baseCli = fakeCli();
+    let releaseDmo!: () => void;
+    const dmoGate = new Promise<void>((resolve) => { releaseDmo = resolve; });
+    let dmoCalls = 0;
+    const cli: RestClient = {
+      restGet: async (alias, path) => {
+        if (path === dmoPath) {
+          dmoCalls += 1;
+          if (dmoCalls === 1) await dmoGate;
+        }
+        return baseCli.restGet(alias, path);
+      },
+    };
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    const advancing = advanceProgressiveDiscovery(state);
+    await vi.waitFor(() => {
+      expect(dmoCalls).toBeGreaterThanOrEqual(1);
+    });
+
+    // A page-level refresh restarts the DMO family while its first page is
+    // still in flight. The stale page must not merge into the fresh family:
+    // its rows would land once from the stale page and again from the fresh
+    // pass, because the seen-key set belongs to the replaced cursor.
+    restartProgressiveDiscovery(state, ['dmos'], 'restart-mid-page');
+    releaseDmo();
+    await advancing;
+    await drain(state);
+
+    const snapshot = progressiveSnapshot(state);
+    expect(snapshot.dmos.map((dmo) => dmo.apiName)).toEqual(dmoNames);
+  });
+
+  it('gives an expected-count replay its own page budget', async () => {
+    // The server asks for limit=20 but answers 2 rows per page, so reaching
+    // the reported total of 100 needs more pages than the first pass cap
+    // (ceil(100/20)+10 = 15). The count-gap replay must be able to re-walk
+    // pages instead of stopping on its first page.
+    const total = 100;
+    const perPage = 2;
+    const pages: Record<string, string> = {};
+    for (let page = 0; page < total / perPage; page += 1) {
+      const path = page === 0 ? dloPath : `${dloPath}&pageToken=${page + 1}`;
+      const records = Array.from({ length: perPage }, (_, index) => ({
+        apiName: `DLO_${String(page * perPage + index).padStart(3, '0')}__dll`,
+        fields: [],
+      }));
+      pages[path] = JSON.stringify({
+        records,
+        pagination: {
+          ...(page < total / perPage - 1 ? { pageToken: String(page + 2) } : {}),
+          total,
+        },
+      });
+    }
+    const cli = fakeCli(pages);
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      maxPages: 10,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+
+    const dloPageCalls = cli.calls.filter((path) => path === dloPath || path.startsWith(`${dloPath}&pageToken`)).length;
+    // First pass stops at the 15-page cap; a replay with its own budget
+    // walks another pass instead of stopping after a single page.
+    expect(dloPageCalls).toBeGreaterThan(20);
+    const snapshot = progressiveSnapshot(state);
+    expect(new Set(snapshot.dlos.map((dlo) => dlo.apiName)).size).toBe(snapshot.dlos.length);
+  });
+
+  it('does not re-derive relationships when nothing they depend on changed', async () => {
+    const state = await createProgressiveDiscovery({
+      cli: fakeCli(),
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const derivedAfterDrain = state.relationships;
+    expect(state.cachedRelationships).toBeDefined();
+
+    // A recompute triggered by an unrelated family restart reuses the
+    // derived edges while the DMO list and both edge sources are unchanged.
+    restartProgressiveDiscovery(state, ['data-spaces'], 'restart-spaces');
+    expect(state.relationships).toBe(derivedAfterDrain);
+
+    // A new DMO invalidates the cache on the next recompute.
+    state.families.dmos.items.push({
+      apiName: 'Cache_Probe_DMO__dlm',
+      label: 'Cache Probe',
+      fields: [],
+      provenance: (state.families.dmos.items[0] as { provenance: unknown }).provenance,
+    } as never);
+    restartProgressiveDiscovery(state, ['data-spaces'], 'restart-spaces-again');
+    expect(state.cachedRelationships?.dmoCount).toBe(state.families.dmos.items.length);
+    expect(state.relationships).not.toBe(derivedAfterDrain);
   });
 
   it('interrupts only the families cancelled by a scoped refresh', async () => {

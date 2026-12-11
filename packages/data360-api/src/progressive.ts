@@ -198,6 +198,13 @@ interface CursorState {
   loadedCount?: number;
   /** Stopped by a mode-switch suspension (resume reopens only these). */
   suspended?: boolean;
+  /**
+   * Replaced by a scoped restart while a page was still in flight. The stale
+   * page must never merge: its rows would land in the fresh family's items
+   * while their identity keys are recorded on this orphaned cursor, so the
+   * fresh pass would append the same rows a second time.
+   */
+  abandoned?: boolean;
   /** Page size kept for the rest of the session after a shrink (server URLs may reset it). */
   pageLimit?: number;
   /** Consecutive clean Data Transform pages at a reduced Medium size. */
@@ -299,6 +306,23 @@ export interface ProgressiveDiscoveryState {
   capabilities: ApiCapability[];
   warnings: RetrievalWarning[];
   relationships: RelationshipEdge[];
+  /**
+   * Last derived relationship set plus the exact inputs it was derived from.
+   * Recompute runs after every committed page, but during the long
+   * mapping/relationship tails neither the DMO list nor either edge source
+   * changes, so re-deriving and re-deduping on every page is pure O(n^2)
+   * waste on large orgs. Inputs are append-only arrays replaced wholesale
+   * on restart, so identity plus length identifies them exactly.
+   */
+  cachedRelationships?: {
+    dmoItems: unknown[];
+    dmoCount: number;
+    confirmedEdges: RelationshipEdge[];
+    confirmedCount: number;
+    queriedEdges: RelationshipEdge[];
+    queriedCount: number;
+    relationships: RelationshipEdge[];
+  };
 }
 
 export interface ProgressiveDiscoveryOptions {
@@ -371,7 +395,7 @@ function pushWarning(
   // Aggregate-count warnings are recomputed on every snapshot publish: keep
   // only the latest count per (family, code) instead of accumulating one
   // stale entry per recompute.
-  if (code === 'ITEMS_SKIPPED' || code === 'RETRY_SUCCEEDED') {
+  if (code === 'ITEMS_SKIPPED' || code === 'RETRY_SUCCEEDED' || code === 'RELATIONSHIP_ITEMS_SKIPPED') {
     for (let index = state.warnings.length - 1; index >= 0; index -= 1) {
       const entry = state.warnings[index]!;
       if (entry.family === family && entry.code === code) state.warnings.splice(index, 1);
@@ -647,6 +671,10 @@ function restartForExpectedCount(
   cursor.paths = [cursor.basePath];
   cursor.cursor = null;
   cursor.param = null;
+  // The replay gets its own page budget: pageIndex is cumulative across the
+  // session, so without this reset the cap check stops the replay after its
+  // first page whenever the first pass ended at the cap.
+  cursor.pageIndex = 0;
   cursor.done = false;
   cursor.degraded = false;
   pushWarning(state, family, 'EXPECTED_COUNT_RETRY',
@@ -749,6 +777,9 @@ function mergeNormalized<T>(
   normalized: NormalizedCollection<T>,
   target?: { items: unknown[]; seenKeys: Set<string> },
 ): void {
+  // A scoped restart replaced this cursor while its page was in flight; the
+  // fresh pass refetches these rows, so merging them here would duplicate.
+  if (cursor.abandoned) return;
   const items = target?.items
     ?? (family === 'mappings' ? state.mappings.items : state.families[family as NonMappingFamily].items);
   // Mapping/optional pages come from several tasks, so dedupe against the
@@ -1176,7 +1207,7 @@ async function requestPage<T>(
   normalize: (raw: unknown[], context: NormalizeContext) => NormalizedCollection<T>,
   pageOptions?: PageRequestOptions,
 ): Promise<boolean> {
-  if (cursor.done || cursor.failed) return false;
+  if (cursor.done || cursor.failed || cursor.abandoned) return false;
   const before = cursor.pageIndex;
 
   try {
@@ -1192,7 +1223,7 @@ async function requestPage<T>(
     const entries = extractCollection(decoded, label);
     const normalized = normalize(entries, contextFor(state, family, new Date().toISOString(), pageOptions?.endpoint));
     mergeNormalized(state, family, cursor, normalized, pageOptions?.target);
-    if (family === 'dmos') {
+    if (family === 'dmos' && !cursor.abandoned) {
       const relationships = (normalized as NormalizedCollection<unknown> as NormalizedDmos).relationships ?? [];
       const familyState = state.families.dmos;
       for (const edge of relationships) {
@@ -1402,7 +1433,7 @@ async function fetchRelationshipTaskPage(
   state: ProgressiveDiscoveryState,
   task: RelationshipTask,
 ): Promise<boolean> {
-  if (task.done || task.failed) return false;
+  if (task.done || task.failed || task.abandoned) return false;
   const before = task.pageIndex;
 
   try {
@@ -1602,7 +1633,12 @@ function optionalEndpoint(state: ProgressiveDiscoveryState, family: OptionalFami
 }
 
 function skippedForFamily(state: ProgressiveDiscoveryState, family: ResourceFamily): number {
-  if (family === 'mappings') return state.mappings.skipped;
+  // Mapping rows arrive through per-DMO tasks, each counting its own skips;
+  // the base mappings cursor never sees them.
+  if (family === 'mappings') {
+    return state.mappings.skipped
+      + state.mappings.tasks.reduce((sum, task) => sum + task.skipped, 0);
+  }
   if (isOptionalFamily(family)) {
     return state.optionalFamilies[family].tasks.reduce((sum, task) => sum + task.skipped, 0);
   }
@@ -1741,17 +1777,38 @@ function recompute(state: ProgressiveDiscoveryState): void {
     state.families.dmos.degraded = true;
   }
 
-  const dmoContext: NormalizeContext = {
-    ...state.base,
-    apiVersion: state.apiVersion,
-    endpoint: state.families.dmos.basePath,
-    retrievedAt: state.generatedAt,
-  };
-  state.relationships = dedupeEdges([
-    ...state.families.dmos.relationships,
-    ...state.relationshipQueries.edges,
-    ...deriveInferredRelationships(state.families.dmos.items as DataModelObject[], dmoContext),
-  ]);
+  const dmoItems = state.families.dmos.items;
+  const confirmedEdges = state.families.dmos.relationships;
+  const queriedEdges = state.relationshipQueries.edges;
+  const cache = state.cachedRelationships;
+  const cacheHit = cache
+    && cache.dmoItems === dmoItems && cache.dmoCount === dmoItems.length
+    && cache.confirmedEdges === confirmedEdges && cache.confirmedCount === confirmedEdges.length
+    && cache.queriedEdges === queriedEdges && cache.queriedCount === queriedEdges.length;
+  if (cacheHit) {
+    state.relationships = cache.relationships;
+  } else {
+    const dmoContext: NormalizeContext = {
+      ...state.base,
+      apiVersion: state.apiVersion,
+      endpoint: state.families.dmos.basePath,
+      retrievedAt: state.generatedAt,
+    };
+    state.relationships = dedupeEdges([
+      ...confirmedEdges,
+      ...queriedEdges,
+      ...deriveInferredRelationships(dmoItems as DataModelObject[], dmoContext),
+    ]);
+    state.cachedRelationships = {
+      dmoItems,
+      dmoCount: dmoItems.length,
+      confirmedEdges,
+      confirmedCount: confirmedEdges.length,
+      queriedEdges,
+      queriedCount: queriedEdges.length,
+      relationships: state.relationships,
+    };
+  }
 }
 
 /** Per-DMO lookups keep a family active without adding rows; expose that work. */
@@ -2680,12 +2737,22 @@ export function restartProgressiveDiscovery(
   if (scope.size === 0 || !apiVersion) return;
 
   for (const family of NON_MAPPING_FAMILIES) {
-    if (scope.has(family)) state.families[family] = makeFamily(family, apiVersion);
+    if (scope.has(family)) {
+      // A page already in flight on the old cursor must not merge into the
+      // fresh family when it lands (see CursorState.abandoned).
+      state.families[family].abandoned = true;
+      state.families[family] = makeFamily(family, apiVersion);
+    }
   }
   for (const family of OPTIONAL_FAMILIES) {
-    if (scope.has(family)) state.optionalFamilies[family] = makeOptionalFamily(family);
+    if (scope.has(family)) {
+      for (const task of state.optionalFamilies[family].tasks) task.abandoned = true;
+      state.optionalFamilies[family] = makeOptionalFamily(family);
+    }
   }
   if (scope.has('mappings')) {
+    state.mappings.abandoned = true;
+    for (const task of state.mappings.tasks) task.abandoned = true;
     state.mappings = {
       ...makeCursor(buildData360Path('mappings', apiVersion)),
       family: 'mappings',
@@ -2697,6 +2764,7 @@ export function restartProgressiveDiscovery(
     };
   }
   if (scope.has('dmos')) {
+    for (const task of state.relationshipQueries.tasks) task.abandoned = true;
     state.relationshipQueries = makeRelationshipQueries(apiVersion);
     // Relationship edges are accumulated in a separate array; without clearing
     // it a fresh DMO pass would append duplicate edges to the previous ones.

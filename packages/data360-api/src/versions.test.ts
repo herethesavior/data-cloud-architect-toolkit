@@ -24,11 +24,38 @@ describe('API version resolution', () => {
   });
 
   it('uses the recommended pin even when the org reports a newer version', async () => {
-    const result = await resolveApiVersion(async () => versionsJson);
+    // The org offers 67.0 among newer versions too, so the pin stays.
+    const newerJson = JSON.stringify([
+      { label: "Winter '26", version: '68.0', url: '/services/data/v68.0' },
+      { label: "Summer '25", version: '67.0', url: '/services/data/v67.0' },
+      { label: "Winter '25", version: '66.0', url: '/services/data/v66.0' },
+    ]);
+    const result = await resolveApiVersion(async () => newerJson);
 
     expect(result.apiVersion).toBe('67.0');
     expect(result.selection).toEqual({ mode: 'recommended' });
+    expect(result.probe.latest).toBe('68.0');
+  });
+
+  it('falls back to the highest offered version when the pin is not offered', async () => {
+    // Salesforce only serves versions in the org's list, so requesting the
+    // recommended 67.0 from an org capped at 65.0 would fail every family.
+    const result = await resolveApiVersion(async () => versionsJson);
+
+    expect(result.apiVersion).toBe('65.0');
+    expect(result.selection).toEqual({ mode: 'recommended' });
     expect(result.probe.latest).toBe('65.0');
+  });
+
+  it('falls back to the lowest offered version when a specific pin is below the org range', async () => {
+    const newerJson = JSON.stringify([
+      { label: "Winter '26", version: '68.0', url: '/services/data/v68.0' },
+      { label: "Summer '25", version: '67.0', url: '/services/data/v67.0' },
+      { label: "Winter '25", version: '66.0', url: '/services/data/v66.0' },
+    ]);
+    const result = await resolveApiVersion(async () => newerJson, { mode: 'specific', version: '65.0' });
+
+    expect(result.apiVersion).toBe('66.0');
   });
 
   it('keeps a pinned version when only the diagnostic probe fails', async () => {

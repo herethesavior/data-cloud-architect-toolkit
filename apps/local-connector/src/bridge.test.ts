@@ -263,7 +263,9 @@ describe('executeRelayOperation', () => {
     expect(connected.connectedStatus).toBe('Connected');
 
     const inventory = await inventoryViaSession(state, 'demo-uat');
-    expect(inventory).toMatchObject({ mode: 'live', apiVersion: '67.0' });
+    // The fixture org offers only 65.0/64.0, so the recommended pin falls
+    // back to the highest offered version (see versions.ts).
+    expect(inventory).toMatchObject({ mode: 'live', apiVersion: '65.0' });
     expect(inventory.warnings).toEqual([]);
 
     const bundle = await operation<TransformBundle>(state, {
@@ -348,7 +350,7 @@ describe('executeRelayOperation', () => {
 
     expect(inventory).not.toBe(partial);
     expect(inventory.progress?.state).not.toBe('running');
-    expect(inventory.apiVersion).toBe('67.0');
+    expect(inventory.apiVersion).toBe('65.0');
   });
 
   it('resolveInventory drains the progressive session and reuses the settled cache', async () => {
@@ -402,7 +404,7 @@ describe('executeRelayOperation', () => {
 
     const context = await resolveTransformContext(state, demoOrgs[0]!, 'Account_Transform');
 
-    expect(context.apiVersion).toBe('67.0');
+    expect(context.apiVersion).toBe('65.0');
     expect(restCalls()).toBe(callsAtSuspend);
   });
 
@@ -416,7 +418,7 @@ describe('executeRelayOperation', () => {
       id: 'Account_Transform',
     });
 
-    expect(bundle.transform?.provenance.apiVersion).toBe('67.0');
+    expect(bundle.transform?.provenance.apiVersion).toBe('65.0');
   });
 
   it('drops org-scoped caches and sessions when an alias is reconnected', async () => {
@@ -981,17 +983,19 @@ describe('runBridge', () => {
     await expect(call).rejects.toMatchObject({ code: 'RESPONSE_TOO_LARGE' });
   });
 
-  it('skips a task that the site cancelled before execution', async () => {
+  it('skips a task that the site cancelled before execution and answers it as cancelled', async () => {
     const controller = new AbortController();
     const respond = vi.fn();
     const http: RelayHttp = {
-      async post<T>(path: string): Promise<T> {
+      async post<T>(path: string, body?: unknown): Promise<T> {
         if (path === '/api/relay/poll') return { status: 'ok', tasks: [task({ operation: 'cli.status' })] } as T;
         if (path === '/api/relay/cancelled') {
-          controller.abort();
           return { cancelled: true } as T;
         }
-        if (path === '/api/relay/respond') return respond() as T;
+        if (path === '/api/relay/respond') {
+          controller.abort();
+          return respond(body) as T;
+        }
         throw new Error(`Unexpected relay path: ${path}`);
       },
     };
@@ -1007,7 +1011,15 @@ describe('runBridge', () => {
       logger,
     });
 
-    expect(respond).not.toHaveBeenCalled();
+    // The skipped task is answered terminally so the relay slot frees now
+    // instead of holding BRIDGE_BUSY until the request expires.
+    expect(respond).toHaveBeenCalledWith(expect.objectContaining({
+      response: {
+        id: 'task-1',
+        ok: false,
+        error: { code: 'CANCELLED', message: 'The request was cancelled.' },
+      },
+    }));
     expect(logger).toHaveBeenCalledWith(expect.stringContaining('cli.status skipped request=task-1 reason=cancelled'));
   });
 

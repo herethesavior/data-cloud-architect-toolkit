@@ -312,7 +312,14 @@ function ErdExplorerView({
   useEffect(() => {
     const wasShowing = prevShowGuardPanelRef.current;
     prevShowGuardPanelRef.current = showGuardPanel;
-    if (wasShowing && !showGuardPanel) fitDrawnView();
+    if (wasShowing && !showGuardPanel) {
+      fitDrawnView();
+      // Typing in the guard's pattern field unmounts it as the guard lifts,
+      // dropping focus to <body>; move it to the toolbar field instead.
+      if (document.activeElement === document.body) {
+        document.getElementById('erd-toolbar-name-pattern')?.focus({ preventScroll: true });
+      }
+    }
   }, [showGuardPanel, fitDrawnView]);
   const handleNameFilterChange = (next: NamePatternFilter) => {
     const wasActive = isNamePatternActive(nameFilter);
@@ -953,7 +960,11 @@ function ErdExplorerView({
           <button
             type="button"
             className="btn-quiet px-2 py-1 text-xs"
-            onClick={() => setGuardDataSpace('all')}
+            onClick={() => {
+              setGuardDataSpace('all');
+              // This button unmounts itself; keep keyboard focus in the toolbar.
+              document.getElementById('erd-toolbar-name-pattern')?.focus({ preventScroll: true });
+            }}
           >
             Show all Data Spaces
           </button>

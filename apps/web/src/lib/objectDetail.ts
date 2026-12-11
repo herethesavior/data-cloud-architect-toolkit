@@ -61,14 +61,24 @@ export function objectCategory(object: ExplorerObject, kind: ExplorerKind): stri
   return 'source' in object ? object.source ?? object.category ?? '—' : '—';
 }
 
+/** Inline markdown text: one line, never raw HTML from org-controlled names. */
+function mdText(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, ' ').replace(/</g, '&lt;');
+}
+
+/** Code-span content: backticks and line breaks would break out of the span. */
+function mdCode(value: string): string {
+  return value.replace(/`/g, "'").replace(/\r\n|\r|\n/g, ' ');
+}
+
 /** A sanitized, user-initiated summary. Never includes session or credential data. */
 export function objectMarkdown(object: ExplorerObject, kind: ExplorerKind, links: ObjectLinks): string {
   const lines = [
-    `# ${object.label ?? object.apiName}`,
+    `# ${mdText(object.label ?? object.apiName)}`,
     '',
     `- Type: ${kind.toUpperCase()}`,
-    `- API name: \`${object.apiName}\``,
-    `- Data space: ${object.dataSpace ?? 'Not recorded'}`,
+    `- API name: \`${mdCode(object.apiName)}\``,
+    `- Data space: ${object.dataSpace ? mdText(object.dataSpace) : 'Not recorded'}`,
     `- Fields: ${object.fields.length}`,
     `- Mappings: ${links.mappings.length}`,
     `- Relationships: ${links.relationships.length}`,
@@ -76,8 +86,8 @@ export function objectMarkdown(object: ExplorerObject, kind: ExplorerKind, links
     '',
     '## Fields',
     ...object.fields.map((field) => {
-      const detail = [field.label, field.description].filter(Boolean).join(' — ');
-      return `- \`${field.apiName}\`${detail ? ` — ${detail}` : ''}`;
+      const detail = [field.label, field.description].filter(Boolean).map((part) => mdText(String(part))).join(' — ');
+      return `- \`${mdCode(field.apiName)}\`${detail ? ` — ${detail}` : ''}`;
     }),
   ];
   return `${lines.join('\n')}\n`;

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assessLocalBuild, assetPathFromIndex, bundleIsLocalBuild, localBuildInputs } from './ensure-local-web.mjs';
+import { assessLocalBuild, assetPathFromIndex, bundleIsHostedBuild, bundleIsLocalBuild, localBuildInputs } from './ensure-local-web.mjs';
 
 const tempDirs: string[] = [];
 
@@ -131,5 +131,16 @@ describe('bundle helpers', () => {
     expect(bundleIsLocalBuild('x `production-v9-hosted` y')).toBe(false);
     expect(bundleIsLocalBuild('x `hosted-v9-local` y')).toBe(false);
     expect(bundleIsLocalBuild('no marker')).toBe(false);
+  });
+
+  it('recognizes hosted bundles and rejects wrong-mode contamination', () => {
+    expect(bundleIsHostedBuild('x `hosted-v9-hosted` y')).toBe(true);
+    expect(bundleIsHostedBuild('x `production-v9-hosted` y')).toBe(true);
+    // Shell env can flip VITE_HOSTED under --mode hosted; such a bundle is
+    // local-behaviour wearing the hosted output path and must not ship.
+    expect(bundleIsHostedBuild('x `hosted-v9-local` y')).toBe(false);
+    expect(bundleIsHostedBuild('x `production-v9-local` y')).toBe(false);
+    expect(bundleIsHostedBuild('`hosted-v9-hosted` and `production-v9-local`')).toBe(false);
+    expect(bundleIsHostedBuild('no marker')).toBe(false);
   });
 });

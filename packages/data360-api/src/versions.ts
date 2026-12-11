@@ -98,6 +98,8 @@ export interface ResolvedApiVersion {
  * what the org offers, but a transient listing failure no longer prevents a
  * known-good pinned version from loading metadata. `latest` keeps the old
  * fail-closed behavior because it has no concrete version to fall back to.
+ * A successful probe that does not offer the pin falls back to the closest
+ * offered version, since Salesforce rejects versions outside the org list.
  */
 export async function resolveApiVersion(
   restGet: () => Promise<string>,
@@ -138,7 +140,19 @@ export async function resolveApiVersion(
   };
 
   const pinned = pinnedApiVersion(selection);
-  if (pinned) return finish({ apiVersion: pinned, selection, probe });
+  if (pinned) {
+    // Salesforce only serves versions in the org's own list. When the probe
+    // succeeded and the pin is not offered, fall back to the highest offered
+    // version at or below the pin (or the lowest offered when the pin is
+    // below the whole range) instead of failing every family. A failed
+    // probe keeps the pin: the list may be unreadable while the pin works.
+    if (probe.failed || probe.available.includes(pinned)) {
+      return finish({ apiVersion: pinned, selection, probe });
+    }
+    const atOrBelow = probe.available.find((version) => compareVersions(version, pinned) <= 0);
+    const fallback = atOrBelow ?? probe.available[probe.available.length - 1] ?? pinned;
+    return finish({ apiVersion: fallback, selection, probe });
+  }
   if (probe.failed) return finish({ apiVersion: null, selection, probe });
   return finish({ apiVersion: probe.latest, selection, probe });
 }
@@ -160,6 +174,13 @@ export function describeApiVersionResult(result: ResolvedApiVersion): { message:
     return {
       message: `Using ${label}. The version list could not be checked, so the pinned version remains in use.`,
       warning: `DCAT couldn't check which API versions this org offers. It is using ${label} as requested.`,
+    };
+  }
+
+  const pinned = pinnedApiVersion(result.selection);
+  if (pinned && pinned !== result.apiVersion) {
+    return {
+      message: `The org does not offer API version ${pinned}, so DCAT is using version ${result.apiVersion} instead. Latest available: ${result.probe.latest}.`,
     };
   }
 

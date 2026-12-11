@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { clearPersistedCache } from '../lib/queryPersistence.ts';
+import { clearDcatLocalPreferences } from '../lib/localData.ts';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -38,9 +39,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       await clearPersistedCache();
     } catch { /* IndexedDB may be unavailable; preferences below still clear. */ }
     try {
-      for (const key of Object.keys(window.localStorage).filter((candidate) => candidate.startsWith('dcat.'))) {
-        window.localStorage.removeItem(key);
-      }
+      // Shared with the Settings erase so the cross-tab cache-clear epoch
+      // survives (see clearDcatLocalPreferences) and another tab cannot
+      // persist its pre-crash snapshot back over the cleared cache.
+      clearDcatLocalPreferences();
     } catch { /* Storage may be blocked; the persisted cache is already gone. */ }
     this.reload();
   };
