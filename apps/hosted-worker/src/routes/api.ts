@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { isValidTransformId } from '@dcat/core';
 import { demoInventory, demoOrgs, demoTransformBundles } from '@dcat/test-fixtures';
 import { sendError, sendRouteError } from '../errors.ts';
-import { bridgeStatusForSession, clearRelayRequest, queueModeChange, RELAY_VERSION } from '../relay.ts';
+import { bridgeStatusForSession, clearRelayRequest, queueModeChange, relayDoStatus, RELAY_VERSION } from '../relay.ts';
 import { hasValidCsrf, reloadSession, resolveSession, saveSession } from '../session.ts';
 import type { Env, SessionRecord } from '../types.ts';
 
@@ -19,13 +19,15 @@ export function apiRoutes() {
   const app = new Hono<{ Bindings: Env }>();
 
   // A liveness probe must not consume KV reads. Bridge CLI details come from
-  // /api/relay/status; this route only proves the Worker is answering.
-  app.get('/api/health', (context) => context.json({
+  // /api/relay/status; this route proves the Worker is answering and reports
+  // whether the separately deployed relay DO class matches this Worker.
+  app.get('/api/health', async (context) => context.json({
     status: 'ok',
     mode: 'live',
     version: RELAY_VERSION,
     time: new Date().toISOString(),
     cli: { installed: false, version: null, error: null },
+    relay: await relayDoStatus(context.env),
   }));
 
   app.get('/api/cli/status', async (context) => {

@@ -1,0 +1,89 @@
+name: Deploy relay Worker
+
+# The Pages site and the RelaySessionDO class are separate deployments: Pages
+# auto-deploys on push to main, but the DO class lives in the
+# `data-cloud-architect-toolkit` Worker script deployed from the root
+# wrangler.jsonc. When they drifted, pairing failed in production with a
+# generic relay error. This workflow redeploys the Worker script whenever
+# hosted code changes and then proves pairing works end to end.
+#
+# One-time setup: create a Cloudflare API token scoped to deploy this Worker
+# (Workers Scripts: Edit, plus the account's KV/Durable Object resources it
+# references) and store it as the `CLOUDFLARE_API_TOKEN` repository secret,
+# with the account id in `CLOUDFLARE_ACCOUNT_ID`. Until the token exists this
+# workflow skips with a warning instead of failing every push.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/hosted-worker/**'
+      - 'wrangler.jsonc'
+      - 'scripts/check-hosted.mjs'
+      - '.github/workflows/deploy-relay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-relay
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy DO Worker and verify hosted pairing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require the Cloudflare deploy token
+        id: gate
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not set; skipping the relay Worker deploy. Set them up as described in docs/HOSTED_ONBOARDING.md."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Node.js
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.gate.outputs.enabled == 'true'
+        run: npm ci
+
+      - name: Build hosted assets
+        if: steps.gate.outputs.enabled == 'true'
+        run: npm run build:hosted
+
+      - name: Deploy the Worker script Pages binds to
+        if: steps.gate.outputs.enabled == 'true'
+        run: npx wrangler deploy --config wrangler.jsonc
+
+      # Pages deploys in parallel on the same push, so allow several minutes
+      # for both sides to land before declaring a mismatch.
+      - name: Verify hosted pairing end to end
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          for attempt in $(seq 1 18); do
+            if node scripts/check-hosted.mjs https://sfdcat.pages.dev; then
+              exit 0
+            fi
+            echo "Hosted check attempt $attempt failed; retrying in 15s…"
+            sleep 15
+          done
+          echo "::error::Hosted pairing still failing after the relay deploy. Check /api/health relay state and the Pages deployment."
+          exit 1

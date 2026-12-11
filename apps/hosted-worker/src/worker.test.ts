@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BRIDGE_PROBE_MAX_TIMEOUT_MS, RELAY_OPERATION_TIMEOUT_MS, createApiVersionStatus } from '@dcat/core';
 import { demoInventory } from '@dcat/test-fixtures';
 import app from './index.ts';
-import { getBridgeUpdateStatus, resetNpmVersionCache } from './relay.ts';
-import { RelayDurableObjectCore } from './relay-do.ts';
+import { getBridgeUpdateStatus, resetNpmVersionCache, resetRelayDoStatusCache } from './relay.ts';
+import { RELAY_DO_PROTOCOL_VERSION, RelayDurableObjectCore } from './relay-do.ts';
 import { createSession } from './session.ts';
 import { FakeKV, FakeRelayDO, FakeSqlStorage, makeTestEnv } from './test-support.ts';
 import type { Env } from './types.ts';
@@ -74,11 +74,13 @@ function pairedSession(version: string) {
 
 beforeEach(() => {
   resetNpmVersionCache();
+  resetRelayDoStatusCache();
   stubNpmVersion('0.1.3');
 });
 
 afterEach(() => {
   resetNpmVersionCache();
+  resetRelayDoStatusCache();
   vi.unstubAllGlobals();
 });
 
@@ -1623,20 +1625,92 @@ describe('hosted bridge relay', () => {
     expect(await (await pending).json()).toMatchObject({ id: created.id, status: 'completed', result: cli });
   });
 
-  it('answers the liveness probe without any KV or relay state', async () => {
+  it('answers the liveness probe without KV reads and reports the relay DO protocol', async () => {
     const kv = new FakeKV();
     const env = makeEnv(kv);
 
     const before = Date.now();
     const response = await app.request('/api/health', {}, env);
     const after = Date.now();
-    const body = await response.json() as { status: string; time: string };
+    const body = await response.json() as {
+      status: string;
+      time: string;
+      relay: { state: string; protocol: number; requiredProtocol: number };
+    };
 
     expect(body.status).toBe('ok');
     expect(Date.parse(body.time)).toBeGreaterThanOrEqual(before);
     expect(Date.parse(body.time)).toBeLessThanOrEqual(after);
+    expect(body.relay).toEqual({
+      state: 'ok',
+      protocol: RELAY_DO_PROTOCOL_VERSION,
+      requiredProtocol: RELAY_DO_PROTOCOL_VERSION,
+    });
     expect(kv.reads).toBe(0);
     expect(kv.writes).toBe(0);
+  });
+
+  it('reports an outdated relay DO in health when the DO predates the protocol probe', async () => {
+    const env = makeEnv();
+    const base = new FakeRelayDO();
+    env.RELAY_DO = {
+      idFromString: (id) => base.idFromString(id),
+      idFromName: (name) => base.idFromName(name),
+      get: (id) => {
+        const stub = base.get(id);
+        return {
+          fetch: async (request: Request) => new URL(request.url).pathname === '/protocol'
+            ? relayError('NOT_FOUND', 'Unknown relay operation.', 404)
+            : stub.fetch(request),
+        };
+      },
+    };
+
+    const response = await app.request('/api/health', {}, env);
+    const body = await response.json() as { relay: { state: string } };
+    expect(body.relay.state).toBe('outdated');
+  });
+
+  it('fails pairing with BRIDGE_RELAY_OUTDATED (and keeps the code) when the DO predates the pairing claim', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    // A DO deployment from before the pairing claim existed answers 404 to
+    // /claim, exactly as production did when the two deployments drifted.
+    const outdated = new FakeRelayDO();
+    env.RELAY_DO = {
+      idFromString: (id) => outdated.idFromString(id),
+      idFromName: (name) => outdated.idFromName(name),
+      get: (id) => {
+        const stub = outdated.get(id);
+        return {
+          fetch: async (request: Request) => new URL(request.url).pathname === '/claim'
+            ? relayError('NOT_FOUND', 'Unknown relay operation.', 404)
+            : stub.fetch(request),
+        };
+      },
+    };
+
+    const failed = await app.request('/api/relay/pair', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: pairing.code, cli }),
+    }, env);
+    expect(failed.status).toBe(502);
+    const failedBody = await failed.json() as { error: { code: string; message: string } };
+    expect(failedBody.error.code).toBe('BRIDGE_RELAY_OUTDATED');
+    expect(failedBody.error.message).toMatch(/redeployed by the site maintainer/);
+
+    // The code was not consumed: once the relay Worker is redeployed (here,
+    // the current DO class), the same setup command pairs successfully.
+    env.RELAY_DO = new FakeRelayDO();
+    const paired = await app.request('/api/relay/pair', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: pairing.code, cli }),
+    }, env);
+    expect(paired.status).toBe(200);
+    expect(((await paired.json()) as { agentToken: string }).agentToken).toMatch(/\S/);
   });
 
   it('surfaces npm update availability on relay status', async () => {

@@ -121,6 +121,15 @@ export interface RelayCoreHooks {
   scheduleAlarm?: (timestamp: number) => void;
 }
 
+/**
+ * Worker↔DO protocol level. Bump whenever the Worker starts requiring a DO
+ * endpoint older deployments do not have (v2: the pairing claim). The Worker
+ * probes `/protocol` so a stale DO Worker deployment is reported as outdated
+ * instead of failing pairing with a generic relay error. The Pages site and
+ * this DO class deploy separately, so the two versions can drift.
+ */
+export const RELAY_DO_PROTOCOL_VERSION = 2;
+
 /** Claimed pairing redemptions expire quickly; the claim only covers init+save. */
 const PAIR_CLAIM_TTL_MS = 120_000;
 /** Never-initialized objects (bogus tokens) are wiped after a day. */
@@ -877,6 +886,7 @@ export class RelayDurableObjectCore {
     if (!isRecord(body)) return error('INVALID_ARGUMENT', 'Invalid relay payload.', 400);
 
     switch (pathname) {
+      case '/protocol': return json({ protocol: RELAY_DO_PROTOCOL_VERSION });
       case '/init': return this.init(body);
       case '/state': return this.state(body);
       case '/probe': return this.probe(body);

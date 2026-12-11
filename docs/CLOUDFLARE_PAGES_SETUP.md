@@ -115,7 +115,7 @@ The build runs the root TypeScript check, builds the hosted Vite bundle, and bun
 
 ## 4. Bind KV and the Durable Object to the Pages project
 
-Pages cannot create the Durable Object class. If no `RelaySessionDO` namespace exists yet, run `npx wrangler deploy --config wrangler.jsonc` once from the repository root (Workers Builds does this automatically) and note the namespace exported by the `data-cloud-architect-toolkit` Worker.
+Pages cannot create the Durable Object class. If no `RelaySessionDO` namespace exists yet, run `npx wrangler deploy --config wrangler.jsonc` from the repository root (Workers Builds does this automatically) and note the namespace exported by the `data-cloud-architect-toolkit` Worker. **Redeploy that Worker on every release that touches `apps/hosted-worker/`**: the site and the DO class are separate deployments, and when they drifted in production the site required a DO pairing-claim endpoint the older DO Worker did not have, so every pairing failed with `Bridge relay unavailable`. The `Deploy relay Worker` workflow performs this deploy on pushes to `main` (with the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets set) and then verifies pairing; `npm run worker:deploy` is the same command by hand. Deploying the DO Worker first is safe: it stays compatible with the previous site build.
 
 1. Open the new Pages project.
 2. Go to **Settings** > **Bindings** > **Add** > **KV namespace**.
@@ -135,7 +135,8 @@ Do not put the namespace id in `apps/hosted-worker/wrangler.jsonc` for the Pages
 Open the Cloudflare-provided URL (for example, `https://sfdcat.pages.dev`).
 
 - The workbench loads and Demo mode is clearly labelled.
-- `GET /api/health` returns JSON with `"status":"ok"`.
+- `GET /api/health` returns JSON with `"status":"ok"` and `"relay":{"state":"ok",…}` (the DO protocol probe; `"outdated"` means the DO Worker must be redeployed with `npm run worker:deploy`).
+- `npm run check:hosted` completes a full session → pairing code → pair → poll → status → unpair cycle against the deployment.
 - `GET /api/session` returns a CSRF token and sets the `dcat_session` cookie.
 - `GET /api/auth/login` returns `404` (hosted OAuth is removed).
 - API responses include `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: DENY`.
@@ -160,6 +161,8 @@ This builds the SPA and serves the standalone Worker config with local `DCAT_SES
 | `/api/*` returns 404 on a static-only host | No Worker is serving the SPA origin. | Deploy with Workers Builds using the root `wrangler.jsonc`. |
 | API returns a 500 about `DCAT_SESSIONS` | KV binding is missing or named differently. | Add a KV binding named exactly `DCAT_SESSIONS`, then redeploy. |
 | Pairing fails with `REQUEST_FAILED` on Pages | The Pages environment has no `RELAY_DO` binding, or the binding points at a different environment than the deployment. | Bind the `RelaySessionDO` namespace as `RELAY_DO` for Production and Preview as needed, then redeploy. |
+| Pairing fails with `BRIDGE_RELAY_UNAVAILABLE` ("Bridge relay unavailable. Check the deployment…") | The `RELAY_DO` binding exists but the DO Worker is unreachable or failing its part of pairing (for example, initialization failed). | Check `/api/health`: `"relay":{"state":"outdated"}` or an outdated error means redeploy the DO Worker (`npm run worker:deploy`); `"unavailable"` means check the binding and the Worker deployment. Then run `npm run check:hosted`. |
+| Pairing fails with `BRIDGE_RELAY_OUTDATED` | The deployed DO class predates an endpoint this site build requires — the two deployments have drifted. | Redeploy the DO Worker (`npm run worker:deploy`); the pairing code is not consumed, so the same `setup` command works afterwards. Verify with `npm run check:hosted`. |
 | CSRF errors after a redeploy | The browser cookie points at session state in another KV namespace. | Refresh the page; if needed, clear site data. |
 | Pairing command fails with npm 404 | npm is unreachable, or the command names a different package than the published one. | Run `npm view @dcat-toolkit/bridge version`; republish under the configured name if needed. |
 | Bridge shows “Offline” after about a minute | The agent stopped, is offline or asleep, or its pairing was revoked. | Restart with the printed command and check network access. If it still fails after repeated stale status, use **Create new pairing code** on **Connect org**, which unpairs first. |
