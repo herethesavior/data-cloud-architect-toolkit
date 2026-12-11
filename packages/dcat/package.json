@@ -1,6 +1,6 @@
 {
   "name": "@dcat-toolkit/dcat",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": false,
   "type": "module",
   "description": "Run the DCAT local workbench with one command: npx -y @dcat-toolkit/dcat@latest",
