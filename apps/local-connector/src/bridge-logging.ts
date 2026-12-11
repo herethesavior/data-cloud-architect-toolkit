@@ -16,7 +16,30 @@ const SEVERITY_WIDTH = 5;
 const SCOPE_WIDTH = 9;
 
 function oneLine(value: string): string {
-  return value.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // Control characters (including ESC) become spaces so relay/CLI output
+  // quoted in a message cannot inject terminal sequences into the log.
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export interface BridgeLineOptions {
+  /** Wrap the timestamp, level, source, and context labels in ANSI color. Plain by default. */
+  color?: boolean;
+}
+
+const ANSI_RESET = '\u001b[0m';
+const DIM = '2';
+// Loudness follows severity: INFO stays calm, WARN/ERROR keep the bold so an
+// exception rises above a day-long scroll of normal lines instead of matching it.
+const SEVERITY_COLORS: Record<BridgeLogSeverity, string> = {
+  debug: DIM,
+  info: '32',
+  warn: '1;33',
+  error: '1;31',
+};
+const SCOPE_COLOR = '36';
+
+function paint(code: string, text: string): string {
+  return `\u001b[${code}m${text}${ANSI_RESET}`;
 }
 
 /** One line per event: timestamp, severity, source, message, then key=value context. */
@@ -26,16 +49,28 @@ export function formatBridgeLine(
   message: string,
   fields: BridgeLogFields = {},
   at: Date = new Date(),
+  options: BridgeLineOptions = {},
 ): string {
+  const color = options.color === true;
   const context = Object.entries(fields)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
-    .map(([key, value]) => `${key}=${oneLine(String(value))}`)
+    .map(([key, value]) => {
+      const label = oneLine(key);
+      return `${color ? paint(DIM, label) : label}=${oneLine(String(value))}`;
+    })
     .join(' ');
+  const stamp = at.toISOString();
+  const level = severity.toUpperCase().padEnd(SEVERITY_WIDTH);
+  const source = oneLine(scope).padEnd(SCOPE_WIDTH);
+  const text = oneLine(message);
+  // Only the metadata is painted; the message keeps the terminal's default
+  // color so it stays readable on light and dark themes alike. DEBUG is the
+  // exception: its message dims too, so verbose chatter recedes behind INFO.
   return [
-    at.toISOString(),
-    severity.toUpperCase().padEnd(SEVERITY_WIDTH),
-    scope.padEnd(SCOPE_WIDTH),
-    oneLine(message),
+    color ? paint(DIM, stamp) : stamp,
+    color ? paint(SEVERITY_COLORS[severity], level) : level,
+    color ? paint(SCOPE_COLOR, source) : source,
+    color && severity === 'debug' && text ? paint(DIM, text) : text,
     context,
   ].filter(Boolean).join(' ');
 }
@@ -52,9 +87,10 @@ export function createBridgeLogger(
   level: BridgeLogLevel,
   scope = 'bridge',
   now: () => Date = () => new Date(),
+  options: BridgeLineOptions = {},
 ): BridgeLogger {
   const emit = (severity: BridgeLogSeverity, message: string, fields?: BridgeLogFields) => {
-    if (isVisible(severity, level)) sink(formatBridgeLine(severity, scope, message, fields, now()));
+    if (isVisible(severity, level)) sink(formatBridgeLine(severity, scope, message, fields, now(), options));
   };
   return {
     debug: (message, fields) => emit('debug', message, fields),
@@ -152,6 +188,36 @@ export function resolveBridgeLogLevel(argv: readonly string[], env: NodeJS.Proce
   if (argv.includes('--quiet') || configured === 'quiet') return 'quiet';
   if (argv.includes('--verbose') || configured === 'debug' || configured === 'verbose') return 'debug';
   return 'info';
+}
+
+export interface BridgeColorStream {
+  isTTY?: boolean;
+}
+
+/**
+ * Whether this run should emit ANSI color, following the conventions Node's
+ * own color detection uses: explicit `--color`/`--no-color` flags win, then
+ * `FORCE_COLOR`, then `NO_COLOR`/`NODE_DISABLE_COLORS`/`TERM=dumb`, and
+ * finally the stream must be an interactive terminal. Piped or redirected
+ * output (files, `tee`, service managers) therefore stays plain text.
+ */
+export function resolveBridgeColor(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  stream?: BridgeColorStream,
+): boolean {
+  if (argv.includes('--no-color') || argv.includes('--color=false') || argv.includes('--color=never')) return false;
+  if (argv.includes('--color') || argv.includes('--color=true') || argv.includes('--color=always')) return true;
+  if (env.FORCE_COLOR !== undefined) {
+    const forced = env.FORCE_COLOR.toLowerCase();
+    return forced === '' || forced === 'true' || forced === '1' || forced === '2' || forced === '3';
+  }
+  if ((env.NO_COLOR !== undefined && env.NO_COLOR !== '')
+    || (env.NODE_DISABLE_COLORS !== undefined && env.NODE_DISABLE_COLORS !== '')
+    || env.TERM === 'dumb') {
+    return false;
+  }
+  return stream?.isTTY === true;
 }
 
 const FAMILY_LABELS: Record<ResourceFamily, string> = {
