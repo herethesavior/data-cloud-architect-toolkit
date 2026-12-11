@@ -143,7 +143,12 @@ export class RelayDurableObjectCore {
     if (!this.hooks.scheduleAlarm) return;
     if (this.getMeta('session_id') === null && this.getMeta('claim_fingerprint') === null) {
       this.hooks.scheduleAlarm(Date.now() + UNINITIALIZED_CLEANUP_MS);
+      return;
     }
+    // Objects created before alarms existed have an expiry on record but no
+    // alarm pending; schedule theirs on first instantiation after deploy.
+    const expiresAt = this.getMetaNumber('session_expires_at') ?? this.getMetaNumber('claim_expires_at');
+    if (expiresAt !== null) this.hooks.scheduleAlarm(expiresAt);
   }
 
   /**
