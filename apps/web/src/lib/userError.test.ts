@@ -92,6 +92,7 @@ describe('describeError', () => {
     const copy = [
       describeError(new TypeError('unexpected failure'), 'orgs'),
       describeError(new ApiError('BRIDGE_RELAY_UNAVAILABLE', 'raw detail'), 'bridge'),
+      describeError(new ApiError('BRIDGE_RELAY_OUTDATED', 'raw detail'), 'bridge'),
       describeError(new ApiError('BRIDGE_STATUS_UNAVAILABLE', 'raw detail'), 'bridge'),
     ].flatMap((described) => [described.message, described.hint ?? '']);
 

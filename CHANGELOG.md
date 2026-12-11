@@ -21,6 +21,16 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Hosted pairing failed in production (`Bridge relay unavailable`) because the
+  Pages site and the separately deployed relay Durable Object Worker had
+  drifted: the site required the pairing-claim endpoint, but the DO Worker
+  still ran the previous release. The DO now reports a protocol level
+  (`/api/health` → `relay`), a stale DO fails pairing with
+  `BRIDGE_RELAY_OUTDATED` without consuming the pairing code, a
+  `Deploy relay Worker` workflow redeploys the DO Worker on hosted changes
+  and verifies pairing end to end (`npm run check:hosted`), and
+  `npm run worker:deploy` now targets the production Worker script Pages
+  binds to instead of the standalone local config.
 - Sitewide production review (local + hosted), every fix proven by a failing
   test or browser check first. Hosted: a pairing code can now be redeemed
   only once even under concurrent requests (atomic claim in a Durable Object

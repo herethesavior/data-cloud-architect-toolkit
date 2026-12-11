@@ -110,7 +110,7 @@ The public site is a static React SPA. A Cloudflare Worker at the same origin ow
 
 ## Hosted deployment
 
-Workers Builds deploys the root `wrangler.jsonc` with `npx wrangler deploy`. Pages advanced mode deploys `apps/web/dist/_worker.js` from `npm run build:pages`. Both serve the hosted live bridge through the SQLite-backed Durable Object bound as `RELAY_DO`; Pages can bind a namespace exported by a separately deployed Worker.
+Workers Builds deploys the root `wrangler.jsonc` with `npx wrangler deploy`. Pages advanced mode deploys `apps/web/dist/_worker.js` from `npm run build:pages`. Both serve the hosted live bridge through the SQLite-backed Durable Object bound as `RELAY_DO`; Pages can bind a namespace exported by a separately deployed Worker. That Worker is a **separate deployment from Pages and must be redeployed whenever `apps/hosted-worker/` changes** (`npm run worker:deploy`, or the `Deploy relay Worker` workflow on pushes to `main`): the two drifted in production once, and pairing failed until the DO Worker caught up. `/api/health` reports the DO protocol state as `relay`, and `npm run check:hosted` proves a full pairing cycle against any deployment.
 
 | Setting | Value |
 | --- | --- |
@@ -126,7 +126,7 @@ Workers Builds deploys the root `wrangler.jsonc` with `npx wrangler deploy`. Pag
 | Production | `fd2bbc29b1b2427f87ccf9f8e34e6705` |
 | Preview | `0155c4acd0054d5bb60519428b14c5ee` |
 
-After deployment, check that `/api/health` returns JSON without touching KV and `/api/auth/*` returns `404`.
+After deployment, check that `/api/health` returns JSON without touching KV (including `"relay":{"state":"ok"}`) and `/api/auth/*` returns `404`, and run `npm run check:hosted` for a full pairing cycle.
 
 For a local hosted rehearsal, run `npm run pages:dev` and open **http://127.0.0.1:8788**. This now starts the asset-aware Worker with a local Durable Object. For the full dashboard walkthrough, see [docs/CLOUDFLARE_PAGES_SETUP.md](docs/CLOUDFLARE_PAGES_SETUP.md). For the short user guide, see [docs/HOSTED_ONBOARDING.md](docs/HOSTED_ONBOARDING.md).
 
@@ -217,7 +217,8 @@ On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and pr
 | `npm run doctor` | Check Node, npm, Salesforce CLI, port, and build state; print the next command to run. |
 | `npm run worker:dev` | Build the hosted UI and run the Worker locally. |
 | `npm run worker:dry-run` | Build the hosted UI and verify the Wrangler bundle. |
-| `npm run worker:deploy` | Build the hosted UI and deploy the Worker. |
+| `npm run worker:deploy` | Build the hosted UI and deploy the production Worker script (the one exporting `RelaySessionDO` for Pages). |
+| `npm run check:hosted` | Smoke-check a hosted deployment: health relay state plus a full pair/poll/status/unpair cycle. |
 | `npm run typecheck` | Strict TypeScript check across apps and packages. |
 | `npm test` | Run Vitest unit and integration tests. |
 | `npm run test:watch` | Watch mode for tests. |
