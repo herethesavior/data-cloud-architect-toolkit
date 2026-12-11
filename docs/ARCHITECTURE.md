@@ -57,7 +57,7 @@ It is defined in `apps/web/src/lib/workspace.ts` and used as the React Query key
 `InventorySnapshot` in `packages/core/src/domain.ts` is the single client-side contract. It contains:
 
 - `org` and API version metadata.
-- Fourteen discovered families: the six core families (`dataSpaces`, `dlos`, `dmos`, `mappings`, `dataStreams`, `dataTransforms`) plus eight optional families that load after the core ones — `calculatedInsights` (metadata only; the SQL expression is never stored), `segments`, `activations`, `activationTargets`, `identityResolutions`, `dataGraphs`, `dataActions`, and `dataActionTargets` (definitions only: no segment members, activation data, profiles, graph data, action trigger conditions, or action-target endpoint settings are ever stored).
+- Fourteen discovered families: the six core families (`dataSpaces`, `dataStreams`, `dlos`, `mappings`, `dmos`, `dataTransforms`) plus eight optional families that load after the core ones — `identityResolutions`, `dataGraphs`, `dataActions`, `dataActionTargets`, `calculatedInsights` (metadata only; the SQL expression is never stored), `segments`, `activations`, and `activationTargets` (definitions only: no segment members, activation data, profiles, graph data, action trigger conditions, or action-target endpoint settings are ever stored).
 - Derived `relationships`.
 - `capabilities`, one retrieval result per family.
 - `warnings` for partial, unsupported, forbidden, omitted, and chunked results.
@@ -69,6 +69,8 @@ Every explorer, the data dictionary, ERD, lineage graph, impact analyzer, and ex
 ### Retrieval status
 
 A family can be `not-started`, `available`, `unsupported`, `forbidden`, `error`, or `partial`. A `403` is forbidden, an endpoint-level `404` is unsupported, and a mapping-specific `NOT_FOUND` means "no mappings for this DMO", not a failed request. Successful families still render when other families fail; the UI explains the gap rather than showing an empty dataset. Optional families (`OPTIONAL_FAMILIES` in `packages/core/src/domain.ts`) additionally stay quiet when unsupported or forbidden — one neutral "not available in this org" line, never a degraded core — load only after the core families settle, and can be switched off in Settings; `error` and `partial` keep their normal severity.
+
+Loading priority follows the inventory path. `INVENTORY_PATH_FAMILIES` in `packages/core/src/domain.ts` is the single list behind both the Dashboard inventory path and the discovery engine's start/selection order (`progressive.ts` derives its core family order and its optional drain selection from it): Data Spaces → Data Streams → DLOs → Mappings → DMOs → Data Transforms → Identity → Data Graphs → Data Actions → Action Targets → Insights → Segments → Activations → Targets. Priority only orders starts when CLI lanes are contended — families still load concurrently in one wave per tick, and the measured page sizes, CLI lane bound, mapping/relationship/optional lane counts, and per-advance drain caps are unchanged. Dependencies keep their earliest possible points: mappings are per-DMO lookups, so they drain after the tick's core pages (once DMO names exist) rather than at their literal path position, relationships still wait for the core families, and optional families still wait for the core to settle.
 
 ### Error recovery
 

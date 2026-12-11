@@ -71,8 +71,11 @@ describe('refreshScope', () => {
     expect(scoped.dataTransforms).toEqual([]);
     expect(scoped.relationships).toEqual([]);
     expect(scoped.warnings).toEqual(snapshot.warnings);
-    expect(scoped.progress?.families.map((family) => family.family)).toEqual(['dlos', 'mappings', 'data-streams']);
-    expect(scoped.progress).toMatchObject({ loaded: 110, total: 110 });
+    // Progress families follow inventory-path order (RESOURCE_FAMILIES);
+    // loaded values in the fixture are (index + 1) * 10 in that order, so
+    // data-streams (20) + dlos (30) + mappings (40) = 90.
+    expect(scoped.progress?.families.map((family) => family.family)).toEqual(['data-streams', 'dlos', 'mappings']);
+    expect(scoped.progress).toMatchObject({ loaded: 90, total: 90 });
   });
 
   it('keeps relationship edges when DMOs are inside the scope', () => {

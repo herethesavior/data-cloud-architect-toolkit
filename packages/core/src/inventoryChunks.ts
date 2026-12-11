@@ -1,4 +1,5 @@
-import type { InventorySnapshot } from './domain.ts';
+import { INVENTORY_PATH_FAMILIES } from './domain.ts';
+import type { InventorySnapshot, ResourceFamily } from './domain.ts';
 
 /** Emitted on every chunk so partial arrays are merged instead of replacing rows. */
 export const RESPONSE_CHUNKED_WARNING = 'RESPONSE_CHUNKED';
@@ -35,21 +36,31 @@ type ArrayField =
   | 'dataActionTargets'
   | 'relationships';
 
+const FIELD_BY_FAMILY: Record<ResourceFamily, Exclude<ArrayField, 'relationships'>> = {
+  'data-spaces': 'dataSpaces',
+  'data-streams': 'dataStreams',
+  dlos: 'dlos',
+  mappings: 'mappings',
+  dmos: 'dmos',
+  'data-transforms': 'dataTransforms',
+  'identity-resolutions': 'identityResolutions',
+  'data-graphs': 'dataGraphs',
+  'data-actions': 'dataActions',
+  'data-action-targets': 'dataActionTargets',
+  'calculated-insights': 'calculatedInsights',
+  segments: 'segments',
+  activations: 'activations',
+  'activation-targets': 'activationTargets',
+};
+
+/**
+ * Chunk packing order follows the inventory path (`INVENTORY_PATH_FAMILIES`),
+ * the same priority the discovery engine loads in, so sequentially delivered
+ * chunks also surface earlier-path families first. Derived `relationships`
+ * are not a path family and always pack last.
+ */
 const ARRAY_FIELDS: readonly ArrayField[] = [
-  'dataSpaces',
-  'dlos',
-  'dmos',
-  'mappings',
-  'dataStreams',
-  'dataTransforms',
-  'calculatedInsights',
-  'segments',
-  'activations',
-  'activationTargets',
-  'identityResolutions',
-  'dataGraphs',
-  'dataActions',
-  'dataActionTargets',
+  ...INVENTORY_PATH_FAMILIES.map((family) => FIELD_BY_FAMILY[family]),
   'relationships',
 ];
 
