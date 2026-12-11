@@ -8,7 +8,7 @@ import type {
 } from '@dcat/core';
 import { agentTokenSchema, relayOperationSchema } from '@dcat/core';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { createUnsupportedTransformBundle, fetchTransformBundle, validateTransformId } from '@dcat/data360-api';
 import { CliError, safeErrorMessage, validateAlias } from '@dcat/salesforce-cli';
 import {
@@ -382,7 +382,9 @@ async function runBridgeLoop(options: BridgeOptions): Promise<void> {
   let sentinelWritten = false;
   const noteReadySentinel = async (): Promise<void> => {
     const sentinelPath = process.env.DCAT_BRIDGE_READY_SENTINEL;
-    if (!sentinelPath || sentinelWritten) return;
+    // Only ever write our own handshake filenames, never an arbitrary path
+    // that happened to land in the environment.
+    if (!sentinelPath || sentinelWritten || !basename(sentinelPath).startsWith('.update-ready-')) return;
     sentinelWritten = true;
     try {
       await mkdir(dirname(sentinelPath), { recursive: true });
