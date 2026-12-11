@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, posix, resolve, win32 } from 'node:path';
+import { dirname, posix, resolve, sep, win32 } from 'node:path';
 import type { CliStatus } from '@dcat/core';
 import { CliError, parseCliVersion, redactSensitive, resolveSfShim, safeErrorMessage } from '@dcat/salesforce-cli';
 
@@ -34,7 +34,7 @@ export function resolveNpmShim(shimPath: string): ResolvedCommand | null {
   }
   const expand = (value: string): string => resolve(
     value
-      .replace(/%~dp0/g, `${dirname(shimPath)}\\`)
+      .replace(/%~dp0/g, `${dirname(shimPath)}${sep}`)
       .replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (token, name: string) =>
         process.env[name] ?? process.env[name.toUpperCase()] ?? token),
   );

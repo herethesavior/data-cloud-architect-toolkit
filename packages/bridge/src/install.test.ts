@@ -64,7 +64,7 @@ describe('npm shim resolution', () => {
       const cliPath = join(dir, 'npm-cli.js');
       writeFileSync(cliPath, '');
       const shimPath = join(dir, 'npm.cmd');
-      writeFileSync(shimPath, `@ECHO off\r\n"${process.execPath}" "%~dp0\\npm-cli.js" %*\r\n`);
+      writeFileSync(shimPath, `@ECHO off\r\n"${process.execPath}" "%~dp0/npm-cli.js" %*\r\n`);
       mkdirSync(dir, { recursive: true });
 
       expect(resolveNpmShim(shimPath)).toEqual({ command: process.execPath, args: [cliPath] });
