@@ -1,6 +1,6 @@
 {
   "name": "dcat",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "Data Cloud Architect Toolkit - local-first Data 360 discovery workbench",
   "private": true,
   "type": "module",

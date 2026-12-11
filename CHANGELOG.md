@@ -26,6 +26,22 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Transform visual definitions no longer overlap: Salesforce places step
+  cards ~140px apart while the rendered cards are 208px wide, so connectors
+  hid under the next card (and generated layouts could arrow backwards).
+  The viewer now preserves source layouts that already read cleanly and
+  pushes steps only right/down where cards would overlap, guaranteeing a
+  visible arrow channel on every link — for live definitions, demo data,
+  and snapshots cached by earlier versions alike. The ERD and Data Lineage
+  minimaps now show every component: their viewport mask was an opaque
+  token that painted over all nodes outside the current viewport, and is
+  now a translucent per-theme veil (nodes dimmed outside the viewport,
+  full colour inside), with click-to-jump, pan, and zoom unchanged.
+  `@dcat-toolkit/dcat` 0.2.10 and `@dcat-toolkit/bridge` 0.4.10 staged
+  next. Verified across local, hosted, and demo modes: full unit suite,
+  all three Playwright suites (local, hosted, packaged static), packaged
+  local demo inventory, hosted Worker rehearsal with a full pairing
+  round-trip, and the production hosted check.
 - Design pass phases on this branch, each proven by failing tests or browser
   measurements first and landed as its own green commit. Responsive
   completeness: Data Dictionary, every Audiences & Profiles family tab, and
