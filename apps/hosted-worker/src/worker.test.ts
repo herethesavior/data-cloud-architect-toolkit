@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BRIDGE_PROBE_MAX_TIMEOUT_MS, RELAY_OPERATION_TIMEOUT_MS, createApiVersionStatus } from '@dcat/core';
+import { demoInventory } from '@dcat/test-fixtures';
 import app from './index.ts';
 import { getBridgeUpdateStatus, resetNpmVersionCache } from './relay.ts';
 import { RelayDurableObjectCore } from './relay-do.ts';
@@ -230,6 +231,166 @@ describe('hosted bridge relay', () => {
       body: JSON.stringify({ agentToken: paired.agentToken, cli }),
     }, env);
     expect(staleAgent.status).toBe(401);
+  });
+
+  it('redacts and bounds bridge-supplied CLI and error text at ingestion', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const paired = await postJson<{ agentToken: string }>('/api/relay/pair', {
+      code: pairing.code,
+      cli: { installed: true, version: '2.0.0', error: 'Bearer abcdefghijklmnopqrstuvwx fake failure' },
+    }, {}, env);
+
+    const status = await (await app.request('/api/relay/status', { headers: session.headers }, env)).json() as {
+      cli: { error: string | null };
+    };
+    expect(status.cli.error).not.toContain('abcdefghijklmnopqrstuvwx');
+    expect((status.cli.error ?? '').length).toBeLessThanOrEqual(500);
+
+    const created = await postJson<{ id: string }>('/api/relay/requests', { operation: 'org.list' }, session.headers, env);
+    await postJson('/api/relay/poll', { agentToken: paired.agentToken, cli }, {}, env);
+    await postJson('/api/relay/respond', {
+      agentToken: paired.agentToken,
+      response: {
+        id: created.id,
+        ok: false,
+        error: { code: 'COMMAND_FAILED', message: `Authorization: Bearer abcdefghijklmnopqrstuvwx ${'x'.repeat(600)}` },
+      },
+    }, {}, env);
+    const state = await (await app.request(`/api/relay/requests/${created.id}`, { headers: session.headers }, env)).json() as {
+      error: { code: string; message: string } | null;
+    };
+    expect(state.error?.message).not.toContain('abcdefghijklmnopqrstuvwx');
+    expect((state.error?.message ?? '').length).toBeLessThanOrEqual(500);
+  });
+
+  it('redeems a pairing code only once under concurrent requests', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const attempt = () => app.request('/api/relay/pair', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: pairing.code, cli }),
+    }, env);
+
+    const responses = await Promise.all([attempt(), attempt(), attempt()]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409, 409]);
+
+    const tokens: string[] = [];
+    for (const response of responses) {
+      const body = await response.clone().json().catch(() => null) as { agentToken?: string } | null;
+      if (body?.agentToken) tokens.push(body.agentToken);
+    }
+    expect(tokens).toHaveLength(1);
+    const poll = await app.request('/api/relay/poll', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ agentToken: tokens[0], cli }),
+    }, env);
+    expect(poll.status).toBe(200);
+  });
+
+  it('retries token revocation when the relay answers a transient failure', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    await postJson('/api/relay/pair', { code: pairing.code, cli }, {}, env);
+
+    let unpairCalls = 0;
+    env.RELAY_DO = stubRelayDo(async (request) => {
+      if (new URL(request.url).pathname === '/unpair') {
+        unpairCalls += 1;
+        if (unpairCalls === 1) return relayError('BRIDGE_RELAY_UNAVAILABLE', 'try again', 503);
+        return new Response(JSON.stringify({ paired: false }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return relayError('NOT_FOUND', 'unexpected', 404);
+    });
+
+    const unpair = await postJson<{ paired: boolean }>('/api/relay/unpair', {}, session.headers, env);
+    expect(unpair.paired).toBe(false);
+    expect(unpairCalls).toBe(2);
+  });
+
+  it('does not mint or persist a session for unauthenticated mutating posts', async () => {
+    const kv = new FakeKV();
+    const env = makeEnv(kv);
+
+    const mode = await app.request('/api/mode', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'demo' }),
+    }, env);
+    expect(mode.status).toBe(401);
+    expect(kv.writes).toBe(0);
+    expect(mode.headers.get('set-cookie')).toBeNull();
+
+    const pairing = await app.request('/api/relay/pairing', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    }, env);
+    expect(pairing.status).toBe(401);
+    expect(kv.writes).toBe(0);
+
+    // Garbage session cookies and malformed pairing codes are rejected before
+    // any KV lookup is spent on them.
+    const readsBefore = kv.reads;
+    await app.request('/api/session', { headers: { cookie: 'dcat_session=not-a-real-session-id' } }, env);
+    expect(kv.reads).toBe(readsBefore);
+    const badPair = await app.request('/api/relay/pair', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'short', cli }),
+    }, env);
+    expect(badPair.status).toBe(400);
+    expect(kv.reads).toBe(readsBefore);
+  });
+
+  it('pairs through the recovery branch when the stored token is stale', async () => {
+    const kv = new FakeKV();
+    const env = makeEnv(kv);
+    const session = await startSession(env);
+    const sessionId = session.cookie.split('=')[1]!;
+    const code = 'Ab3_xY9kLmN0';
+    const record = JSON.parse(kv.store.get(`session:${sessionId}`)!) as {
+      relay: Record<string, unknown>;
+    };
+    record.relay.agentToken = 'A'.repeat(43);
+    record.relay.pairingCode = code;
+    record.relay.pairingExpiresAt = Date.now() + 60_000;
+    kv.store.set(`session:${sessionId}`, JSON.stringify(record));
+    kv.store.set(`pairing:${code}`, sessionId);
+
+    const paired = await app.request('/api/relay/pair', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, cli }),
+    }, env);
+
+    expect(paired.status).toBe(200);
+    const body = await paired.json() as { agentToken: string };
+    expect(body.agentToken).toMatch(/\S/);
+    expect(kv.store.has(`pairing:${code}`)).toBe(false);
+  });
+
+  it('never hands out a pairing code whose KV key is gone', async () => {
+    const kv = new FakeKV();
+    const env = makeEnv(kv);
+    const session = await startSession(env);
+    const first = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    kv.store.delete(`pairing:${first.code}`);
+
+    const second = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+
+    expect(kv.store.get(`pairing:${second.code}`)).toBe(session.cookie.split('=')[1]);
+    const paired = await app.request('/api/relay/pair', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: second.code, cli }),
+    }, env);
+    expect(paired.status).toBe(200);
   });
 
   it('wakes a held bridge poll when the browser unpairs', async () => {
@@ -1665,6 +1826,22 @@ describe('bridge npm update status', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('offers an update when the bridge runs a prerelease of the latest release', async () => {
+    stubNpmVersion('0.5.0');
+
+    await expect(getBridgeUpdateStatus(pairedSession('0.5.0-beta.1'), 'https://dcat.example'))
+      .resolves.toMatchObject({ updateAvailable: true });
+    await expect(getBridgeUpdateStatus(pairedSession('0.5.0'), 'https://dcat.example'))
+      .resolves.toMatchObject({ updateAvailable: false });
+  });
+
+  it('parses v-prefixed bridge versions', async () => {
+    stubNpmVersion('0.5.0');
+
+    await expect(getBridgeUpdateStatus(pairedSession('v0.4.9'), 'https://dcat.example'))
+      .resolves.toMatchObject({ updateAvailable: true, selfUpdateSupported: true });
+  });
+
   it('keeps the update unavailable when the registry check fails', async () => {
     stubNpmVersion('0.2.0', 503);
 
@@ -1709,5 +1886,88 @@ describe('relay probe with a claimed request', () => {
     sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', now);
 
     expect(await (await probePromise).json()).toMatchObject({ alive: true, working: true });
+  });
+});
+
+describe('relay chunked delivery retries', () => {
+  function postToRelay(core: RelayDurableObjectCore, path: string, body: unknown): Promise<Response> {
+    return core.fetch(new Request(`https://relay${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+  }
+
+  it('does not reset chunk delivery when the bridge retries its respond', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const agentToken = 'agent-token-1234567890';
+    const sessionId = 'session-1';
+    const now = Date.now();
+    await postToRelay(core, '/init', { agentToken, sessionId, pairedAt: now, cli });
+    await postToRelay(core, '/queue', {
+      agentToken,
+      sessionId,
+      operation: { operation: 'org.list' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    const polled = await (await postToRelay(core, '/poll', { agentToken, cli, wait: false })).json() as {
+      tasks: Array<{ id: string }>;
+    };
+    expect(polled.tasks).toHaveLength(1);
+
+    const row = demoInventory.dlos[0]!;
+    const snapshot = {
+      ...structuredClone(demoInventory),
+      dlos: Array.from({ length: 9_000 }, (_, index) => ({ ...structuredClone(row), apiName: `Bulk_${index}__dll` })),
+    };
+    const responseBody = { agentToken, response: { id: 'request-1', ok: true, result: { snapshot } } };
+    const respondResponse = await postToRelay(core, '/respond', responseBody);
+    expect(respondResponse.status).toBe(200);
+
+    const readState = async (ack?: number) => (await (await postToRelay(core, '/request', {
+      agentToken, sessionId, id: 'request-1', wait: false, ...(ack === undefined ? {} : { ack }),
+    })).json()) as { status: string; chunked?: boolean; chunkIndex?: number; hasMore?: boolean };
+    const first = await readState();
+    expect(first).toMatchObject({ status: 'running', chunked: true, chunkIndex: 0 });
+    const second = await readState(0);
+    expect(second.chunkIndex).toBe(1);
+
+    // The bridge retries respond delivery; the retry must not restart the
+    // chunk stream the browser is already acknowledging through.
+    await postToRelay(core, '/respond', responseBody);
+    const continued = await readState(1);
+    expect(continued.chunkIndex).toBeGreaterThan(1);
+
+    let state = continued;
+    for (let step = 0; step < 300 && state.status !== 'completed'; step += 1) {
+      state = await readState(state.chunkIndex);
+    }
+    expect(state).toMatchObject({ status: 'completed', chunked: true, hasMore: false });
+
+    // A re-read after completion still reports the chunked completion instead
+    // of presenting the last chunk as a plain complete result.
+    const reread = await readState();
+    expect(reread).toMatchObject({ status: 'completed', chunked: true });
+  });
+
+  it('wipes relay state when its alarm finds the session expired', async () => {
+    const sql = new FakeSqlStorage();
+    const core = new RelayDurableObjectCore(sql);
+    const agentToken = 'agent-token-1234567890';
+    await postToRelay(core, '/init', {
+      agentToken,
+      sessionId: 'session-1',
+      cli,
+      expiresAt: Date.now() - 1_000,
+    });
+    const sessionMeta = () => sql.exec('SELECT value FROM relay_meta WHERE key = ?', 'session_id').toArray();
+    expect(sessionMeta()).toHaveLength(1);
+
+    const nextAlarm = core.alarm();
+
+    expect(nextAlarm).toBeNull();
+    expect(sessionMeta()).toEqual([]);
   });
 });

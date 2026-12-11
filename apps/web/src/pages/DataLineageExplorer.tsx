@@ -405,10 +405,18 @@ function DataLineageExplorerView({
   }, [contextId, flow]);
 
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-  const searchMatches = useMemo(
-    () => nodes.filter((node) => lineageNodeMatchesSearch(node, search)).length,
-    [nodes, search],
-  );
+  const searchMatches = useMemo(() => {
+    // Behind the large-graph guard the canvas nodes are empty; count the
+    // pre-guard visible graph instead so Find never falsely reports no matches.
+    if (showLineageGuard) {
+      const needle = search.trim().toLowerCase();
+      if (!needle) return 0;
+      return visibleGraph.nodes.filter((node) =>
+        [node.label, node.apiName, node.subtitle, node.kind, node.dataSpace ?? '']
+          .some((value) => value.toLowerCase().includes(needle))).length;
+    }
+    return nodes.filter((node) => lineageNodeMatchesSearch(node, search)).length;
+  }, [showLineageGuard, visibleGraph, nodes, search]);
   const trace = useMemo(
     () => selectedNodeId && traceMode !== 'off' && visibleGraph.nodes.some((node) => node.id === selectedNodeId)
       ? lineageNeighborhood(visibleGraph, selectedNodeId, traceMode)
@@ -614,6 +622,9 @@ function DataLineageExplorerView({
 
   const handleReset = () => {
     clearLineageViewState(contextId);
+    // Forget pre-reset positions (including nodes the reset view hides):
+    // otherwise the next persist merges them back from savedPositionsRef.
+    savedPositionsRef.current = {};
     const resetGraph = filterLineageGraph(fullGraph, {});
     // Resetting while guarded must not run dagre over the full graph — the
     // sync effect rebuilds the (possibly auto-narrowed) flow, or stays empty
@@ -918,9 +929,13 @@ function DataLineageExplorerView({
 
       {search ? (
         <p className="mb-2 text-xs text-ink-soft" role="status">
-          {searchMatches === 0
-            ? `No steps match “${search}”.`
-            : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`}
+          {showLineageGuard
+            ? (searchMatches === 0
+              ? `No steps match “${search}”.`
+              : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space, step types, or API name pattern.`)
+            : searchMatches === 0
+              ? `No steps match “${search}”.`
+              : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`}
         </p>
       ) : null}
       {hiddenKinds.length > 0 ? (

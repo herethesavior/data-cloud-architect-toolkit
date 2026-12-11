@@ -68,7 +68,11 @@ function fingerprint(row: unknown): string {
   if (typeof row !== 'object' || row === null) return String(row);
   let value = fingerprints.get(row);
   if (value === undefined) {
-    value = JSON.stringify(row);
+    // Provenance (endpoint/retrieval time) differs between the overlapping
+    // scopes that can deliver the same row; it is not part of row identity.
+    const record = row as Record<string, unknown>;
+    const { provenance: _provenance, ...withoutProvenance } = record;
+    value = JSON.stringify(withoutProvenance);
     fingerprints.set(row, value);
   }
   return value;
@@ -116,6 +120,7 @@ function computeRowKey(family: MergeFamily, row: unknown): string {
   if (typeof record.developerName === 'string' && record.developerName) return `developerName|${identitySegment(record.developerName)}`;
   if (typeof record.id === 'string' && record.id) return `id|${identitySegment(record.id)}`;
   if (typeof record.rulesetId === 'string' && record.rulesetId) return `rulesetId|${identitySegment(record.rulesetId)}`;
+  if (typeof record.name === 'string' && record.name) return `name|${identitySegment(record.name)}`;
   // (keys stay family-namespaced by the caller, so formats need not match the bridge)
   return `raw|${fingerprint(row)}`;
 }
@@ -270,8 +275,18 @@ export function mergeInventorySnapshot(previous: InventorySnapshot | undefined, 
   if (!previous) return filledIncoming;
   previous = withFamilyDefaults(previous);
   incoming = filledIncoming;
-  const warnings = incoming.warnings ?? [];
-  const merged: Record<string, unknown> = { ...incoming };
+  // One chunked sequence partitions its warnings across chunks; union them
+  // (same generation only, so a later load still replaces stale warnings).
+  const sameChunkSequence = Boolean(previous.progress?.generation)
+    && previous.progress!.generation === incoming.progress?.generation
+    && (incoming.warnings ?? []).some((warning) => warning.code === RESPONSE_CHUNKED_WARNING);
+  const warnings = sameChunkSequence
+    ? [...new Map(
+      [...(previous.warnings ?? []), ...(incoming.warnings ?? [])]
+        .map((warning) => [JSON.stringify([warning.family, warning.code, warning.message, warning.severity]), warning] as const),
+    ).values()]
+    : incoming.warnings ?? [];
+  const merged: Record<string, unknown> = { ...incoming, warnings };
   const visibleCounts = new Map<ResourceFamily, number>();
 
   for (const family of Object.keys(FAMILY_FIELDS) as ResourceFamily[]) {

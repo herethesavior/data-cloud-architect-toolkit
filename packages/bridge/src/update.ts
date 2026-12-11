@@ -1,4 +1,8 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, unlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
 import { createNodeCommandRunner, npmInvocation, type CommandRunner } from './install.ts';
 
@@ -8,7 +12,7 @@ const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?
 
 export interface PreparedBridgeUpdate {
   version: string;
-  /** Resolves only when the replacement has actually spawned. */
+  /** Resolves only when the replacement has spawned and answered a first relay poll. */
   complete: () => Promise<void>;
 }
 
@@ -35,15 +39,18 @@ export interface UpdateOptions {
   env?: NodeJS.ProcessEnv;
   runner?: CommandRunner;
   timeoutMs?: number;
+  /** How long to wait for the replacement's first successful relay poll. */
+  readyTimeoutMs?: number;
   /** Log-level flags from the current process, so the replacement keeps the same verbosity. */
   logArgs?: readonly string[];
   spawnDetached?: SpawnDetached;
+  signal?: AbortSignal;
 }
 
 const defaultSpawnDetached: SpawnDetached = (command, args, options) => spawn(command, args, options);
 
-async function resolvedLatestVersion(runner: CommandRunner, npm: { command: string; args: string[] }, env: NodeJS.ProcessEnv): Promise<string> {
-  const lookup = await runner.run(npm.command, [...npm.args, 'view', BRIDGE_PACKAGE, 'version', '--json'], env);
+async function resolvedLatestVersion(runner: CommandRunner, npm: { command: string; args: string[] }, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<string> {
+  const lookup = await runner.run(npm.command, [...npm.args, 'view', BRIDGE_PACKAGE, 'version', '--json'], env, undefined, signal);
   if (lookup.exitCode !== 0) {
     const detail = safeErrorMessage(new Error(lookup.stderr || lookup.stdout || 'Could not read the latest bridge version.'));
     throw new CliError('COMMAND_FAILED', detail);
@@ -71,12 +78,14 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
   const logger = options.logger ?? (() => {});
   const spawnDetached = options.spawnDetached ?? defaultSpawnDetached;
   const npm = npmInvocation(env);
-  const version = await resolvedLatestVersion(runner, npm, env);
+  const version = await resolvedLatestVersion(runner, npm, env, options.signal);
 
   const install = await runner.run(
     npm.command,
     [...npm.args, 'install', '-g', `${BRIDGE_PACKAGE}@${version}`],
     env,
+    undefined,
+    options.signal,
   );
   if (install.exitCode !== 0) {
     const detail = safeErrorMessage(new Error(
@@ -85,9 +94,15 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
     throw new CliError('COMMAND_FAILED', detail);
   }
 
+  const readyTimeoutMs = options.readyTimeoutMs ?? 60_000;
   return {
     version,
     complete: () => new Promise<void>((resolve, reject) => {
+      // The replacement writes this file after its first successful relay
+      // poll. Resolving on `spawn` alone would declare success even when the
+      // replacement dies immediately (bad package, revoked pairing), leaving
+      // no bridge serving while the old process exits on the handoff.
+      const sentinelPath = join(homedir(), '.dcat', `.update-ready-${randomBytes(8).toString('hex')}`);
       let child: DetachedChild;
       try {
         child = spawnDetached(
@@ -95,7 +110,7 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
           [...npm.args, 'exec', '--yes', `--package=${BRIDGE_PACKAGE}@${version}`, '--', 'dcat-bridge', 'start', ...(options.logArgs ?? [])],
           {
             cwd: process.cwd(),
-            env,
+            env: { ...env, DCAT_BRIDGE_READY_SENTINEL: sentinelPath },
             detached: true,
             stdio: 'ignore',
             windowsHide: true,
@@ -106,17 +121,37 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
         return;
       }
       let settled = false;
-      child.once('error', (error) => {
+      let pollTimer: ReturnType<typeof setInterval> | undefined;
+      let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (complete: () => void) => {
         if (settled) return;
         settled = true;
-        reject(error);
+        if (pollTimer) clearInterval(pollTimer);
+        if (deadlineTimer) clearTimeout(deadlineTimer);
+        complete();
+      };
+      child.once('error', (error) => {
+        finish(() => reject(error));
       });
       child.once('spawn', () => {
         if (settled) return;
-        settled = true;
         child.unref();
         logger(`Bridge update ${version} installed. Starting the replacement bridge.`);
-        resolve();
+        deadlineTimer = setTimeout(() => {
+          finish(() => reject(new CliError(
+            'COMMAND_FAILED',
+            `Replacement bridge ${version} did not become ready within ${Math.round(readyTimeoutMs / 1_000)} seconds. The previous bridge keeps serving.`,
+          )));
+        }, readyTimeoutMs);
+        deadlineTimer.unref?.();
+        pollTimer = setInterval(() => {
+          if (!existsSync(sentinelPath)) return;
+          try {
+            unlinkSync(sentinelPath);
+          } catch { /* Best-effort cleanup of our own handshake file. */ }
+          finish(() => resolve());
+        }, 200);
+        pollTimer.unref?.();
       });
     }),
   };

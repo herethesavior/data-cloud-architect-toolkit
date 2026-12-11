@@ -1,8 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppState } from '../state.ts';
-import { refreshCliStatus } from '../state.ts';
-import { clearDiscoverySessions, suspendDiscoverySessions } from '../discovery-sessions.ts';
+import { applyMode } from '../discovery-sessions.ts';
 import { requireSessionToken } from '../security.ts';
 
 const modeBodySchema = z.object({ mode: z.enum(['live', 'demo']), erase: z.boolean().optional() });
@@ -18,13 +17,7 @@ export function registerSessionRoutes(app: FastifyInstance, state: AppState): vo
     // Pause live discovery instead of discarding it: returning to live mode
     // resumes the same progress instead of restarting from zero. Erase is
     // the one exception: it hard-clears every session.
-    if (parsed.data.erase) clearDiscoverySessions(state);
-    else suspendDiscoverySessions(state);
-    state.mode = parsed.data.mode;
-    state.cacheEpoch += 1;
-    state.orgsCache = null;
-    state.inventoryCache = null;
-    if (state.mode === 'live') void refreshCliStatus(state);
+    applyMode(state, parsed.data.mode, parsed.data.erase);
     return { mode: state.mode };
   });
 }

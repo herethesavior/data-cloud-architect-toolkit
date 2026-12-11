@@ -49,7 +49,7 @@ const discoveryStatusSchema = z.object({
   includeOptionalFamilies: z.boolean().optional(),
 });
 
-export async function resolveOrgs(state: AppState, force = false): Promise<OrgSummary[]> {
+export async function resolveOrgs(state: AppState, force = false, signal?: AbortSignal): Promise<OrgSummary[]> {
   if (state.mode === 'demo') return demoOrgs;
   const cached = state.orgsCache;
   if (!force && cached && Date.now() - cached.at < ORGS_CACHE_TTL_MS) return cached.orgs;
@@ -58,7 +58,7 @@ export async function resolveOrgs(state: AppState, force = false): Promise<OrgSu
   if (!force && state.orgsInFlight) return state.orgsInFlight;
   const epoch = state.cacheEpoch;
   const run = (async () => {
-    const orgs = await state.cli.listOrgs();
+    const orgs = await state.cli.listOrgs(signal ? { signal } : {});
     // A mode switch or invalidation during the await must not be undone by
     // this completion writing pre-switch orgs back into the cache.
     if (state.cacheEpoch === epoch && state.mode === 'live') {

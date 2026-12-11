@@ -191,8 +191,9 @@ export const relayResponseSchema = z.discriminatedUnion('ok', [
 
 export type RelayResponse = z.infer<typeof relayResponseSchema>;
 
+/** Issued pairing codes are randomToken(9): 12 base64url chars. Anything else is malformed and must not cost a KV read. */
 export const relayPairRequestSchema = z.object({
-  code: z.string().min(8).max(64),
+  code: z.string().regex(/^[A-Za-z0-9_-]{12}$/),
   version: z.string().max(64).optional(),
   cli: cliStatusSchema.optional(),
   compatibility: apiVersionStatusSchema.nullish(),

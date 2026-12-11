@@ -87,6 +87,41 @@ describe('connector enrichment', () => {
     expect(result.streams[0]?.sourceConnectionLabel).toBe('EPIC OrgFarm');
   });
 
+  it('does not overwrite a stream\'s named connection with an unrelated sole candidate', async () => {
+    // One configured connection exists, but it is not the connection this
+    // stream names: enrichment must keep the stream's own values instead of
+    // inventing a resolved connection.
+    const cli: RestClient = {
+      restGet: vi.fn(async (_alias: string, path: string) => {
+        if (path === catalogPath) return JSON.stringify({ connectors: [] });
+        if (path === connectionsPath) {
+          return JSON.stringify({
+            connections: [{ name: 'ModernConn', label: 'Modern', connectionStatus: 'Active', dataSource: 'DS1' }],
+          });
+        }
+        throw new Error(`Unexpected REST path: ${path}`);
+      }),
+    };
+    const result = await enrichStreamConnectors({
+      cli,
+      alias: 'my-data360-org',
+      apiVersion: '68.0',
+      streams: [{
+        ...baseStream,
+        sourceConnectionName: 'LegacyConn',
+        sourceConnectionLabel: null,
+        sourceConnectionStatus: 'Inactive',
+        sourceDataSource: 'DS9',
+      }],
+    });
+
+    expect(result.streams[0]).toMatchObject({
+      sourceConnectionName: 'LegacyConn',
+      sourceConnectionStatus: 'Inactive',
+      sourceDataSource: 'DS9',
+    });
+  });
+
   it('swallows lookup failures and keeps the normalized stream intact', async () => {
     const cli: RestClient = {
       restGet: vi.fn(async () => {

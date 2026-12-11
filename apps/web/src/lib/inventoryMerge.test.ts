@@ -86,6 +86,29 @@ function manyDlos(count: number): InventorySnapshot['dlos'] {
 }
 
 describe('mergeInventorySnapshot', () => {
+  it('dedupes name-only rows whose provenance differs between snapshots', () => {
+    // Name-only activation rows arrive per overlapping scope with different
+    // provenance; neither the name tier nor the fingerprint may split them.
+    const activation = {
+      id: null,
+      name: 'Act One',
+      developerName: null,
+      status: null,
+      provenance: { sourceEndpoint: '/ssot/activations', retrievedAt: '2026-11-18T00:00:00.000Z' },
+    };
+    const previous = snapshot({ activations: [structuredClone(activation)] } as never);
+    const incoming = snapshot({
+      activations: [{
+        ...structuredClone(activation),
+        provenance: { sourceEndpoint: '/ssot/activations?dataspace=sales_space', retrievedAt: '2026-11-18T00:05:00.000Z' },
+      }],
+    } as never);
+
+    const merged = mergeInventorySnapshot(previous, incoming);
+
+    expect(merged.activations).toHaveLength(1);
+  });
+
   it('reconciles case-variant API names into one updated row', () => {
     const previous = snapshot({ dlos: [{ ...demoInventory.dlos[0]!, apiName: 'Account__dll' }] });
     const incoming = snapshot({ dlos: [{ ...demoInventory.dlos[0]!, apiName: 'account__dll' }] });
@@ -96,6 +119,33 @@ describe('mergeInventorySnapshot', () => {
     expect(merged.dlos[0]!.apiName).toBe('account__dll');
   });
 
+
+  it('unions warnings across chunks of one chunked sequence without keeping stale generations', () => {
+    // Partitioned chunks each carry only their slice of the source warnings;
+    // merging the sequence must reconstruct the full set, while a later
+    // generation replaces it instead of resurrecting stale warnings.
+    const warning = (index: number): RetrievalWarning => ({
+      family: 'dlos',
+      code: 'EXPECTED_COUNT_MISMATCH',
+      message: `warning ${index}`,
+      severity: 'warning',
+    });
+    const source = snapshot({ dlos: manyDlos(12) }, progress('complete', {
+      dlos: { status: 'complete', loaded: 12, pagesFetched: 3 },
+    }), [warning(1), warning(2), warning(3)]);
+    const chunks = chunkRelayResult({ snapshot: source }, 4_096);
+    expect(chunks).not.toBeNull();
+
+    let merged: InventorySnapshot | undefined;
+    for (const chunk of chunks!) merged = mergeInventorySnapshot(merged, chunk.snapshot);
+    const sourceWarnings = merged!.warnings.filter((entry) => entry.code === 'EXPECTED_COUNT_MISMATCH');
+    expect(sourceWarnings.map((entry) => entry.message).sort()).toEqual(['warning 1', 'warning 2', 'warning 3']);
+
+    const nextGeneration = snapshot({}, progress('complete'), [warning(9)]);
+    const replaced = mergeInventorySnapshot(merged, nextGeneration);
+    expect(replaced.warnings.filter((entry) => entry.code === 'EXPECTED_COUNT_MISMATCH').map((entry) => entry.message))
+      .toEqual(['warning 9']);
+  });
 
   it('reconstructs every row from all relay chunks', () => {
     const rows = manyDlos(23);

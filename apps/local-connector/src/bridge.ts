@@ -6,7 +6,9 @@ import type {
   RelayResponse,
   RelayTask,
 } from '@dcat/core';
-import { relayOperationSchema } from '@dcat/core';
+import { agentTokenSchema, relayOperationSchema } from '@dcat/core';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { createUnsupportedTransformBundle, fetchTransformBundle, validateTransformId } from '@dcat/data360-api';
 import { CliError, safeErrorMessage, validateAlias } from '@dcat/salesforce-cli';
 import {
@@ -19,7 +21,7 @@ import {
   type BridgeLogLevel,
   type BridgeLogger,
 } from './bridge-logging.ts';
-import { getDiscoverySession, startDiscoverySession, suspendDiscoverySessions } from './discovery-sessions.ts';
+import { applyMode, clearDiscoverySessions, getDiscoverySession, startDiscoverySession } from './discovery-sessions.ts';
 import { resolveTransformContext } from './transform-context.ts';
 import { refreshCliStatus, setApiVersionSelection } from './state.ts';
 import type { AppState } from './state.ts';
@@ -189,9 +191,9 @@ function resultCount(result: unknown): number | undefined {
   return Array.isArray(result) ? result.length : undefined;
 }
 
-async function findOrg(state: AppState, alias: string): Promise<OrgSummary> {
+async function findOrg(state: AppState, alias: string, signal?: AbortSignal): Promise<OrgSummary> {
   const safeAlias = validateAlias(alias);
-  const orgs = await resolveOrgs(state);
+  const orgs = await resolveOrgs(state, false, signal);
   const org = orgs.find((entry) => entry.alias === safeAlias);
   // Match the local routes' code so both transports surface the same
   // org-not-found copy instead of a generic invalid-argument error.
@@ -209,6 +211,7 @@ async function executeRelayOperationWithHandoff(
   state: AppState,
   operation: unknown,
   onUpdate?: () => Promise<BridgeUpdateHandoff>,
+  signal?: AbortSignal,
 ): Promise<ExecutedOperation> {
   const parsed = relayOperationSchema.safeParse(operation);
   if (!parsed.success) throw new CliError('INVALID_ARGUMENT', 'Unsupported bridge operation.');
@@ -220,35 +223,37 @@ async function executeRelayOperationWithHandoff(
       // Demo mode never invokes the CLI (same invariant as the local routes):
       // report the cached startup status instead of probing `sf --version`.
       if (state.mode === 'demo') return done(state.cliStatus satisfies CliStatus);
-      await refreshCliStatus(state);
+      await refreshCliStatus(state, signal);
       return done(state.cliStatus satisfies CliStatus);
     case 'org.list':
-      return done(await resolveOrgs(state, true));
+      return done(await resolveOrgs(state, true, signal));
     case 'org.connect': {
       if (state.mode === 'demo') {
         throw new CliError('INVALID_ARGUMENT', 'Switch to live mode before connecting an org.');
       }
       const alias = validateAlias(task.alias);
-      await state.cli.loginOrg(alias, task.instanceUrl, task.browser);
+      await state.cli.loginOrg(alias, task.instanceUrl, task.browser, signal ? { signal } : {});
       invalidateOrgState(state);
       return done(await resolveConnectedOrg(state, alias));
     }
     case 'inventory.start': {
-      const org = await findOrg(state, task.alias);
+      const org = await findOrg(state, task.alias, signal);
       return done(await startDiscoverySession(state, org, {
         sessionId: task.sessionId,
         refresh: task.refresh,
         families: task.families,
         includeOptionalFamilies: task.includeOptionalFamilies,
+        signal,
       }));
     }
     case 'inventory.status': {
-      const org = await findOrg(state, task.alias);
+      const org = await findOrg(state, task.alias, signal);
       return done(await getDiscoverySession(state, org, {
         sessionId: task.sessionId,
         resume: task.resume,
         family: task.family,
         includeOptionalFamilies: task.includeOptionalFamilies,
+        signal,
       }));
     }
     case 'transform.get': {
@@ -259,7 +264,7 @@ async function executeRelayOperationWithHandoff(
       }
       const alias = validateAlias(task.alias);
       const id = validateTransformId(task.id);
-      const org = await findOrg(state, alias);
+      const org = await findOrg(state, alias, signal);
       const context = await resolveTransformContext(state, org, id, task.apiVersion);
       // Mirror the local route: an unresolvable version is an informative
       // unsupported bundle seeded from inventory, not a load failure.
@@ -275,14 +280,14 @@ async function executeRelayOperationWithHandoff(
         apiVersion: context.apiVersion,
         id,
         seed: context.seed,
+        signal,
       }));
     }
     case 'mode.set':
-      state.mode = task.mode;
-      state.orgsCache = null;
-      state.inventoryCache = null;
-      // Pause live discovery instead of discarding it (see routes/session.ts).
-      suspendDiscoverySessions(state);
+      // Same sequence as the local route (see discovery-sessions applyMode):
+      // suspend first, then epoch-bump and clear caches so the suspend
+      // publish cannot repopulate them under the new mode.
+      applyMode(state, task.mode);
       return done({ mode: state.mode });
     case 'compatibility.set': {
       if (state.mode === 'demo') {
@@ -308,8 +313,9 @@ export async function executeRelayOperation(
   state: AppState,
   operation: unknown,
   onUpdate?: () => Promise<BridgeUpdateHandoff>,
+  signal?: AbortSignal,
 ): Promise<unknown> {
-  const executed = await executeRelayOperationWithHandoff(state, operation, onUpdate);
+  const executed = await executeRelayOperationWithHandoff(state, operation, onUpdate, signal);
   return executed.result;
 }
 
@@ -324,7 +330,10 @@ async function taskCancelled(http: RelayHttp, token: string, taskId: string, sig
       requestId: taskId,
     }, signal, CANCEL_TIMEOUT_MS);
     return state.cancelled === true;
-  } catch {
+  } catch (error) {
+    // A bridge shutdown during the check is not a transport blip: propagate
+    // it instead of executing a task whose owner is already gone.
+    if (signal?.aborted) throw error;
     // A status check must never block an otherwise valid task.
     return false;
   }
@@ -351,8 +360,37 @@ async function postResponse(http: RelayHttp, token: string, response: RelayRespo
   }
 }
 
-/** Long-lived outbound agent. It never opens a listener or accepts inbound connections. */
+/**
+ * Long-lived outbound agent. It never opens a listener or accepts inbound
+ * connections. Whatever exit path the loop takes (Ctrl+C, auth stop, update
+ * handoff), discovery sessions owned by this process stop with it: a stopped
+ * bridge must not keep spawning Salesforce CLI calls, and a replaced bridge
+ * must not compete with its successor for the CLI token cache.
+ */
 export async function runBridge(options: BridgeOptions): Promise<void> {
+  const stopSessions = () => clearDiscoverySessions(options.state);
+  options.signal?.addEventListener('abort', stopSessions, { once: true });
+  try {
+    await runBridgeLoop(options);
+  } finally {
+    options.signal?.removeEventListener('abort', stopSessions);
+    stopSessions();
+  }
+}
+
+async function runBridgeLoop(options: BridgeOptions): Promise<void> {
+  let sentinelWritten = false;
+  const noteReadySentinel = async (): Promise<void> => {
+    const sentinelPath = process.env.DCAT_BRIDGE_READY_SENTINEL;
+    if (!sentinelPath || sentinelWritten) return;
+    sentinelWritten = true;
+    try {
+      await mkdir(dirname(sentinelPath), { recursive: true });
+      await writeFile(sentinelPath, 'ready\n', 'utf8');
+    } catch {
+      // The update handoff times out and keeps serving with this process.
+    }
+  };
   const logger = createBridgeLogger(options.logger ?? (() => {}), options.logLevel ?? 'info');
   const failures = createFailureReporter(logger);
   const http = options.http ?? new FetchRelayHttp(options.relayUrl);
@@ -372,6 +410,11 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
       cli: state.cliStatus,
       compatibility: state.compatibility,
     }, options.signal, PAIR_TIMEOUT_MS);
+    // Never persist an unchecked token: a malformed 200 would overwrite the
+    // saved pairing with garbage and strand the bridge on auth errors.
+    if (!agentTokenSchema.safeParse(paired.agentToken).success) {
+      throw new CliError('UNEXPECTED_RESPONSE', 'The relay returned an invalid pairing response.');
+    }
     token = paired.agentToken;
     await options.onPaired?.(token);
     logger.info('paired with the site', { relay: options.relayUrl });
@@ -407,6 +450,7 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
         throw new RelayAuthError('The site reset this bridge pairing. Run setup again.');
       }
       failures.success();
+      await noteReadySentinel();
       failureStreak = 0;
       sleepMs = interval;
       // A successful empty long-poll ends when its window expires or the relay
@@ -465,7 +509,7 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
         let response: RelayResponse;
         let handoff: BridgeUpdateHandoff | null = null;
         try {
-          const executed = await executeRelayOperationWithHandoff(state, task.operation, options.onUpdate);
+          const executed = await executeRelayOperationWithHandoff(state, task.operation, options.onUpdate, options.signal);
           handoff = executed.handoff;
           const result = executed.result;
           response = { id: task.id, ok: true, result };
@@ -509,6 +553,9 @@ export async function runBridge(options: BridgeOptions): Promise<void> {
           throw error;
         }
         if (handoff) {
+          // Stop this process's discovery before the replacement starts so
+          // the two never run CLI calls against the same auth state.
+          clearDiscoverySessions(state);
           try {
             await handoff.complete();
           } catch (error) {

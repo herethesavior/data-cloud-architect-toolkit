@@ -696,12 +696,17 @@ export function App() {
     // comes from the session. Acting on an empty list in that gap would clear
     // the saved alias and discard the snapshot being restored.
     if (isRestoring || !sessionReady) return;
+    // An unsettled org query (first fetch in flight, cache just cleared, or a
+    // failed fetch awaiting retry) must not be read as "no orgs": persisting
+    // a null selection here would silently switch the user to the first org
+    // once the list lands. A settled empty list still clears the selection.
+    if (orgsQuery.data === undefined) return;
     if (selectedAlias && visibleOrgs.some((org) => org.alias === selectedAlias)) return;
     const first = visibleOrgs[0] ?? null;
     resetWorkspaceState(createWorkspaceContext(mode, first)?.contextId ?? null);
     setSelectedAlias(first?.alias ?? null);
     if (persistPreferencesRef.current) setSelectedOrg(first?.alias ?? null);
-  }, [isRestoring, sessionReady, visibleOrgs, selectedAlias, mode, queryClient]);
+  }, [isRestoring, sessionReady, visibleOrgs, selectedAlias, mode, queryClient, orgsQuery.data]);
 
   if (sessionQuery.isPending) return <BootScreen />;
   if (sessionQuery.isError) {

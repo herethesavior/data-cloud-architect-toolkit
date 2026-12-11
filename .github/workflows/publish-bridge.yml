@@ -24,15 +24,16 @@ jobs:
       id-token: write
     steps:
       - name: Check out tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # Do not set registry-url: setup-node would write an .npmrc authToken and
       # export a placeholder NODE_AUTH_TOKEN, which makes npm choose token auth
       # instead of the OIDC identity used by trusted publishing.
       - name: Set up Node and npm
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           package-manager-cache: false

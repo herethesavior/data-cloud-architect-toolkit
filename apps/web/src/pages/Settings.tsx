@@ -8,6 +8,7 @@ import {
   refreshBridgeDiagnostics,
 } from '../lib/bridgeStatus.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
+import { isHosted } from '../lib/hosted.ts';
 import type { WorkspaceMode } from '../lib/workspace.ts';
 import { invalidateDiagnosticsState } from '../lib/workspace.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
@@ -48,10 +49,15 @@ const densityOptions: { value: DensityPreference; label: string }[] = [
   { value: 'compact', label: 'Compact' },
 ];
 
-const privacyItems: { icon: IconName; text: string }[] = [
+const privacyItems = (hosted: boolean): { icon: IconName; text: string }[] => [
   { icon: 'lock', text: 'No access tokens, refresh tokens, passwords, or SFDX auth URLs are requested or stored.' },
   { icon: 'shield', text: 'No customer records are queried. Only metadata and schema information are retrieved.' },
-  { icon: 'database', text: 'The browser runs no CLI commands; only allowlisted typed operations run on this computer.' },
+  {
+    icon: 'database',
+    text: hosted
+      ? 'The browser runs no CLI commands; only allowlisted typed operations run on the computer running the bridge.'
+      : 'The browser runs no CLI commands; only allowlisted typed operations run on this computer.',
+  },
   { icon: 'check', text: 'Demo fixtures are clearly labelled and never mixed with live org results.' },
   { icon: 'database', text: 'Loaded metadata can be cached in this browser, but tokens and pairing codes are never persisted.' },
 ];
@@ -580,7 +586,7 @@ export function Settings({
         <Panel className="xl:col-span-2">
           <SectionHeading title="Privacy and data handling" description="Designed for architecture discovery, not record access." />
           <ul className="space-y-3 text-sm text-ink-soft">
-            {privacyItems.map((item) => (
+            {privacyItems(isHosted()).map((item) => (
               <li key={item.text} className="flex items-start gap-3">
                 <Icon name={item.icon} size={17} className="mt-0.5 text-brand" />
                 <span>{item.text}</span>

@@ -3,7 +3,7 @@ import { isValidTransformId } from '@dcat/core';
 import { demoInventory, demoOrgs, demoTransformBundles } from '@dcat/test-fixtures';
 import { sendError, sendRouteError } from '../errors.ts';
 import { bridgeStatusForSession, clearRelayRequest, queueModeChange, RELAY_VERSION } from '../relay.ts';
-import { hasValidCsrf, resolveSession, saveSession } from '../session.ts';
+import { hasValidCsrf, reloadSession, resolveSession, saveSession } from '../session.ts';
 import type { Env, SessionRecord } from '../types.ts';
 
 function validAlias(alias: string): boolean {
@@ -40,7 +40,8 @@ export function apiRoutes() {
 
   app.post('/api/cli/refresh', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      // No minting here: a tokenless caller must fail CSRF without a KV write.
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!hasValidCsrf(context, session)) {
         return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
       }
@@ -62,7 +63,7 @@ export function apiRoutes() {
 
   app.post('/api/mode', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!hasValidCsrf(context, session)) {
         return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
       }
@@ -70,15 +71,18 @@ export function apiRoutes() {
       if (body.mode !== 'live' && body.mode !== 'demo') {
         return sendError(context, 400, 'INVALID_ARGUMENT', 'Unknown mode.');
       }
-      session.mode = body.mode;
-      session.relay.request = null;
       // Cancel first, then queue: queueing mode.set and then cancelling
       // without a request id cancels the mode.set itself, so the bridge
       // never suspends/resumes discovery on a mode change.
       await clearRelayRequest(context.env, session);
       await queueModeChange(context.env, session, body.mode);
-      await saveSession(context, context.env, session);
-      return context.json({ mode: session.mode });
+      // Reload before saving so a pairing that landed concurrently survives
+      // the mode change instead of being overwritten by this snapshot.
+      const latest = await reloadSession(context.env, session);
+      latest.mode = body.mode;
+      latest.relay.request = null;
+      await saveSession(context, context.env, latest);
+      return context.json({ mode: latest.mode });
     } catch (error) {
       return sendRouteError(context, error);
     }
@@ -95,7 +99,7 @@ export function apiRoutes() {
 
   app.post('/api/orgs/refresh', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!hasValidCsrf(context, session)) {
         return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
       }

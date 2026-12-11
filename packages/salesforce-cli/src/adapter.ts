@@ -77,7 +77,15 @@ export function validateInstanceUrl(value: string | undefined): string | null {
 
 /** Only allow versioned Salesforce REST data paths; no arbitrary URLs or shell fragments. */
 export function validateRestPath(path: string): string {
-  if (!REST_PATH_PATTERN.test(path) || path.includes('..')) {
+  // Encoded traversal (%2e%2e, %2f, %5c) in the path portion must not walk
+  // above services/data if the endpoint URL-normalizes it. The query string
+  // is exempt: continuation tokens legitimately carry encoded slashes.
+  const pathPortion = path.split('?')[0] ?? '';
+  if (
+    !REST_PATH_PATTERN.test(path)
+    || path.includes('..')
+    || /%(?:2e|2f|5c)/i.test(pathPortion)
+  ) {
     throw new CliError('INVALID_ARGUMENT', 'The REST path is not an allowed services/data path.');
   }
   return path.startsWith('/') ? path : `/${path}`;
@@ -125,9 +133,12 @@ export class SalesforceCliAdapter {
     }
   }
 
-  async status(): Promise<CliStatus> {
+  async status(options: { signal?: AbortSignal } = {}): Promise<CliStatus> {
     try {
-      const result = await this.runner.run(['--version'], { timeoutMs: 15_000 });
+      const result = await this.runner.run(['--version'], {
+        timeoutMs: 15_000,
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
       if (result.exitCode !== 0) {
         return {
           installed: true,
@@ -144,8 +155,11 @@ export class SalesforceCliAdapter {
     }
   }
 
-  async listOrgs(): Promise<OrgSummary[]> {
-    const result = await this.run(['org', 'list', '--json'], { timeoutMs: ORG_COMMAND_TIMEOUT_MS });
+  async listOrgs(options: { signal?: AbortSignal } = {}): Promise<OrgSummary[]> {
+    const result = await this.run(['org', 'list', '--json'], {
+      timeoutMs: ORG_COMMAND_TIMEOUT_MS,
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
     return parseOrgList(result.stdout);
   }
 
@@ -202,10 +216,11 @@ export class SalesforceCliAdapter {
     throw new CliError('TIMEOUT', 'The org did not appear in the Salesforce CLI after login. Check the login window.');
   }
 
-  async displayOrg(alias: string): Promise<OrgSummary> {
+  async displayOrg(alias: string, options: { signal?: AbortSignal } = {}): Promise<OrgSummary> {
     const safeAlias = validateAlias(alias);
     const result = await this.run(['org', 'display', '--target-org', safeAlias, '--json'], {
       timeoutMs: ORG_COMMAND_TIMEOUT_MS,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     return parseOrgDisplay(result.stdout);
   }
@@ -215,6 +230,7 @@ export class SalesforceCliAdapter {
     alias: string,
     instanceUrl?: string,
     browser?: 'chrome' | 'edge' | 'firefox',
+    options: { signal?: AbortSignal } = {},
   ): Promise<{ alias: string; connected: true }> {
     const safeAlias = validateAlias(alias);
     const safeInstanceUrl = validateInstanceUrl(instanceUrl);
@@ -228,6 +244,11 @@ export class SalesforceCliAdapter {
     // Once either side wins the race, aborting also kills the CLI child so a
     // successful browser login does not leave a visible process behind.
     const controller = new AbortController();
+    // A caller shutdown (bridge stop) must reach the login race: linking the
+    // external signal into the internal controller kills both sides below.
+    const onExternalAbort = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    else options.signal?.addEventListener('abort', onExternalAbort, { once: true });
     const login = this.run(args, {
       timeoutMs: LOGIN_TIMEOUT_MS,
       windowsHide: false,
@@ -244,6 +265,7 @@ export class SalesforceCliAdapter {
     try {
       await Promise.race([login, detected]);
     } finally {
+      options.signal?.removeEventListener('abort', onExternalAbort);
       controller.abort();
     }
     return { alias: safeAlias, connected: true };

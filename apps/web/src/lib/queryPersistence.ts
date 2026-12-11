@@ -41,11 +41,31 @@ type StringStorage = {
   removeItem: (key: string) => Promise<void>;
 };
 
+const CACHE_CLEAR_EPOCH_KEY = 'dcat.cacheClearedAt';
+
+function readCacheClearEpoch(): number {
+  try {
+    return Number(window.localStorage.getItem(CACHE_CLEAR_EPOCH_KEY) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** The newest clear epoch this tab knows about (its own clears included). */
+let knownCacheClearEpoch = typeof window === 'undefined' ? 0 : readCacheClearEpoch();
+
 /** IndexedDB holds larger inventory snapshots without localStorage's tight quota. */
 export function createPersistedCacheStorage(): StringStorage {
   return {
     getItem: (key) => get<string>(key),
-    setItem: (key, value) => set(key, value),
+    setItem: (key, value) => {
+      // Another tab cleared the cache after this tab booted: stop writing so
+      // this tab's in-memory snapshot cannot resurrect cleared metadata on
+      // the next reload. The clearing tab updates knownCacheClearEpoch, so
+      // its own fresh writes still land.
+      if (readCacheClearEpoch() > knownCacheClearEpoch) return Promise.resolve();
+      return set(key, value);
+    },
     removeItem: (key) => del(key),
   };
 }
@@ -62,6 +82,85 @@ function isValidPersistedSnapshot(data: unknown): data is InventorySnapshot {
   return Array.isArray(record.capabilities)
     && Array.isArray(record.warnings)
     && typeof record.org?.alias === 'string';
+}
+
+const ORG_ENVIRONMENTS = new Set(['production', 'sandbox', 'developer', 'scratch', 'unknown']);
+
+/** Entry-level org contract: an alias identifies the row; everything else is repaired or defaulted. */
+function normalizePersistedOrgs(data: unknown): Array<Record<string, unknown>> | null {
+  if (!Array.isArray(data)) return null;
+  const orgs: Array<Record<string, unknown>> = [];
+  for (const entry of data) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.alias !== 'string' || !record.alias) continue;
+    orgs.push({
+      ...record,
+      environment: typeof record.environment === 'string' && ORG_ENVIRONMENTS.has(record.environment)
+        ? record.environment
+        : 'unknown',
+      source: record.source === 'demo-fixture' ? 'demo-fixture' : 'salesforce-cli',
+    });
+  }
+  return orgs;
+}
+
+const PERSISTED_ARRAY_FIELDS = [
+  'dataSpaces', 'dlos', 'dmos', 'mappings', 'dataStreams', 'dataTransforms',
+  'calculatedInsights', 'segments', 'activations', 'activationTargets',
+  'identityResolutions', 'dataGraphs', 'dataActions', 'dataActionTargets', 'relationships',
+] as const;
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Entry-level snapshot contract: explorers dereference fields/fieldMappings
+ * arrays, warning codes, and progress families unconditionally, and there is
+ * no error boundary to catch a crash loop. Missing arrays are repaired from
+ * defaults; structurally broken entries drop the whole snapshot so it
+ * refetches instead of white-screening every reload.
+ */
+function normalizePersistedSnapshot(data: InventorySnapshot): InventorySnapshot | null {
+  const record = data as unknown as Record<string, unknown>;
+  if (!Array.isArray(record.warnings)
+    || record.warnings.some((warning) => !isRecordValue(warning)
+      || typeof warning.code !== 'string'
+      || typeof warning.message !== 'string')) {
+    return null;
+  }
+  const progress = record.progress;
+  if (progress !== undefined && progress !== null) {
+    if (!isRecordValue(progress)) return null;
+    if (progress.families !== undefined
+      && (!Array.isArray(progress.families) || progress.families.some((family) => !isRecordValue(family)))) {
+      return null;
+    }
+  }
+  for (const field of PERSISTED_ARRAY_FIELDS) {
+    const rows = record[field];
+    if (rows === undefined) continue;
+    if (!Array.isArray(rows) || rows.some((row) => !isRecordValue(row))) return null;
+    if (field === 'dlos' || field === 'dmos') {
+      record[field] = rows.map((row) => {
+        if ('fields' in row && !Array.isArray(row.fields)) return null;
+        return { ...row, fields: Array.isArray(row.fields) ? row.fields.filter(isRecordValue) : [] };
+      });
+      if ((record[field] as unknown[]).includes(null)) return null;
+    }
+    if (field === 'mappings') {
+      record[field] = rows.map((row) => {
+        if ('fieldMappings' in row && !Array.isArray(row.fieldMappings)) return null;
+        return {
+          ...row,
+          fieldMappings: Array.isArray(row.fieldMappings) ? row.fieldMappings.filter(isRecordValue) : [],
+        };
+      });
+      if ((record[field] as unknown[]).includes(null)) return null;
+    }
+  }
+  return data;
 }
 
 export function deserializePersistedClient(serialized: string): PersistedClientData {
@@ -83,14 +182,19 @@ export function deserializePersistedClient(serialized: string): PersistedClientD
     parsed.clientState!.queries = queries.filter((query) => {
       const data = query.state?.data;
       if (isOrgQueryKey((query.queryKey ?? []) as readonly unknown[])) {
-        return Array.isArray(data);
+        const orgs = normalizePersistedOrgs(data);
+        if (!orgs) return false;
+        query.state!.data = orgs;
+        return true;
       }
       if (isInventoryQueryKey((query.queryKey ?? []) as readonly unknown[])) {
         if (!isValidPersistedSnapshot(data)) return false;
         const capabilities = (data.capabilities as unknown[]).filter(
           (entry) => entry !== null && typeof entry === 'object',
         );
-        query.state!.data = withFamilyDefaults({ ...data, capabilities } as InventorySnapshot);
+        const normalized = normalizePersistedSnapshot({ ...data, capabilities } as InventorySnapshot);
+        if (!normalized) return false;
+        query.state!.data = withFamilyDefaults(normalized);
         return true;
       }
       return false;
@@ -109,6 +213,10 @@ export const dcatPersister = createAsyncStoragePersister({
 });
 
 export async function clearPersistedCache(): Promise<void> {
+  knownCacheClearEpoch = Date.now();
+  try {
+    window.localStorage.setItem(CACHE_CLEAR_EPOCH_KEY, String(knownCacheClearEpoch));
+  } catch { /* Storage may be unavailable; the IndexedDB removal below still runs. */ }
   try {
     await dcatPersister.removeClient();
   } catch {

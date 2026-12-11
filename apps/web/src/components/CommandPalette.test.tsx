@@ -68,6 +68,28 @@ describe('CommandPalette', () => {
     expect(screen.queryByText('Select an org')).not.toBeInTheDocument();
   });
 
+  it('does not steal focus back after navigation moved it to the new page', () => {
+    // A trigger outside the palette owns focus before it opens; selecting a
+    // result navigates and App focuses the new page's main region. The
+    // palette unmount cleanup must not override that deliberate move.
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Search';
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const view = renderPalette();
+    const main = document.createElement('div');
+    main.id = 'main-content';
+    main.tabIndex = -1;
+    document.body.appendChild(main);
+    main.focus();
+    expect(document.activeElement).toBe(main);
+
+    view.unmount();
+    expect(document.activeElement).toBe(main);
+    trigger.remove();
+    main.remove();
+  });
+
   it('shows a touch hint instead of keyboard hints on small screens', () => {
     renderPalette();
     expect(screen.getByText('Tap a result to open')).toBeInTheDocument();

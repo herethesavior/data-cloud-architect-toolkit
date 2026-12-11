@@ -25,6 +25,24 @@ describe('redactSensitive', () => {
     expect(() => JSON.parse(redacted)).not.toThrow();
   });
 
+  it('redacts Basic auth, URL userinfo, prefixed credential keys, and bearer tails', () => {
+    expect(redactSensitive('Authorization: Basic dXNlcjpwYXNzd29yZA==')).not.toContain('dXNlcjpwYXNzd29yZA');
+    expect(redactSensitive('see https://alice:s3cr3tpass@example.my.salesforce.com/path')).not.toContain('s3cr3tpass');
+    expect(redactSensitive('{"my_password":"hunter2-secret"}')).not.toContain('hunter2-secret');
+    expect(redactSensitive('clientSecretKey=abc123def456')).not.toContain('abc123def456');
+    // Salesforce session tokens contain '!': the whole value must go, not
+    // just the part before the first bang.
+    const bearer = redactSensitive('Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456!TAILSECRETOLONGXXXX');
+    expect(bearer).not.toContain('TAILSECRETOLONGXXXX');
+    // Non-credential lookalikes stay readable JSON.
+    expect(redactSensitive('{"tokenCount":5,"name":"x"}')).toBe('{"tokenCount":5,"name":"x"}');
+  });
+
+  it('stays linear on long quote-free output', () => {
+    const noise = 'x'.repeat(1_000_000);
+    expect(redactSensitive(noise)).toBe(noise);
+  });
+
   it('keeps non-sensitive CLI text intact', () => {
     expect(redactSensitive('Connected')).toBe('Connected');
   });

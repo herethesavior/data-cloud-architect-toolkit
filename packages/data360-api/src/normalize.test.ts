@@ -342,6 +342,41 @@ describe('Data 360 response normalization', () => {
     }).success).toBe(true);
   });
 
+  it('redacts credential-shaped values from transform raw and definition text', () => {
+    // The list normalizer keeps the source row as `raw`; like every other
+    // family it must not carry secret-shaped values into snapshots/exports,
+    // even when the caller bypasses the CLI runner's text redaction.
+    const result = normalizeDataTransforms([{
+      apiName: 'Leaky_Transform',
+      password: 'hunter2-secret',
+      nested: { apiKey: 'AKIA1234567890' },
+      definition: 'connect with password=hunter2-secret inside',
+    }], context);
+    const serialized = JSON.stringify(result.items[0]);
+    expect(serialized).not.toContain('hunter2-secret');
+    expect(serialized).not.toContain('AKIA1234567890');
+    expect(result.items[0]?.apiName).toBe('Leaky_Transform');
+  });
+
+  it('prefers an exact object match over an earlier substring candidate for inferred edges', () => {
+    const result = normalizeDmos([
+      { developerName: 'AcctOwner__dlm', label: 'Account Team', fields: [] },
+      { developerName: 'Account_DMO__dlm', label: 'Account', fields: [] },
+      {
+        developerName: 'Order_DMO__dlm',
+        label: 'Order',
+        fields: [{ developerName: 'AccountId', label: 'Account Id' }],
+      },
+    ], context);
+    const edges = deriveInferredRelationships(result.items, context);
+    expect(edges).toContainEqual(expect.objectContaining({
+      source: 'Order_DMO__dlm',
+      target: 'Account_DMO__dlm',
+      label: 'AccountId',
+    }));
+    expect(edges.some((edge) => edge.target === 'AcctOwner__dlm')).toBe(false);
+  });
+
   it('skips transform records with no identifying api name', () => {
     const result = normalizeDataTransforms([{ label: 'No name' }, 'not a record', { apiName: 'Valid_Transform' }], context);
     expect(result.skipped).toBe(2);

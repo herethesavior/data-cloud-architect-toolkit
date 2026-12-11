@@ -19,11 +19,63 @@ by release train rather than by individual unpublished versions.
 - Lineage large-graph guard and a shared API-name pattern filter for ERD +
   Lineage (#102).
 
+### Fixed
+
+- Sitewide production review (local + hosted), every fix proven by a failing
+  test or browser check first. Hosted: a pairing code can now be redeemed
+  only once even under concurrent requests (atomic claim in a Durable Object
+  keyed by code), unauthenticated mutating posts no longer mint KV-backed
+  sessions and garbage session ids/pairing codes are rejected before any KV
+  lookup, chunked-result retries no longer reset delivery and completed
+  chunked reads keep their chunked identity, the dead pair-recovery branch
+  and dead pairing codes are fixed, concurrent session writes reload before
+  saving, token revocation retries non-OK relay answers, bridge-supplied
+  CLI/error text is redacted and bounded at ingestion, abandoned relay
+  Durable Objects are wiped by alarm at session expiry, and npm version
+  comparison understands prereleases and `v` prefixes.
+- Locally: stopping or updating the bridge now stops its discovery sessions
+  (previously they kept spawning CLI calls in the stopped process), the
+  bridge signal reaches login, org list, transform, and installer operations,
+  a queued-then-aborted discovery start can no longer destroy the live
+  session it queued behind, malformed pairing responses are rejected before
+  the saved token is overwritten, `mode.set` shares the local route's cache
+  epoch discipline, credential redaction covers Basic auth, URL userinfo,
+  prefixed keys, and `!`-bearing bearer tails, encoded REST-path traversal
+  is rejected, the Windows `npm.cmd` fallback resolves to its Node entry
+  point, update handoffs wait for the replacement's first relay poll, a
+  second bridge process is refused by lock file, and a second Ctrl+C
+  force-exits a wedged bridge.
+- Discovery and exports: relay chunks stay within their byte cap even when
+  warnings alone exceed it (warnings partition and the browser unions them),
+  inferred-relationship derivation is indexed (exact object wins over an
+  earlier substring candidate; a 4,000-DMO derivation went from ~2.9 s to
+  ~33 ms), transient server failures containing "unsupported" stay retryable,
+  a sole unrelated connector connection no longer overwrites a stream's
+  named connection, name-only rows dedupe across overlapping scopes, a
+  forbidden API-version probe stays `forbidden`, terminally failed families
+  no longer claim results are still being retrieved, overlapping
+  activation/identity scopes no longer double-count expected totals, CSV
+  formula neutralization covers leading whitespace/control characters, and
+  Data Transform list rows redact credential-shaped values.
+- The web client no longer overwrites the saved org while the org list is
+  still loading, survives malformed persisted caches (entry-level validation
+  plus an error boundary with a clear-and-reload recovery), shows progress
+  for "Continue loading" from a no-data error, keeps focus where navigation
+  put it after palette selection, reports Find matches honestly behind the
+  large-graph guards, keeps transform detail tabs when a refresh fails,
+  distinguishes unnamed duplicate mappings by field-map fingerprint, keeps
+  keyboard focus in cleared filters, labels ERD exports as full-graph,
+  stops Reset view resurrecting hidden-node positions, uses bridge-computer
+  copy in the hosted build, and stops another tab resurrecting cleared
+  cached metadata. Publish workflows now pin actions to the same SHAs as CI
+  and do not persist checkout credentials; `npm audit` is clean (lockfile
+  updates within existing ranges).
+
 ### Changed
 
 - One discovery engine: the batch engine behind `inventory.get` is deleted and
   the operation drains the progressive session to completion (#105). Prepared
-  version bumps: app packages 0.2.5, bridge 0.4.5 (tags pending).
+  version bumps: app packages 0.2.6, bridge 0.4.6 (tags pending).
 
 ### Removed
 
@@ -32,7 +84,7 @@ by release train rather than by individual unpublished versions.
   0.1.5 supports session-based loading (verified against the published npm
   bundles); bridges ≤0.1.4, published for a few hours on 2026-11-18, now
   receive a clear "update your bridge" error (`BRIDGE_TOO_OLD`) instead of a
-  load. Ships in the same untagged 0.2.5 / bridge 0.4.5 bump.
+  load. Ships in the same untagged 0.2.6 / bridge 0.4.6 bump.
 
 ### Performance
 

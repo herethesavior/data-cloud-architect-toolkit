@@ -388,10 +388,13 @@ function ErdExplorerView({
   }, [contextId, flow]);
 
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-  const searchMatches = useMemo(
-    () => nodes.filter((node) => nodeMatchesSearch(node, search)).length,
-    [nodes, search],
-  );
+  const searchMatches = useMemo(() => {
+    // Behind the large-graph guard the canvas (and its nodes) is empty, so
+    // counting flow nodes would falsely report "no matches"; the narrowed
+    // object count is the match count there.
+    if (showGuardPanel) return narrowed.narrowedCount;
+    return nodes.filter((node) => nodeMatchesSearch(node, search)).length;
+  }, [showGuardPanel, narrowed, nodes, search]);
 
   const related = useMemo(
     () => relatedNodeIds(edges.find((edge) => edge.id === selectedEdgeId), selectedNodeId),
@@ -625,6 +628,9 @@ function ErdExplorerView({
 
   const handleReset = () => {
     clearErdViewState(contextId);
+    // Forget pre-reset positions (including nodes the reset view hides):
+    // otherwise the next persist merges them back from savedPositionsRef.
+    savedPositionsRef.current = {};
     // The reset view is DMO-only; if that alone exceeds the draw limit, skip
     // building its dagre layout here at all (the graph memo/effect owns it).
     const resetGraph = exceedsErdSoftLimit(inventory.dmos.length)
@@ -700,7 +706,7 @@ function ErdExplorerView({
     {
       id: 'svg',
       label: 'SVG',
-      description: 'Static diagram in the current theme',
+      description: 'Static diagram of all DMO relationships (full, ignores narrowing) in the current theme',
       icon: 'graph',
       // Exports are DMO relationships in every mode; in DLO-only mode the
       // certainty/cardinality groups are hidden, so export unfiltered there.
@@ -709,7 +715,7 @@ function ErdExplorerView({
     {
       id: 'mermaid',
       label: 'Mermaid',
-      description: 'Portable .mmd text for docs and review',
+      description: 'Portable .mmd text of all DMO relationships (full, ignores narrowing) for docs and review',
       icon: 'book',
       onSelect: () => download('mermaid', exportErdMermaid(inventory, objectType === 'dlo' ? 'all' : filter, direction, objectType === 'dlo' ? 'all' : cardinalityFilter), 'mmd', 'text/plain'),
     },
@@ -931,9 +937,13 @@ function ErdExplorerView({
 
       {search ? (
         <p className="mb-2 text-xs text-ink-soft" role="status">
-          {searchMatches === 0
-            ? `No objects or fields match “${search}”.`
-            : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`}
+          {showGuardPanel
+            ? (searchMatches === 0
+              ? `No objects or fields match “${search}”.`
+              : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space or API name pattern.`)
+            : searchMatches === 0
+              ? `No objects or fields match “${search}”.`
+              : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`}
         </p>
       ) : null}
 

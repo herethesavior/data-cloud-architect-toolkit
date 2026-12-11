@@ -171,6 +171,8 @@ function progressTask(): RelayTask {
   });
 }
 
+const VALID_AGENT_TOKEN = 'a'.repeat(43);
+
 class FakeRelayHttp implements RelayHttp {
   readonly calls: Array<{ path: string; body: unknown; signal?: AbortSignal }> = [];
 
@@ -182,7 +184,7 @@ class FakeRelayHttp implements RelayHttp {
 
   async post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
     this.calls.push({ path, body, signal });
-    if (path === '/api/relay/pair') return { agentToken: 'agent-token' } as T;
+    if (path === '/api/relay/pair') return { agentToken: VALID_AGENT_TOKEN } as T;
     if (path === '/api/relay/cancelled') return { cancelled: false } as T;
     if (path === '/api/relay/poll') return { status: 'ok', tasks: this.tasks.splice(0) } as T;
     if (path === '/api/relay/respond') {
@@ -293,6 +295,45 @@ describe('executeRelayOperation', () => {
     const resumed = await startDiscoverySession(state, demoOrgs[0]!, { sessionId });
     expect(resumed.sessionId).toBe(sessionId);
     expect(record.state.suspendedForModeSwitch).toBe(false);
+  });
+
+  it('mode.set invalidates caches and bumps the epoch like the local route', async () => {
+    const state = createState();
+    await startDiscoverySession(state, demoOrgs[0]!, {});
+    const epoch = state.cacheEpoch;
+    expect(state.inventoryCache).not.toBeNull();
+
+    await operation(state, { operation: 'mode.set', mode: 'demo' });
+
+    // Suspending publishes a partial snapshot; the mode switch must erase it
+    // (and stop pre-switch completions rewriting the caches) exactly like
+    // POST /api/mode does locally.
+    expect(state.cacheEpoch).toBe(epoch + 1);
+    expect(state.inventoryCache).toBeNull();
+    expect(state.orgsCache).toBeNull();
+  });
+
+  it('a queued discovery start aborted while waiting does not destroy the live session', async () => {
+    const baseRunner = createRunner();
+    const slowRunner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[3] === '/services/data/') {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        return baseRunner.run(args, options);
+      },
+    };
+    const state = createState(slowRunner);
+    const first = startDiscoverySession(state, demoOrgs[0]!, {});
+    const secondController = new AbortController();
+    const second = startDiscoverySession(state, demoOrgs[0]!, { refresh: true, signal: secondController.signal });
+    second.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    secondController.abort();
+
+    const started = await first;
+    await expect(second).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
+    expect(state.discoverySessions.has(started.sessionId)).toBe(true);
   });
 
   it('does not serve a partial progressive snapshot as a complete inventory', async () => {
@@ -581,7 +622,7 @@ describe('runBridge', () => {
       onPaired,
     });
 
-    expect(onPaired).toHaveBeenCalledWith('agent-token');
+    expect(onPaired).toHaveBeenCalledWith(VALID_AGENT_TOKEN);
     expect(http.calls.map((call) => call.path)).toEqual([
       '/api/relay/pair',
       '/api/relay/poll',
@@ -589,7 +630,7 @@ describe('runBridge', () => {
       '/api/relay/respond',
     ]);
     expect(respondBody(http)).toMatchObject({
-      agentToken: 'agent-token',
+      agentToken: VALID_AGENT_TOKEN,
       response: { id: 'task-1', ok: true, result: { installed: true, version: '2.116.6' } },
     });
     expect(JSON.stringify(http.calls)).not.toMatch(/password|accessToken|refreshToken|sfdxAuthUrl/i);
@@ -600,12 +641,54 @@ describe('runBridge', () => {
     });
   });
 
+  it('refuses to persist a malformed pairing response', async () => {
+    const controller = new AbortController();
+    const onPaired = vi.fn();
+    const http: RelayHttp = {
+      async post<T>(path: string): Promise<T> {
+        if (path === '/api/relay/pair') return {} as T;
+        throw new Error(`Unexpected relay path: ${path}`);
+      },
+    };
+
+    await expect(runBridge({
+      relayUrl: 'https://dcat.example',
+      code: 'PAIR12345678',
+      state: createState(),
+      http,
+      signal: controller.signal,
+      pollIntervalMs: 1,
+      logger: vi.fn(),
+      onPaired,
+    })).rejects.toMatchObject({ code: 'UNEXPECTED_RESPONSE' });
+    expect(onPaired).not.toHaveBeenCalled();
+  });
+
+  it('clears discovery sessions when the bridge stops', async () => {
+    const controller = new AbortController();
+    const http = new FakeRelayHttp([task({ operation: 'inventory.start', alias: 'demo-uat' })], controller);
+    const state = createState();
+
+    await runBridge({
+      relayUrl: 'https://dcat.example',
+      code: 'PAIR12345678',
+      state,
+      http,
+      signal: controller.signal,
+      pollIntervalMs: 1,
+      logger: vi.fn(),
+      onPaired: vi.fn(),
+    });
+
+    expect(state.discoverySessions.size).toBe(0);
+  });
+
   it('re-polls immediately after an empty held poll so new tasks are picked up without backoff', async () => {
     const controller = new AbortController();
     let polls = 0;
     const http: RelayHttp = {
       async post<T>(path: string, _body: unknown): Promise<T> {
-        if (path === '/api/relay/pair') return { agentToken: 'agent-token' } as T;
+        if (path === '/api/relay/pair') return { agentToken: VALID_AGENT_TOKEN } as T;
         if (path === '/api/relay/cancelled') return { cancelled: false } as T;
         if (path === '/api/relay/poll') {
           polls += 1;

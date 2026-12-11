@@ -9,6 +9,18 @@ import {
 const results = buildCommandResults(demoInventory);
 
 describe('global command search', () => {
+  it('keeps unnamed duplicate-endpoint mappings distinct', () => {
+    const inventory = structuredClone(demoInventory);
+    const base = inventory.mappings[0]!;
+    inventory.mappings = [
+      { ...base, apiName: null, fieldMappings: [{ sourceField: 'Id', targetField: 'Id', transformation: null }] },
+      { ...base, apiName: null, fieldMappings: [{ sourceField: 'Name', targetField: 'Name', transformation: null }] },
+    ] as never;
+    const mappingResults = buildCommandResults(inventory).filter((result) => result.kind === 'mapping');
+    expect(mappingResults).toHaveLength(2);
+    expect(new Set(mappingResults.map((result) => result.id)).size).toBe(2);
+  });
+
   it('indexes every searchable family from the active inventory only', () => {
     expect(results).toHaveLength(
       demoInventory.dataSpaces.length

@@ -97,12 +97,15 @@ export function isInventorySnapshotLike(value: unknown): value is InventorySnaps
       : Array.isArray(value[field]));
 }
 
-function emptySnapshot(snapshot: InventorySnapshot): InventorySnapshot {
+function emptySnapshot(
+  snapshot: InventorySnapshot,
+  warnings: readonly InventorySnapshot['warnings'][number][] = snapshot.warnings ?? [],
+): InventorySnapshot {
   const result: Record<string, unknown> = { ...(snapshot as Record<string, unknown>) };
   for (const field of ARRAY_FIELDS) result[field] = [];
   // Retrieval gaps belong to the source snapshot, not to the transport split.
   // Dropping them would make a partial discovery look authoritative.
-  result.warnings = [...(snapshot.warnings ?? [])];
+  result.warnings = [...warnings];
   return result as unknown as InventorySnapshot;
 }
 
@@ -246,52 +249,97 @@ export function chunkInventorySnapshot(
   maxBytes: number,
   maxRows = MAX_CHUNK_ROWS,
 ): InventorySnapshot[] {
-  const chunks: PendingChunk[] = [];
   const totalRows = ARRAY_FIELDS.reduce((sum, field) =>
     sum + ((snapshot[field] as readonly unknown[] | undefined)?.length ?? 0), 0);
   const rowLimit = Math.max(1, Math.floor(maxRows), Math.ceil(totalRows / MAX_CHUNK_COUNT));
-  let current = emptySnapshot(snapshot);
-  let omitted = new Set<string>();
-  let compacted = false;
-  let bytes = byteLength(current);
-  let rowsInChunk = 0;
 
-  for (const field of ARRAY_FIELDS) {
-    const rows = (snapshot[field] as readonly unknown[] | undefined) ?? [];
-    for (const original of rows) {
-      const fitted = fitRow(field, original, maxBytes);
-      const row = fitted.row;
-      if (fitted.omitted) {
-        omitted.add(FAMILY_BY_FIELD[field]);
-        compacted = true;
+  const buildPending = (envelopeWarnings: InventorySnapshot['warnings']): { pending: PendingChunk[]; compacted: boolean } => {
+    const pending: PendingChunk[] = [];
+    let current = emptySnapshot(snapshot, envelopeWarnings);
+    let omitted = new Set<string>();
+    let compacted = false;
+    let bytes = byteLength(current);
+    let rowsInChunk = 0;
+
+    for (const field of ARRAY_FIELDS) {
+      const rows = (snapshot[field] as readonly unknown[] | undefined) ?? [];
+      for (const original of rows) {
+        const fitted = fitRow(field, original, maxBytes);
+        const row = fitted.row;
+        if (fitted.omitted) {
+          omitted.add(FAMILY_BY_FIELD[field]);
+          compacted = true;
+        }
+        const addition = byteLength(row) + 1;
+        if (rowsInChunk > 0 && (rowsInChunk >= rowLimit || bytes + addition > maxBytes)) {
+          pending.push({ snapshot: current, omitted });
+          current = emptySnapshot(snapshot, envelopeWarnings);
+          omitted = new Set<string>();
+          bytes = byteLength(current);
+          rowsInChunk = 0;
+        }
+        (current[field] as unknown[]).push(row);
+        bytes += addition;
+        rowsInChunk += 1;
       }
-      const addition = byteLength(row) + 1;
-      if (rowsInChunk > 0 && (rowsInChunk >= rowLimit || bytes + addition > maxBytes)) {
-        chunks.push({ snapshot: current, omitted });
-        current = emptySnapshot(snapshot);
-        omitted = new Set<string>();
-        bytes = byteLength(current);
-        rowsInChunk = 0;
-      }
-      (current[field] as unknown[]).push(row);
-      bytes += addition;
-      rowsInChunk += 1;
     }
-  }
-  if (rowsInChunk > 0) chunks.push({ snapshot: current, omitted });
+    if (rowsInChunk > 0) pending.push({ snapshot: current, omitted });
+    return { pending, compacted };
+  };
+
+  const finalizeAll = (pending: PendingChunk[]): InventorySnapshot[] => {
+    const cumulative = new Map<string, number>();
+    const chunkCounts = pending.map((entry) => {
+      for (const field of ARRAY_FIELDS) {
+        const family = FAMILY_BY_FIELD[field];
+        cumulative.set(family, (cumulative.get(family) ?? 0) + entry.snapshot[field].length);
+      }
+      return new Map(cumulative);
+    });
+    return pending.map((entry, index) =>
+      finalizeChunk(entry, index < pending.length - 1, chunkCounts[index]!));
+  };
+
+  const sourceWarnings = snapshot.warnings ?? [];
+  const replicated = buildPending(sourceWarnings);
   // A compacted single row must still be delivered through the chunk envelope,
   // otherwise the oversized original would bypass the size check entirely.
-  if (chunks.length <= 1 && !compacted) return [snapshot];
-  const cumulative = new Map<string, number>();
-  const chunkCounts = chunks.map((pending) => {
-    for (const field of ARRAY_FIELDS) {
-      const family = FAMILY_BY_FIELD[field];
-      cumulative.set(family, (cumulative.get(family) ?? 0) + pending.snapshot[field].length);
+  if (replicated.pending.length <= 1 && !replicated.compacted && byteLength(snapshot) <= maxBytes) {
+    return [snapshot];
+  }
+  const replicatedFinal = finalizeAll(replicated.pending);
+  if (replicatedFinal.every((chunk) => byteLength(chunk) <= maxBytes)) {
+    return replicatedFinal;
+  }
+
+  // Replicating every warning into every chunk cannot fit the cap (the
+  // envelope alone exceeds it), so warnings partition across chunks —
+  // including warning-only chunks once the row chunks are full — instead of
+  // making the whole inventory undeliverable. The browser unions warnings
+  // across one chunk sequence when merging.
+  const { pending } = buildPending([]);
+  if (pending.length === 0) pending.push({ snapshot: emptySnapshot(snapshot, []), omitted: new Set<string>() });
+  const reserve = Math.min(4_096, Math.max(256, Math.floor(maxBytes / 8)));
+  const budget = Math.max(1, maxBytes - reserve);
+  let warningIndex = 0;
+  const fillChunk = (entry: PendingChunk): void => {
+    let bytes = byteLength(entry.snapshot);
+    while (warningIndex < sourceWarnings.length) {
+      const warning = sourceWarnings[warningIndex]!;
+      const addition = byteLength(warning) + 1;
+      if (bytes + addition > budget && entry.snapshot.warnings.length > 0) break;
+      entry.snapshot.warnings.push(warning);
+      bytes += addition;
+      warningIndex += 1;
     }
-    return new Map(cumulative);
-  });
-  return chunks.map((pending, index) =>
-    finalizeChunk(pending, index < chunks.length - 1, chunkCounts[index]!));
+  };
+  for (const entry of pending) fillChunk(entry);
+  while (warningIndex < sourceWarnings.length) {
+    const entry: PendingChunk = { snapshot: emptySnapshot(snapshot, []), omitted: new Set<string>() };
+    fillChunk(entry);
+    pending.push(entry);
+  }
+  return finalizeAll(pending);
 }
 
 /** Supports both progressive session results and legacy all-at-once snapshots. */

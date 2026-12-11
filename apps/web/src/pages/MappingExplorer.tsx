@@ -14,6 +14,7 @@ import {
   focusHref,
   focusNotFoundMessage,
   mappingFocusKey,
+  mappingLegacyFocusKey,
   pageForFocus,
   sameFocusKey,
 } from '../lib/focusLink.ts';
@@ -71,7 +72,11 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
 
   useEffect(() => {
     if (!focusObject || focusObject.kind !== 'mapping' || !query.isSuccess) return;
-    const mapping = query.data?.mappings.find((entry) => sameFocusKey(mappingFocusKey(entry), focusObject.apiName));
+    const mapping = query.data?.mappings.find((entry) => sameFocusKey(mappingFocusKey(entry), focusObject.apiName))
+      // Lineage/impact edge ids only carry the legacy endpoint-only key for
+      // unnamed mappings; fall back to it so those links still resolve.
+      ?? query.data?.mappings.find((entry) => !entry.apiName?.trim()
+        && sameFocusKey(mappingLegacyFocusKey(entry), focusObject.apiName));
     if (mapping) {
       const key = mappingFocusKey(mapping);
       setFocusedKey(key);

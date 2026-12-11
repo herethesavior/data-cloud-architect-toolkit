@@ -235,6 +235,7 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
   // the user dismissed so an explicit retry can show loading immediately.
   const [clearedError, setClearedError] = useState<unknown>(null);
   const resumeInProgress = query.error === clearedError && Boolean(actions?.isResumingDiscovery);
+  const refreshInProgress = query.error === clearedError && Boolean(actions?.isRefreshingInventory);
 
   // A disabled query is "pending" in React Query. Without this guard every
   // explorer would spin forever when live mode has no authenticated org.
@@ -242,6 +243,17 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
   if (query.isPending && !query.data) return <DiscoveryProgress stages={discoveryStages(null, true)} />;
   // A first-load retry has no snapshot to keep on screen. Show the discovery
   // skeleton instead of the error the user just asked to resume from.
+  // "Continue loading" starts a refresh mutation (not the query), so it needs
+  // the refresh skeleton with its Cancel affordance, not the stale error.
+  if (refreshInProgress && !query.data) {
+    return (
+      <InventoryRefreshSkeleton
+        onCancel={actions?.cancelRefresh}
+        scopeLabel={scopeLabel}
+        scoped={scopedRefresh}
+      />
+    );
+  }
   if (resumeInProgress && !query.data) return <DiscoveryProgress stages={discoveryStages(null, true)} />;
   // Once any snapshot exists, keep it visible. Automatic loads, resume, and
   // manual refresh all stream partial snapshots into the same query cache;

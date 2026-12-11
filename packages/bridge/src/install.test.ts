@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CliError } from '@dcat/salesforce-cli';
 import { cliVersionOutput } from '@dcat/test-fixtures';
@@ -7,6 +10,7 @@ import {
   createNodeCommandRunner,
   ensureSalesforceCli,
   resolveInstalledCommand,
+  resolveNpmShim,
   type CommandResult,
   type CommandRunner,
 } from './install.ts';
@@ -53,6 +57,23 @@ describe('bridge installer configuration', () => {
   });
 });
 
+describe('npm shim resolution', () => {
+  it('resolves npm.cmd to its Node entry point', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dcat-npm-shim-'));
+    try {
+      const cliPath = join(dir, 'npm-cli.js');
+      writeFileSync(cliPath, '');
+      const shimPath = join(dir, 'npm.cmd');
+      writeFileSync(shimPath, `@ECHO off\r\n"${process.execPath}" "%~dp0\\npm-cli.js" %*\r\n`);
+      mkdirSync(dir, { recursive: true });
+
+      expect(resolveNpmShim(shimPath)).toEqual({ command: process.execPath, args: [cliPath] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('createNodeCommandRunner', () => {
   function fakeChild() {
     return Object.assign(new EventEmitter(), {
@@ -72,8 +93,30 @@ describe('createNodeCommandRunner', () => {
       const rejection = expect(pending).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
 
       await vi.advanceTimersByTimeAsync(1_000);
-      await rejection;
       expect(child.kill).toHaveBeenCalledTimes(1);
+      // Settlement waits out the close grace so stdio/grandchildren cannot
+      // outlive the caller's next step.
+      await vi.advanceTimersByTimeAsync(1_500);
+      await rejection;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('kills the installer child when the caller signal fires', async () => {
+    vi.useFakeTimers();
+    try {
+      const child = fakeChild();
+      const spawnFn = (() => child) as unknown as Parameters<typeof createNodeCommandRunner>[1];
+      const runner = createNodeCommandRunner(60_000, spawnFn);
+      const controller = new AbortController();
+      const pending = runner.run('npm', ['install'], {}, undefined, controller.signal);
+      const rejection = expect(pending).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
+
+      controller.abort();
+      expect(child.kill).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_500);
+      await rejection;
     } finally {
       vi.useRealTimers();
     }
@@ -88,7 +131,7 @@ describe('createNodeCommandRunner', () => {
       const pending = runner.run('npm', ['install'], {});
       const rejection = expect(pending).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
 
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(2_500);
       await rejection;
       await vi.advanceTimersByTimeAsync(5_000);
       expect(child.kill).toHaveBeenCalledWith('SIGKILL');

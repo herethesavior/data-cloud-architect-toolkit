@@ -61,6 +61,14 @@ describe('SalesforceCliAdapter', () => {
     expect(() => validateAlias('alias; rm -rf /')).toThrow(CliError);
     expect(() => validateRestPath('https://evil.example/')).toThrow(CliError);
     expect(() => validateRestPath('services/data/v65.0/../sobjects')).toThrow(CliError);
+    // Percent-encoded traversal in the path portion is rejected even though
+    // the literal `..` check cannot see it.
+    expect(() => validateRestPath('services/data/v65.0/%2e%2e/admin')).toThrow(CliError);
+    expect(() => validateRestPath('services/data/v65.0/%2e%2e%2fadmin')).toThrow(CliError);
+    expect(() => validateRestPath('services/data/v65.0/ssot%2f..%2fadmin')).toThrow(CliError);
+    // Encoded slashes remain legal inside continuation tokens in the query.
+    expect(() => validateRestPath('services/data/v65.0/ssot/data-lake-objects?nextToken=a%2Fb%2e%2e'))
+      .not.toThrow();
   });
 
   it('accepts unescaped continuation-token characters from encodeURIComponent', async () => {
@@ -113,6 +121,28 @@ describe('SalesforceCliAdapter', () => {
     // Resolve the pending fake CLI process; the real runner was told to kill it.
     finishLogin({ stdout: '', stderr: '', exitCode: 0 });
     await loginPending;
+  });
+
+  it('aborts a pending login when the caller signal fires', async () => {
+    const runner: ProcessRunner = {
+      run: vi.fn(async (args: readonly string[], options?: RunOptions) => {
+        if (args[0] === 'org' && args[1] === 'list') return { stdout: orgListJson, stderr: '', exitCode: 0 };
+        if (args[0] === 'org' && args[1] === 'login') {
+          return await new Promise<{ stdout: string; stderr: string; exitCode: number }>((_resolve, reject) => {
+            options?.signal?.addEventListener('abort', () => reject(new Error('login process killed')), { once: true });
+          });
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      }),
+    };
+    const adapter = new SalesforceCliAdapter(runner);
+    const controller = new AbortController();
+    const login = adapter.loginOrg('demo-uat', undefined, undefined, { signal: controller.signal });
+    login.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    controller.abort();
+
+    await expect(login).rejects.toThrow();
   });
 
   it('propagates a failed login instead of waiting for the detection timeout', async () => {

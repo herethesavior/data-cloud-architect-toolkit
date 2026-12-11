@@ -1,6 +1,7 @@
 import type { InventorySnapshot } from '@dcat/core';
 import type { IconName } from '../components/Icon.tsx';
 import { matchesQuery } from './inventory.ts';
+import { mappingFocusKey } from './focusLink.ts';
 import { streamRowKey, streamSearchValues } from './streamDetail.ts';
 
 export type CommandResultKind = 'data-space' | 'dlo' | 'dmo' | 'stream' | 'mapping' | 'transform' | 'insight' | 'segment' | 'activation' | 'activation-target' | 'identity-resolution' | 'data-graph' | 'data-action' | 'data-action-target';
@@ -67,7 +68,7 @@ export function buildCommandResults(inventory: InventorySnapshot | null): Comman
       searchText: streamSearchValues(inventory, stream).join(' '),
     })),
     ...inventory.mappings.map<CommandResult>((mapping) => ({
-      id: `mapping:${mapping.apiName ?? `${mapping.sourceObject}-${mapping.targetObject}`}`,
+      id: `mapping:${mappingFocusKey(mapping)}`,
       kind: 'mapping',
       typeLabel: 'Mapping',
       label: `${mapping.sourceObject} → ${mapping.targetObject}`,

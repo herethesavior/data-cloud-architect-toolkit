@@ -414,7 +414,22 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
         </p>
       ) : null}
       {bundleQuery.isPending && !preview ? <LoadingState label="Loading transform detail..." /> : null}
-      {bundleError ? (
+      {bundleError && bundle ? (
+        // A failed refetch keeps the last good bundle: show the error as a
+        // banner and keep the detail tabs usable instead of hiding them.
+        <div className="mb-3 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2.5 text-sm text-danger" role="alert">
+          <p className="font-medium">Couldn't refresh transform detail</p>
+          <p className="mt-0.5 text-xs">{bundleError.message}{bundleError.hint ? ` ${bundleError.hint}` : ''}</p>
+          <button
+            type="button"
+            className="btn-secondary mt-2 px-2.5 py-1 text-xs"
+            disabled={bundleQuery.isFetching}
+            onClick={() => void bundleQuery.refetch()}
+          >
+            {bundleQuery.isFetching ? 'Retrying…' : 'Try again'}
+          </button>
+        </div>
+      ) : bundleError ? (
         <ErrorState
           title="Couldn't load transform detail"
           message={bundleError.message}
@@ -422,7 +437,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
           onRetry={() => void bundleQuery.refetch()}
         />
       ) : null}
-      {!bundleError && bundle ? <Tabs items={tabs} label="Data transform detail sections" /> : null}
+      {bundle ? <Tabs items={tabs} label="Data transform detail sections" /> : null}
     </DetailDrawer>
   );
 }

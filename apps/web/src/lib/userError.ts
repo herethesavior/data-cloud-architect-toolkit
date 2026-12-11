@@ -150,7 +150,7 @@ const codeCopy: Record<string, UserError> = {
     recovery: 'connect',
   },
   CLI_NOT_FOUND: {
-    message: "Salesforce CLI wasn't found on this computer.",
+    message: "Salesforce CLI wasn't found on the machine running DCAT commands.",
     hint: 'Install Salesforce CLI, then open Org Connections to check again.',
     recovery: 'connect',
   },

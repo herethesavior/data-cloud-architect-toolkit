@@ -282,6 +282,29 @@ describe('inventory relay chunks', () => {
     expect(chunkRelayResult(small, 8_000)).toBeNull();
   });
 
+  it('keeps every chunk within the byte cap when warnings alone exceed it', () => {
+    // Replicating every warning into every chunk would blow the cap no
+    // matter how rows are split, and the relay would reject the whole
+    // inventory as RESPONSE_TOO_LARGE. Warnings must partition instead.
+    const inventory = inventoryWithRows(12);
+    inventory.warnings = Array.from({ length: 3_000 }, (_, index) => ({
+      family: 'dlos' as const,
+      code: 'EXPECTED_COUNT_MISMATCH',
+      message: `warning number ${index} with some text`,
+      severity: 'warning' as const,
+    }));
+    const maxBytes = 20_000;
+    const chunks = chunkInventorySnapshot(inventory, maxBytes);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(new TextEncoder().encode(JSON.stringify(chunk)).byteLength).toBeLessThanOrEqual(maxBytes);
+    }
+    expect(chunks.reduce((total, chunk) => total + chunk.dlos.length, 0)).toBe(12);
+    const partitioned = chunks.flatMap((chunk) => chunk.warnings.filter((warning) => warning.code === 'EXPECTED_COUNT_MISMATCH'));
+    expect(partitioned).toHaveLength(3_000);
+  });
+
   it('leaves small results unchanged', () => {
     expect(chunkInventorySnapshot(inventoryWithRows(1), 8_000)).toHaveLength(1);
     expect(chunkRelayResult({ sessionId: 'session-1', snapshot: inventoryWithRows(1) }, 8_000)).toBeNull();

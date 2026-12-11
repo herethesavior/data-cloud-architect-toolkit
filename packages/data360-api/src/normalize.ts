@@ -17,7 +17,7 @@ import type {
   RelationshipEdge,
   ResourceProvenance,
 } from '@dcat/core';
-import { CliError } from '@dcat/salesforce-cli';
+import { CliError, redactSensitive } from '@dcat/salesforce-cli';
 import { extractTransformLineage, parseTransformVisualDefinition } from './transformVisual.ts';
 
 export interface NormalizeContext {
@@ -199,6 +199,15 @@ export function normalizeTransformType(value: unknown): 'Batch' | 'Streaming' | 
   if (/^batch$/i.test(text ?? '')) return 'Batch';
   if (/^streaming$/i.test(text ?? '')) return 'Streaming';
   return null;
+}
+
+/** Redact credential-shaped values anywhere in a kept source row before it enters a snapshot. */
+function redactSourceRow(entry: JsonRecord): JsonRecord {
+  try {
+    return JSON.parse(redactSensitive(JSON.stringify(entry))) as JsonRecord;
+  } catch {
+    return entry;
+  }
 }
 
 /** Keep returned definitions readable without rewriting their contents. */
@@ -596,15 +605,18 @@ export function normalizeDataTransforms(raw: unknown, context: NormalizeContext)
       schedule: toDefinitionText(
         entry.schedule ?? entry.scheduleSummary ?? entry.cadence ?? entry.scheduleDescription ?? entry.frequency,
       ),
-      definition: toDefinitionText(
-        entry.definition ?? entry.transformDefinition ?? entry.sql ?? entry.sqlExpression ?? entry.pipeline ?? entry.pipelineDefinition ?? entry.definitions,
-      ),
+      definition: (() => {
+        const text = toDefinitionText(
+          entry.definition ?? entry.transformDefinition ?? entry.sql ?? entry.sqlExpression ?? entry.pipeline ?? entry.pipelineDefinition ?? entry.definitions,
+        );
+        return text ? redactSensitive(text) : text;
+      })(),
       visualDefinition: parseTransformVisualDefinition(entry),
       dataSpace: firstString(entry, ['dataSpace', 'dataSpaceName', 'space', 'DataSpace']),
       createdAt: firstString(entry, ['createdAt', 'createdDate', 'createdOn', 'CreatedDate']),
       modifiedAt: firstString(entry, ['modifiedAt', 'lastModifiedAt', 'modifiedDate', 'LastModifiedDate']),
       owner: firstString(entry, ['owner', 'ownerName', 'createdBy', 'CreatedBy']),
-      raw: entry,
+      raw: redactSourceRow(entry),
       provenance: makeProvenance(context),
     });
   }
@@ -1082,26 +1094,99 @@ export function normalizeDataActionTargets(
  * whose name contains <Object>. Every resulting edge is marked inferred and
  * carries derived provenance so it is never mistaken for source metadata.
  */
+/** Lookup keys for one DMO: full name, suffix-stripped stems, and the first name segment. */
+function inferredLookupKeys(apiNameLower: string): string[] {
+  const keys = new Set<string>([apiNameLower]);
+  const withoutSuffixGroups = apiNameLower.replace(/(_+[a-z0-9]+)+$/, '');
+  if (withoutSuffixGroups) keys.add(withoutSuffixGroups);
+  let stem = withoutSuffixGroups || apiNameLower;
+  for (;;) {
+    const stripped = stem.replace(/_(dmo|dlm|dll|dtm)$/i, '');
+    if (stripped === stem) break;
+    stem = stripped;
+    keys.add(stem);
+  }
+  const firstSegment = apiNameLower.split('_')[0];
+  if (firstSegment) keys.add(firstSegment);
+  return [...keys];
+}
+
 export function deriveInferredRelationships(dmos: DataModelObject[], context: NormalizeContext): RelationshipEdge[] {
-  const candidates = dmos.map((dmo) => ({
-    dmo,
-    apiName: dmo.apiName.toLowerCase(),
-    label: (dmo.label ?? dmo.apiName).toLowerCase(),
-  }));
+  const candidates = dmos.map((dmo) => {
+    const apiName = dmo.apiName.toLowerCase();
+    const label = (dmo.label ?? dmo.apiName).toLowerCase();
+    return { dmo, apiName, label, combined: `${apiName} ${label}` };
+  });
+  // Index candidates once: the previous per-field substring scan was
+  // O(DMOs² × fields) and ran on every discovery page commit, so a large
+  // org spent seconds re-deriving edges it had already derived. Preference
+  // order per field is exact stem, exact label, name prefix, then a
+  // bigram-filtered substring scan — an exact object beats an earlier
+  // candidate whose label merely contains the field's base name.
+  const byStem = new Map<string, number[]>();
+  const byLabel = new Map<string, number[]>();
+  const byBigram = new Map<string, number[]>();
+  const addToIndex = (index: Map<string, number[]>, key: string, candidateIndex: number) => {
+    const existing = index.get(key);
+    if (existing) existing.push(candidateIndex);
+    else index.set(key, [candidateIndex]);
+  };
+  candidates.forEach((candidate, candidateIndex) => {
+    for (const key of inferredLookupKeys(candidate.apiName)) addToIndex(byStem, key, candidateIndex);
+    addToIndex(byLabel, candidate.label, candidateIndex);
+    const bigrams = new Set<string>();
+    for (let index = 0; index + 1 < candidate.combined.length; index += 1) {
+      bigrams.add(candidate.combined.slice(index, index + 2));
+    }
+    for (const bigram of bigrams) addToIndex(byBigram, bigram, candidateIndex);
+  });
+  const sortedStemKeys = [...byStem.keys()].sort();
+  const sortedLabelKeys = [...byLabel.keys()].sort();
+  const firstNotSelf = (indexes: readonly number[] | undefined, selfIndex: number) =>
+    indexes?.find((index) => index !== selfIndex);
+  const prefixMatch = (sortedKeys: readonly string[], index: Map<string, number[]>, base: string, selfIndex: number) => {
+    let low = 0;
+    let high = sortedKeys.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (sortedKeys[middle]! < base) low = middle + 1;
+      else high = middle;
+    }
+    for (let keyIndex = low; keyIndex < sortedKeys.length; keyIndex += 1) {
+      const key = sortedKeys[keyIndex]!;
+      if (!key.startsWith(base)) break;
+      const found = firstNotSelf(index.get(key), selfIndex);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  const findTarget = (base: string, selfIndex: number): (typeof candidates)[number] | undefined => {
+    const exactStem = firstNotSelf(byStem.get(base), selfIndex);
+    if (exactStem !== undefined) return candidates[exactStem];
+    const exactLabel = firstNotSelf(byLabel.get(base), selfIndex);
+    if (exactLabel !== undefined) return candidates[exactLabel];
+    const stemPrefix = prefixMatch(sortedStemKeys, byStem, base, selfIndex);
+    if (stemPrefix !== undefined) return candidates[stemPrefix];
+    const labelPrefix = prefixMatch(sortedLabelKeys, byLabel, base, selfIndex);
+    if (labelPrefix !== undefined) return candidates[labelPrefix];
+    const bigramCandidates = byBigram.get(base.slice(0, 2)) ?? [];
+    for (const index of bigramCandidates) {
+      if (index !== selfIndex && candidates[index]!.combined.includes(base)) return candidates[index];
+    }
+    return undefined;
+  };
+
   const edges: RelationshipEdge[] = [];
   const seen = new Set<string>();
 
-  for (const candidate of candidates) {
+  candidates.forEach((candidate, candidateIndex) => {
     for (const field of candidate.dmo.fields) {
       const match = /^(.+?)Id$/i.exec(field.apiName);
       if (!match) continue;
       const base = match[1]!.toLowerCase();
       if (base.length < 2) continue;
 
-      const target = candidates.find((item) =>
-        item.dmo.apiName !== candidate.dmo.apiName
-        && (item.apiName.includes(base) || item.label.includes(base)),
-      );
+      const target = findTarget(base, candidateIndex);
       if (!target) continue;
 
       const id = `inferred:${candidate.dmo.apiName}:${target.dmo.apiName}:${field.apiName}`;
@@ -1117,7 +1202,7 @@ export function deriveInferredRelationships(dmos: DataModelObject[], context: No
         provenance: makeProvenance(context, 'derived'),
       });
     }
-  }
+  });
 
   return edges;
 }

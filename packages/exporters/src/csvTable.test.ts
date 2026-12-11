@@ -30,6 +30,24 @@ describe('exportCsvTable', () => {
     expect(csv).toContain('-42');
   });
 
+  it('neutralizes formulas hidden behind leading whitespace or control characters', () => {
+    // Spreadsheet apps trim leading whitespace/control characters before
+    // deciding a cell is a formula, so checking only character 0 is a bypass.
+    const csv = exportCsvTable(['Value'], [
+      [' =2+5+cmd'],
+      ['\t-2+5+cmd'],
+      ['|2+5+cmd'],
+      ['%2+5+cmd'],
+      ['\u00a0=2+5'],
+      ['\u000b=2+5'],
+      ['  @SUM(1)'],
+    ]);
+    const lines = csv.trimEnd().split('\n');
+    expect(lines.slice(1).every((line) => line.startsWith("'"))).toBe(true);
+    // Ordinary leading-space text is not a formula and stays untouched.
+    expect(exportCsvTable(['Value'], [[' plain label']])).toBe('Value\n plain label\n');
+  });
+
   it('renders booleans as words', () => {
     expect(exportCsvTable(['Flag'], [[true], [false]])).toBe('Flag\ntrue\nfalse\n');
   });

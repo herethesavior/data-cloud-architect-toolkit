@@ -46,10 +46,28 @@ describe('REST failure classification', () => {
     expect(isTransientRestFailure(new CliError('TIMEOUT', 'Salesforce CLI command was cancelled.'))).toBe(false);
     expect(isTransientRestFailure(new CliError('TIMEOUT', 'Salesforce CLI command timed out after 90000 ms.'))).toBe(true);
   });
+
+  it('keeps transient server failures transient even when the text says "unsupported"', () => {
+    // A 5xx/429 whose body merely contains the word "unsupported" is not an
+    // unavailable endpoint: it must stay retryable instead of terminal.
+    expect(classifyRestFailure(500, '500 Server Error: unsupported media type; try again').status).toBe('error');
+    expect(classifyRestFailure(429, '429 Too Many Requests: unsupported quota').status).toBe('error');
+    expect(classifyRestFailure(400, '400 Bad Request: unsupported parameter').status).toBe('error');
+    expect(classifyRestFailure(408, '408 Request Timeout: unsupported operation').status).toBe('error');
+    expect(isTransientRestFailure(new Error('500 Server Error: unsupported media type; try again'))).toBe(true);
+    expect(isTransientRestFailure(new Error('429 Too Many Requests: unsupported quota'))).toBe(true);
+    // Endpoint-level answers keep their terminal meaning.
+    expect(classifyRestFailure(404, '404 Not Found').status).toBe('unsupported');
+    expect(classifyRestFailure(null, 'unknown endpoint').status).toBe('unsupported');
+    expect(classifyRestFailure(null, 'NOT_FOUND: The requested resource does not exist').status).toBe('unsupported');
+    expect(classifyRestFailure(403, `FUNCTIONALITY_NOT_ENABLED: ${functionalityNotEnabled}`).status).toBe('unsupported');
+  });
   it('extracts HTTP statuses defensively from CLI error text', () => {
     expect(extractHttpStatus('ERROR running api request rest: status code 403 Forbidden')).toBe(403);
     expect(extractHttpStatus('ERROR running api request rest: (404) Not Found')).toBe(404);
     expect(extractHttpStatus('ERROR: 500 Server Error')).toBe(500);
+    expect(extractHttpStatus('429 Too Many Requests')).toBe(429);
+    expect(extractHttpStatus('503 Service Unavailable')).toBe(503);
     expect(extractHttpStatus('network failure')).toBeNull();
   });
 });

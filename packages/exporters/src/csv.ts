@@ -19,7 +19,11 @@ function csvCell(value: string | number | boolean | null | undefined): string {
   const text = String(value);
   // Org-controlled values can be opened as spreadsheets. Neutralize formulas
   // before quoting so exports cannot execute code in Excel or Sheets.
-  const safe = typeof value === 'string' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  // Leading whitespace/control characters are stripped by spreadsheet apps
+  // before formula detection, so the check looks at the first significant
+  // character, not character 0.
+  const firstSignificant = text.replace(/^[\s\ufeff]+/u, '');
+  const safe = typeof value === 'string' && /^[=+\-@|%]/.test(firstSignificant) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 

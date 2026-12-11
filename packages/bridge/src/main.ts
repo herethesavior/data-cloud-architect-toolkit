@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
@@ -29,6 +29,58 @@ Every log line has a timestamp, level, source, and short context fields:
 Normal output stays bounded during long runs; repeated failures are summarized.`;
 
 const configPath = join(homedir(), '.dcat', 'bridge.json');
+const lockPath = join(homedir(), '.dcat', 'bridge.lock');
+
+const BRIDGE_ALREADY_RUNNING = 'Another DCAT bridge is already running on this computer. Stop it before starting a new one.';
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
+/**
+ * One bridge process per machine: two agents sharing one token would split
+ * relay tasks across processes whose discovery sessions live only in memory,
+ * so inventory polls would keep failing with expired sessions.
+ */
+async function acquireBridgeLock(): Promise<() => Promise<void>> {
+  await mkdir(join(homedir(), '.dcat'), { recursive: true, mode: 0o700 });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await writeFile(lockPath, String(process.pid), { encoding: 'utf8', flag: 'wx' });
+      return async () => {
+        try {
+          const holder = await readFile(lockPath, 'utf8');
+          if (holder.trim() === String(process.pid)) await unlink(lockPath);
+        } catch { /* Already gone or replaced; never delete another process's lock. */ }
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error;
+    }
+    let holderPid = Number.NaN;
+    try {
+      holderPid = Number.parseInt(await readFile(lockPath, 'utf8'), 10);
+    } catch { /* Holder released it meanwhile; retry the create. */ }
+    if (Number.isInteger(holderPid) && holderPid !== process.pid && pidAlive(holderPid)) {
+      throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING);
+    }
+    await unlink(lockPath).catch(() => undefined);
+  }
+  throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING);
+}
+
+async function withBridgeLock<T>(run: () => Promise<T>): Promise<T> {
+  const release = await acquireBridgeLock();
+  try {
+    return await run();
+  } finally {
+    await release();
+  }
+}
 
 function argValue(argv: readonly string[], name: string): string | undefined {
   const index = argv.indexOf(name);
@@ -81,7 +133,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2), sign
   const config = { ...loadConfig(process.env, argv), mode: 'live' as const, version: BRIDGE_VERSION };
   const logArgs = argv.filter((arg) => arg === '--verbose' || arg === '--quiet');
   const onUpdate = async () => {
-    const update = await prepareBridgeUpdate({ logger: updaterLogger.info, env: process.env, logArgs });
+    const update = await prepareBridgeUpdate({ logger: updaterLogger.info, env: process.env, logArgs, signal });
     return {
       result: { updated: true, restarting: true, version: update.version, message: `Bridge ${update.version} installed and restarting.` },
       complete: update.complete,
@@ -97,17 +149,19 @@ export async function main(argv: readonly string[] = process.argv.slice(2), sign
     }
     const relayUrl = normalizeRelayUrl(relay);
     const pairingCode = validatePairingCode(code);
-    state.cliStatus = await ensureSalesforceCli({ logger: installerLogger.info });
-    bridgeLogger.info('pairing with the site', { relay: relayUrl });
-    await runBridge({
-      relayUrl,
-      code: pairingCode,
-      state,
-      signal,
-      logger: sink,
-      logLevel,
-      onPaired: (token) => saveStored({ relayUrl, token, version: config.version }),
-      onUpdate,
+    await withBridgeLock(async () => {
+      state.cliStatus = await ensureSalesforceCli({ logger: installerLogger.info, signal });
+      bridgeLogger.info('pairing with the site', { relay: relayUrl });
+      await runBridge({
+        relayUrl,
+        code: pairingCode,
+        state,
+        signal,
+        logger: sink,
+        logLevel,
+        onPaired: (token) => saveStored({ relayUrl, token, version: config.version }),
+        onUpdate,
+      });
     });
     return;
   }
@@ -116,16 +170,18 @@ export async function main(argv: readonly string[] = process.argv.slice(2), sign
     throw new CliError('INVALID_ARGUMENT', `Unknown command "${command}". Run @dcat-toolkit/bridge --help.`);
   }
 
-  const stored = await readStored();
-  state.cliStatus = await ensureSalesforceCli({ logger: installerLogger.info });
-  bridgeLogger.info('reconnecting with saved pairing', { relay: stored.relayUrl });
-  await runBridge({
-    relayUrl: stored.relayUrl,
-    token: stored.token,
-    state,
-    signal,
-    logger: sink,
-    logLevel,
-    onUpdate,
+  await withBridgeLock(async () => {
+    const stored = await readStored();
+    state.cliStatus = await ensureSalesforceCli({ logger: installerLogger.info, signal });
+    bridgeLogger.info('reconnecting with saved pairing', { relay: stored.relayUrl });
+    await runBridge({
+      relayUrl: stored.relayUrl,
+      token: stored.token,
+      state,
+      signal,
+      logger: sink,
+      logLevel,
+      onUpdate,
+    });
   });
 }
