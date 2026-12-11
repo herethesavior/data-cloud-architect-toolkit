@@ -1,11 +1,15 @@
 import { Handle, Position } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
+import { TRANSFORM_NODE_WIDTH } from '../../lib/transformGraph.ts';
 import type { TransformFlowNode } from '../../lib/transformGraph.ts';
 
 export function TransformNodeComponent({ data, selected }: NodeProps<TransformFlowNode>) {
   const kind = data.action ?? data.type ?? 'STEP';
   return (
-    <div className={`w-52 rounded-xl border bg-surface p-3 shadow-sm ${selected ? 'border-brand ring-2 ring-brand/25' : 'border-line'}`}>
+    <div
+      style={{ width: TRANSFORM_NODE_WIDTH }}
+      className={`rounded-xl border bg-surface p-3 shadow-sm ${selected ? 'border-brand ring-2 ring-brand/25' : 'border-line'}`}
+    >
       <Handle
         id="target"
         type="target"

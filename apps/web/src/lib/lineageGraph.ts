@@ -99,6 +99,8 @@ export function buildLineageFlow(
       position: placed?.x != null && placed?.y != null && Number.isFinite(placed.x) && Number.isFinite(placed.y)
         ? { x: placed.x - LINEAGE_NODE_WIDTH / 2, y: placed.y - LINEAGE_NODE_HEIGHT / 2 }
         : { x: (index % 6) * (LINEAGE_NODE_WIDTH + 60), y: Math.floor(index / 6) * (LINEAGE_NODE_HEIGHT + 60) },
+      initialWidth: LINEAGE_NODE_WIDTH,
+      initialHeight: LINEAGE_NODE_HEIGHT,
       sourcePosition: lineageHandlePosition(direction, 'source'),
       targetPosition: lineageHandlePosition(direction, 'target'),
       data: {

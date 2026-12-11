@@ -10,6 +10,9 @@
   --color-ink-faint: #596474;
   --color-line: #e6ebf3;
   --color-line-strong: #7b879b;
+  /* Translucent veil over the minimap area outside the viewport: nodes there
+     stay visible but recede. An opaque mask would paint over them entirely. */
+  --color-minimap-mask: rgba(16, 24, 40, 0.34);
   --color-brand: #2457d6;
   --color-brand-strong: #1b43aa;
   --color-brand-soft: #eef3ff;
@@ -54,6 +57,7 @@ html[data-theme='dark'] {
   --color-ink-faint: #8fa6c2;
   --color-line: #243b57;
   --color-line-strong: #55779c;
+  --color-minimap-mask: rgba(3, 8, 18, 0.48);
   --color-brand: #59e1de;
   --color-brand-strong: #8cece8;
   --color-brand-soft: #103c45;
@@ -84,6 +88,7 @@ html[data-theme='dark'][data-palette='midnight'] {
   --color-ink-faint: #8f9fb8;
   --color-line: #2a3448;
   --color-line-strong: #75839c;
+  --color-minimap-mask: rgba(2, 4, 10, 0.48);
   --color-brand: #7ba3ff;
   --color-brand-strong: #9bbaff;
   --color-brand-soft: #1e2b4d;
@@ -691,7 +696,7 @@ html[data-theme='dark'] .dcat-mark {
     --xy-edge-stroke-selected-default: var(--color-brand-strong);
     --xy-background-pattern-color: var(--color-line);
     --xy-minimap-background-color: var(--color-surface);
-    --xy-minimap-mask-background-color: var(--color-line);
+    --xy-minimap-mask-background-color: var(--color-minimap-mask);
     --xy-minimap-node-background-color: var(--color-brand);
     --xy-node-color: var(--color-ink);
     --xy-edge-label-background-color: var(--color-surface);
@@ -920,7 +925,7 @@ html[data-theme='dark'] .dcat-mark {
     --xy-edge-stroke-selected-default: var(--color-brand-strong);
     --xy-background-pattern-color: var(--color-line);
     --xy-minimap-background-color: var(--color-surface);
-    --xy-minimap-mask-background-color: var(--color-line);
+    --xy-minimap-mask-background-color: var(--color-minimap-mask);
     --xy-minimap-node-background-color: var(--color-brand);
     --xy-node-color: var(--color-ink);
     --xy-edge-label-background-color: var(--color-surface);

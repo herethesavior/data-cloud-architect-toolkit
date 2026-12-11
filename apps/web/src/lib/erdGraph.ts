@@ -353,6 +353,8 @@ export function buildErdGraph(
       position: laidOut?.x != null && laidOut?.y != null && Number.isFinite(laidOut.x) && Number.isFinite(laidOut.y)
         ? { x: laidOut.x - ERD_NODE_WIDTH / 2, y: laidOut.y - height / 2 }
         : { x: (index % 8) * (ERD_NODE_WIDTH + 64), y: Math.floor(index / 8) * 340 },
+      initialWidth: ERD_NODE_WIDTH,
+      initialHeight: height,
       sourcePosition: erdHandlePosition(options.direction, 'source'),
       targetPosition: erdHandlePosition(options.direction, 'target'),
       data: {

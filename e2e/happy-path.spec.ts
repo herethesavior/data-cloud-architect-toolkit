@@ -2118,6 +2118,18 @@ test('minimap node click jumps to that object in ERD and Lineage', async ({ page
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
   const erdRects = page.locator('.erd-minimap .react-flow__minimap-node');
   await expect(erdRects).toHaveCount(17);
+  // Components must read inside the minimap itself, not only in the viewport
+  // cut-out: every node rect is sized, and the viewport mask is translucent
+  // so nodes outside the current viewport show through (dimmed).
+  const erdRectSizes = await erdRects.evaluateAll((rects) => rects.map((rect) => ({
+    width: rect.getAttribute('width'),
+    height: rect.getAttribute('height'),
+  })));
+  expect(erdRectSizes.every((size) => Number(size.width) > 0 && Number(size.height) > 0)).toBe(true);
+  const erdMaskFill = await page.locator('.erd-minimap .react-flow__minimap-mask').evaluate(
+    (mask) => getComputedStyle(mask).fill,
+  );
+  expect(erdMaskFill).toMatch(/^rgba\([^)]*,\s*0\.\d+\)$/);
   await erdRects.first().dispatchEvent('click');
   await expect(page.getByText('Select an object in the diagram to inspect it.')).toHaveCount(0);
 
@@ -2125,8 +2137,45 @@ test('minimap node click jumps to that object in ERD and Lineage', async ({ page
   await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(51);
   const lineageRects = page.locator('.lineage-minimap .react-flow__minimap-node');
   await expect(lineageRects).toHaveCount(51);
+  const lineageMaskFill = await page.locator('.lineage-minimap .react-flow__minimap-mask').evaluate(
+    (mask) => getComputedStyle(mask).fill,
+  );
+  expect(lineageMaskFill).toMatch(/^rgba\([^)]*,\s*0\.\d+\)$/);
   await lineageRects.first().dispatchEvent('click');
   await expect(page.getByText('Select a step or link in the canvas to inspect it.')).toHaveCount(0);
+});
+
+test('transform visual definition steps never overlap and arrows have room', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Transform Explorer' }).click();
+  const rows = page.getByRole('table', { name: 'Data Transform Explorer results' });
+  await rows.getByRole('button', { name: 'Details', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Normalize Contacts' });
+  await drawer.getByRole('tab', { name: 'Visual Definition' }).click();
+
+  const steps = drawer.locator('.react-flow__node-transformStep');
+  await expect(steps).toHaveCount(3);
+  await expect(drawer.locator('.react-flow__edge')).toHaveCount(2);
+
+  // Poll until the canvas settles (fitView runs after mount): boxes measured
+  // mid-animation can report transient positions that are not the layout.
+  await expect.poll(async () => steps.evaluateAll((elements) => {
+    const boxes = elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    });
+    if (boxes.some((box) => box.width <= 0 || box.height <= 0)) return false;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const overlapX = a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1;
+        const overlapY = a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
+        if (overlapX && overlapY) return false;
+      }
+    }
+    return true;
+  }), { timeout: 10_000 }).toBe(true);
 });
 
 test('Data Lineage guard asks to narrow the view when core steps alone exceed the draw limit', async ({ page }) => {

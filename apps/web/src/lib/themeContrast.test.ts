@@ -85,4 +85,19 @@ describe('theme token contrast (WCAG AA)', () => {
       expect(ratio, `${theme}: ${foreground} on ${background}`).toBeGreaterThanOrEqual(3);
     }
   });
+
+  it.each(['@theme {', "html[data-theme='dark'] {", "html[data-theme='dark'][data-palette='midnight'] {"])(
+    'minimap mask in %s is translucent so off-viewport nodes stay visible',
+    (selector) => {
+      const start = css.indexOf(selector);
+      expect(start, `theme block not found: ${selector}`).toBeGreaterThanOrEqual(0);
+      const open = css.indexOf('{', start);
+      const close = css.indexOf('}', open);
+      const match = css.slice(open + 1, close).match(/--color-minimap-mask:\s*rgba\(\d+,\s*\d+,\s*\d+,\s*([0-9.]+)\)/);
+      expect(match, `${selector} must define --color-minimap-mask`).not.toBeNull();
+      const alpha = Number(match![1]);
+      expect(alpha).toBeGreaterThan(0);
+      expect(alpha).toBeLessThan(1);
+    },
+  );
 });
