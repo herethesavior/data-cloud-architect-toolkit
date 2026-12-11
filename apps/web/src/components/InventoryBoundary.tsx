@@ -171,10 +171,10 @@ function InventoryRefreshSkeleton({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="label-xs">Inventory refresh</p>
-          <h3 className="mt-1 flex items-center gap-2 text-base font-semibold text-ink">
+          <h1 className="mt-1 flex items-center gap-2 text-base font-semibold text-ink">
             <Icon name="refresh" size={17} className="animate-spin text-brand" />
             Updating {scopeLabel}...
-          </h3>
+          </h1>
           <p className="mt-1 text-sm text-ink-soft">
             {scoped
               ? 'Other families stay as they are. Previous results return when the refresh finishes.'

@@ -35,7 +35,7 @@ export function DiscoveryProgress({ stages, label = 'Discovering your Data 360 i
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="label-xs">Automatic inventory load</p>
-          <h3 className="mt-1 text-base font-semibold text-ink">{label}</h3>
+          <h1 className="mt-1 text-base font-semibold text-ink">{label}</h1>
         </div>
         <Badge tone="brand" dot>Discovering</Badge>
       </div>

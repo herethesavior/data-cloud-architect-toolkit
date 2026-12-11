@@ -167,9 +167,9 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                           </Badge>
                           <Icon name="layers" size={18} className="text-brand" />
                         </div>
-                        <h3 className="mt-4 text-base font-semibold tracking-tight text-ink">
+                        <h2 className="mt-4 text-base font-semibold tracking-tight text-ink">
                           {space.label ?? space.apiName}
-                        </h3>
+                        </h2>
                         <p className="mono mt-1 text-ink-soft">{space.apiName}</p>
                         <p className="mt-3 min-h-10 text-sm text-ink-soft">
                           {space.description ?? 'No description was provided by the source metadata.'}

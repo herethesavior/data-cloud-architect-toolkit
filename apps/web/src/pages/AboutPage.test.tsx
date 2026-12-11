@@ -34,7 +34,7 @@ describe('AboutPage', () => {
   it('presents the product story as readable chapters with a jump index', () => {
     render(<AboutPage onNavigate={vi.fn()} />);
 
-    expect(screen.getByRole('heading', { name: 'About DCAT', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'About DCAT', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('Scroll through the story below, or open the full-screen deck.')).toBeInTheDocument();
     const chapterNav = screen.getByRole('navigation', { name: 'Chapters' });
     expect(chapterNav).toBeInTheDocument();

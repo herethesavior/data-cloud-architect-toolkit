@@ -249,14 +249,14 @@ test('menu links use real paths and browser history restores the right view', as
 
   await page.goBack();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
 
   await page.goForward();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/dlos');
   await expect(page.locator('h1')).toHaveText('DLO Explorer');
 
   await page.goto('/does-not-exist');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await expect.poll(() => new URL(page.url()).pathname).toBe('/');
 
   // Legacy `#page` bookmarks are accepted once and normalized to a real path.
@@ -486,7 +486,7 @@ test('switching demo to live keeps the header height stable and freshness in a c
   await expect(page.getByText('Sample inventory')).toBeVisible();
 
   const header = page.locator('header');
-  const titleBlock = header.locator('h1').locator('..');
+  const titleBlock = header.locator('.app-header-identity [title]').locator('..');
   const titleHeight = () => titleBlock.evaluate((element) => element.getBoundingClientRect().height);
   const demoTitleHeight = await titleHeight();
   await expect(header.getByText(/^Updated /)).toHaveCount(0);
@@ -945,7 +945,7 @@ test('switching live orgs replaces cached metadata instead of showing the previo
   await page.getByLabel('Selected organization').selectOption('sandbox-org');
 
   // Selecting an org returns to the Dashboard to establish the new context.
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await expect(page.locator('header').getByText('LIVE · SANDBOX', { exact: true })).toBeVisible();
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'DLO Explorer' }).click();
   await expect(rows.getByText('Sandbox Account')).toBeVisible();
@@ -2266,7 +2266,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await page.locator('header').getByRole('link', { name: 'Help' }).click();
 
   await expect(page.locator('h1')).toHaveText('Help');
-  await expect(page.getByRole('heading', { name: 'Help & documentation' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quick answers' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Start here' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('What do I need to get started?')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Data Lineage Explorer' })).toBeVisible();
@@ -2490,7 +2490,7 @@ test('header stays compact and groups workspace controls', async ({ page }) => {
   await expect(header.getByText('DEMO DATA', { exact: true })).toBeVisible();
   await expect(header.getByRole('button', { name: 'Open org connection details' })).toHaveCount(0);
   await expect(header.getByRole('link', { name: 'Help' })).toContainText('Help');
-  await expect(header.locator('h1')).toHaveAttribute('title', 'Dashboard');
+  await expect(header.locator('.app-header-identity [title]')).toHaveAttribute('title', 'Dashboard');
   await expect(header.getByRole('link', { name: 'DCAT home' })).toBeHidden();
   await expect(page.locator('#desktop-sidebar').getByRole('link', { name: 'DCAT home' })).toHaveAttribute('href', '/');
 
@@ -2551,8 +2551,8 @@ test('brand mark is transparent and the header adapts across screen sizes', asyn
 
   await page.setViewportSize({ width: 768, height: 900 });
   await page.goto('/change-impact');
-  await expect(header.locator('h1')).toHaveText('Change Impact Analyzer');
-  const titleFits = await header.locator('h1').evaluate((element) => element.scrollWidth <= element.clientWidth);
+  await expect(header.locator('.app-header-identity [title]')).toHaveText('Change Impact Analyzer');
+  const titleFits = await header.locator('.app-header-identity [title]').evaluate((element) => element.scrollWidth <= element.clientWidth);
   expect(titleFits).toBe(true);
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -2732,7 +2732,7 @@ test('every screen fits a phone viewport', async ({ page }) => {
   ]) {
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name }).click();
-    await expect(page.locator('h1')).toHaveText(name);
+    await expect(page.locator('h1')).toHaveText(name === 'Dashboard' ? /Your Data 360 model/ : name);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
@@ -2746,7 +2746,7 @@ test('about page shows the story and a stable, navigable full-screen deck', asyn
 
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'About DCAT' }).click();
   await expect(page.locator('h1')).toHaveText('About DCAT');
-  await expect(page.getByRole('heading', { name: 'About DCAT', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'About DCAT', level: 1 })).toBeVisible();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/about');
   await expect(page.getByRole('navigation', { name: 'Chapters' }).getByRole('button')).toHaveCount(14);
   await expect(page.getByRole('navigation', { name: 'Chapters' }).getByRole('button', { name: /07 Handover/ })).toBeVisible();
@@ -3333,7 +3333,7 @@ test('browser history during a live org switch keeps the selected context', asyn
   const rows = page.getByRole('table', { name: 'DLO Explorer results' });
   await expect(rows.getByText('Production Account')).toBeVisible();
   await page.getByLabel('Selected organization').selectOption('sandbox-org');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
 
   await page.goBack();
   await expect(page.locator('h1')).toHaveText('DLO Explorer');
@@ -3341,7 +3341,7 @@ test('browser history during a live org switch keeps the selected context', asyn
   await expect(rows.getByText('Production Account')).toHaveCount(0);
 
   await page.goForward();
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await expect(page.getByText('Sandbox Account')).toHaveCount(0);
 });
 

@@ -108,7 +108,7 @@ test('dictionary CSV exports the visible fields, not the whole inventory', async
 test('palette data-space result lands on its Data Spaces card', async ({ page }) => {
   await mockDemo(page);
   await page.goto('/');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Search metadata' });
   await expect(palette).toBeVisible();
@@ -170,7 +170,7 @@ test('switching orgs in the header picker lands on the Dashboard', async ({ page
   await expect(page.locator('h1')).toHaveText('DLO Explorer');
   await page.getByLabel('Selected organization').selectOption('second-org');
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
 });
 
 test('stream target facts and data-space pagination keep clear separation', async ({ page }) => {
@@ -289,7 +289,7 @@ test('command palette reports loading during the first inventory load', async ({
 test('keyboard navigation moves focus to the page main region', async ({ page }) => {
   await mockDemo(page);
   await page.goto('/dashboard');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   const link = page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Spaces' });
   await link.focus();
   await page.keyboard.press('Enter');
@@ -398,7 +398,7 @@ test('sidebar destinations are reachable without a sliced group at 900px height'
   await mockDemo(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/dashboard');
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await expect.poll(async () => page.evaluate(() => {
     const container = document.querySelector('#desktop-sidebar .overflow-y-auto');
     const settings = Array.from(document.querySelectorAll('#desktop-sidebar a'))

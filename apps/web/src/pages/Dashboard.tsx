@@ -179,10 +179,10 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                       </Badge>
                       {freshness}
                     </div>
-                    <h2 className="mt-4 max-w-2xl text-[1.9rem] leading-[1.12] font-semibold tracking-[-0.02em] text-balance text-ink sm:text-[2.4rem]">
+                    <h1 className="mt-4 max-w-2xl text-[1.9rem] leading-[1.12] font-semibold tracking-[-0.02em] text-balance text-ink sm:text-[2.4rem]">
                       Your Data 360 model,{' '}
                       <span className="hero-title-accent">clearly mapped.</span>
-                    </h2>
+                    </h1>
                     <p className="mt-3 max-w-xl text-[15px] leading-[1.6] text-pretty text-ink-soft">
                       Trace data spaces through lake objects, model objects, and mappings — with provenance on every finding.
                     </p>

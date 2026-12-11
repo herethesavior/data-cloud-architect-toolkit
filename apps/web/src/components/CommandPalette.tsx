@@ -158,11 +158,11 @@ export function CommandPalette({
               <span className="mx-auto mb-3 grid size-10 place-items-center rounded-full bg-surface-alt text-ink-faint">
                 <Icon name="search" size={18} />
               </span>
-              <h3 id={emptyTitleId} className="font-semibold text-ink">
+              <h2 id={emptyTitleId} className="font-semibold text-ink">
                 {inventoryLoading && noInventory
                   ? 'Loading inventory…'
                   : noInventory ? 'No inventory available' : 'No matches in this inventory'}
-              </h3>
+              </h2>
               <p className="mx-auto mt-1 max-w-sm text-sm text-ink-soft">
                 {inventoryLoading && noInventory
                   ? 'Metadata is still loading for this org. Results appear as batches arrive.'

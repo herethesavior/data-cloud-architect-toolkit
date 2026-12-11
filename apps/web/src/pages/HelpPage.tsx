@@ -58,7 +58,7 @@ function PanelTitle({ icon, title, description }: { icon: IconName; title: strin
         <Icon name={icon} size={18} />
       </span>
       <div className="min-w-0">
-        <h3 className="text-base font-semibold text-ink">{title}</h3>
+        <h2 className="text-base font-semibold text-ink">{title}</h2>
         {description ? <p className="mt-1 max-w-3xl text-sm text-ink-soft">{description}</p> : null}
       </div>
     </div>
@@ -760,9 +760,9 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
           </Panel>
 
           <Panel className="border-warning/20 bg-warning-soft">
-            <h3 className="flex items-center gap-2 font-semibold text-ink">
+            <h2 className="flex items-center gap-2 font-semibold text-ink">
               <Icon name="warning" size={17} className="text-warning" /> Limits to know
-            </h3>
+            </h2>
             <p className="mt-2 max-w-3xl text-sm text-ink-soft">
               Operational controls such as audit logging and a formal retention policy are not part of this release.
               Add them before using the hosted edition for regulated data. Report security issues privately through the
@@ -797,7 +797,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
               <div className="mt-4 space-y-5">
                 {matchedGroups.map((group) => (
                   <section key={group.title}>
-                    <h4 className="label-xs">{group.title}</h4>
+                    <h3 className="label-xs">{group.title}</h3>
                     <dl className="mt-2 grid gap-x-8 gap-y-4 md:grid-cols-2">
                       {group.terms.map((entry) => (
                         <div key={entry.term} className="border-l-2 border-line pl-3">
@@ -836,7 +836,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
               </span>
               <div className="min-w-0">
                 <p className="label-xs">Created by</p>
-                <h3 className="mt-1 text-lg font-semibold text-ink">Ryan Joshua Dela Cruz</h3>
+                <h2 className="mt-1 text-lg font-semibold text-ink">Ryan Joshua Dela Cruz</h2>
                 <p className="mt-0.5 text-sm font-medium text-brand">Technical Architect at Salesforce</p>
               </div>
             </div>
@@ -861,7 +861,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
           </Panel>
 
           <Panel>
-            <h3 className="text-lg font-semibold text-ink">Get in touch</h3>
+            <h2 className="text-lg font-semibold text-ink">Get in touch</h2>
             <p className="mt-1 text-sm text-ink-soft">
               Bug reports and feature requests are best tracked in the repository. For professional background, use
               LinkedIn. Both links open in a new tab.
@@ -893,7 +893,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
   return (
     <div className="space-y-5">
       <PageIntro
-        title="Help & documentation"
+        title="Help"
         description="Start with a quick answer, find the right explorer, then understand how DCAT labels evidence."
         meta={<Badge tone="brand" dot>Read-only · Local-first</Badge>}
       />

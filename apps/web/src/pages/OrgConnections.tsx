@@ -507,7 +507,7 @@ export function OrgConnections({
   return (
     <>
       <PageIntro
-        title="Connect an org"
+        title="Org Connections"
         description={demo
           ? 'Demo mode uses labelled sample data. Salesforce CLI, the bridge, and org connection are not needed.'
           : `Set up Salesforce CLI on ${bridgeComputer}, connect your Salesforce org, then read its inventory here.`}

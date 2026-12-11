@@ -686,7 +686,7 @@ test('hosted bridge pairs, connects an org, waits for every inventory family, an
   await page.getByLabel('Org alias').fill('prod-org');
   await page.getByRole('button', { name: 'Connect org' }).click();
 
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Dashboard' }).click();
   await expect(page.getByText('Live org metadata')).toBeVisible();
   await expect(page.getByTestId('inventory-progress')).toContainText('Loading inventory in batches');
@@ -775,7 +775,7 @@ test('hosted older bridge still loads core families and keeps optional families 
   await page.getByLabel('Org alias').fill('prod-org');
   await page.getByRole('button', { name: 'Connect org' }).click();
 
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   // The update prompt still shows for the older bridge.
   await expect(page.getByText(/update available|Update/i).first()).toBeVisible();
   // Core families loaded from the snapshot despite the old bridge.
@@ -1071,7 +1071,7 @@ test('hosted connect detects a sandbox from its Salesforce instance URL', async 
   await page.getByLabel(/Sandbox instance URL/).fill('https://acme--uat.sandbox.my.salesforce.com');
   await page.getByRole('button', { name: 'Connect org' }).click();
 
-  await expect(page.locator('h1')).toHaveText('Dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Org Connections' }).click();
 
   const row = page.getByRole('row', { name: /uat-org/ });
