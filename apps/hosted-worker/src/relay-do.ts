@@ -16,6 +16,7 @@ import {
   type RelayTask,
 } from '@dcat/core';
 import { constantTimeEquals, tokenFingerprint } from './crypto.ts';
+import { sanitizeExternalText } from './errors.ts';
 
 /** Long-poll window. Short enough for fast pickup, long enough to avoid idle request churn. */
 export const RELAY_LONG_POLL_MS = 20_000;
@@ -88,6 +89,43 @@ function parseCompatibility(value: unknown): ApiVersionStatus | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** Bridge-supplied text is bounded and redacted at ingestion, never rejected for size. */
+function boundCli(cli: CliStatus): CliStatus {
+  return {
+    ...cli,
+    version: cli.version?.slice(0, 64) ?? null,
+    error: cli.error ? sanitizeExternalText(cli.error) : cli.error,
+  };
+}
+
+function boundCompatibility(compatibility: ApiVersionStatus): ApiVersionStatus {
+  return {
+    ...compatibility,
+    supported: compatibility.supported.slice(0, 128).map((version) => version.slice(0, 64)),
+  };
+}
+
+function sanitizeResponse(response: RelayResponse): RelayResponse {
+  if (response.ok) return response;
+  return {
+    ...response,
+    error: {
+      code: response.error.code.slice(0, 64),
+      message: sanitizeExternalText(response.error.message),
+    },
+  };
+}
+
+export interface RelayCoreHooks {
+  /** Schedule the DO alarm (runtime shell wires this to storage.setAlarm). */
+  scheduleAlarm?: (timestamp: number) => void;
+}
+
+/** Claimed pairing redemptions expire quickly; the claim only covers init+save. */
+const PAIR_CLAIM_TTL_MS = 120_000;
+/** Never-initialized objects (bogus tokens) are wiped after a day. */
+const UNINITIALIZED_CLEANUP_MS = 24 * 60 * 60_000;
+
 /**
  * All hot relay state lives in one SQLite-backed Durable Object per agent token.
  * This class is deliberately free of Durable Object globals so the logic can be
@@ -97,8 +135,48 @@ export class RelayDurableObjectCore {
   private readonly waiters = new Set<() => void>();
   private readonly requestWaiters = new Map<string, Set<() => void>>();
 
-  constructor(private readonly sql: SqlStorageLike) {
+  constructor(
+    private readonly sql: SqlStorageLike,
+    private readonly hooks: RelayCoreHooks = {},
+  ) {
     this.ensureSchema();
+    if (!this.hooks.scheduleAlarm) return;
+    if (this.getMeta('session_id') === null && this.getMeta('claim_fingerprint') === null) {
+      this.hooks.scheduleAlarm(Date.now() + UNINITIALIZED_CLEANUP_MS);
+      return;
+    }
+    // Objects created before alarms existed have an expiry on record but no
+    // alarm pending; schedule theirs on first instantiation after deploy.
+    const expiresAt = this.getMetaNumber('session_expires_at') ?? this.getMetaNumber('claim_expires_at');
+    if (expiresAt !== null) this.hooks.scheduleAlarm(expiresAt);
+  }
+
+  /**
+   * Alarm handler: wipe expired sessions and never-initialized objects so
+   * abandoned pairings and bogus-token objects do not accumulate forever.
+   * Returns the next alarm timestamp, or null when no alarm remains.
+   */
+  alarm(): number | null {
+    const now = Date.now();
+    if (this.getMeta('session_id') !== null) {
+      const expiresAt = this.getMetaNumber('session_expires_at');
+      if (expiresAt !== null && now >= expiresAt) {
+        this.wipe();
+        return null;
+      }
+      return expiresAt;
+    }
+    const claimExpiresAt = this.getMetaNumber('claim_expires_at');
+    if (claimExpiresAt === null || now >= claimExpiresAt) {
+      this.wipe();
+      return null;
+    }
+    return claimExpiresAt;
+  }
+
+  private wipe(): void {
+    this.sql.exec('DELETE FROM relay_meta');
+    this.sql.exec('DELETE FROM current_request');
   }
 
   private ensureSchema(): void {
@@ -143,6 +221,7 @@ export class RelayDurableObjectCore {
     }
     this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'chunk_count');
     this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'chunk_index');
+    this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'chunked_completed_count');
   }
 
   private async authorized(body: Record<string, unknown>): Promise<string | null> {
@@ -219,9 +298,25 @@ export class RelayDurableObjectCore {
       };
     }
     if (request.response) {
-      return request.response.ok
-        ? { id: request.id, status: 'completed', result: request.response.result, error: null }
-        : { id: request.id, status: 'failed', result: null, error: request.response.error };
+      if (!request.response.ok) {
+        return { id: request.id, status: 'failed', result: null, error: request.response.error };
+      }
+      // A chunk-promoted completion stored only the last chunk as the plain
+      // response; keep reporting the chunked completion so a re-read after a
+      // lost final acknowledgement is not mistaken for a complete result.
+      const completedChunks = this.getMetaNumber('chunked_completed_count');
+      return completedChunks !== null
+        ? {
+          id: request.id,
+          status: 'completed',
+          result: request.response.result,
+          error: null,
+          chunked: true,
+          hasMore: false,
+          chunkIndex: completedChunks - 1,
+          chunkCount: completedChunks,
+        }
+        : { id: request.id, status: 'completed', result: request.response.result, error: null };
     }
     // An expired request must not be kept alive by undelivered chunks: that
     // would hold the single relay slot and block every later operation.
@@ -280,10 +375,20 @@ export class RelayDurableObjectCore {
         };
       }
       this.clearChunks();
+      this.setMeta('chunked_completed_count', String(count));
       this.sql.exec('UPDATE current_request SET response = ?, responded_at = ? WHERE slot = 1',
         JSON.stringify({ id: request.id, ok: true, result }), now);
       this.wakeRequestWaiters(request.id);
-      return { id: request.id, status: 'completed', result, error: null, chunked: true, hasMore: false };
+      return {
+        id: request.id,
+        status: 'completed',
+        result,
+        error: null,
+        chunked: true,
+        hasMore: false,
+        chunkIndex: count - 1,
+        chunkCount: count,
+      };
     }
 
     const raw = this.getMeta(`chunk_${index}`);
@@ -373,12 +478,14 @@ export class RelayDurableObjectCore {
 
   private updateAgent(body: Record<string, unknown>, now: number): void {
     const cli = parseCli(body.cli);
-    if (cli && JSON.stringify(cli) !== this.getMeta('cli')) {
-      this.setMeta('cli', JSON.stringify(cli));
+    const boundedCli = cli ? boundCli(cli) : null;
+    if (boundedCli && JSON.stringify(boundedCli) !== this.getMeta('cli')) {
+      this.setMeta('cli', JSON.stringify(boundedCli));
     }
     const compatibility = parseCompatibility(body.compatibility);
-    if (compatibility && JSON.stringify(compatibility) !== this.getMeta('compatibility')) {
-      this.setMeta('compatibility', JSON.stringify(compatibility));
+    const boundedCompatibility = compatibility ? boundCompatibility(compatibility) : null;
+    if (boundedCompatibility && JSON.stringify(boundedCompatibility) !== this.getMeta('compatibility')) {
+      this.setMeta('compatibility', JSON.stringify(boundedCompatibility));
     }
     const version = typeof body.version === 'string' ? body.version.slice(0, 64) : null;
     if (version && version !== this.getMeta('agent_version')) {
@@ -413,12 +520,14 @@ export class RelayDurableObjectCore {
       this.setMeta('session_expires_at', String(body.expiresAt));
     }
     this.setMeta('revoked', '0');
-    const cli = parseCli(body.cli) ?? emptyCli();
+    const cli = boundCli(parseCli(body.cli) ?? emptyCli());
     this.setMeta('cli', JSON.stringify(cli));
     const compatibility = parseCompatibility(body.compatibility);
     if (compatibility) {
-      this.setMeta('compatibility', JSON.stringify(compatibility));
+      this.setMeta('compatibility', JSON.stringify(boundCompatibility(compatibility)));
     }
+    const sessionExpiresAt = this.getMetaNumber('session_expires_at');
+    if (sessionExpiresAt !== null) this.hooks.scheduleAlarm?.(sessionExpiresAt);
     if (typeof body.agentVersion === 'string') {
       this.setMeta('agent_version', body.agentVersion.slice(0, 64));
     }
@@ -511,15 +620,20 @@ export class RelayDurableObjectCore {
     // proof it is alive. Refresh now so the next request is not falsely stale.
     this.markSeen(Date.now(), true);
     this.noteBridgeActivity();
-    const response = relayResponseSchema.safeParse(body.response);
-    if (!response.success) {
+    const parsed = relayResponseSchema.safeParse(body.response);
+    if (!parsed.success) {
       return error('INVALID_ARGUMENT', 'The bridge response is not valid.', 400);
     }
+    const response = { success: true as const, data: sanitizeResponse(parsed.data) };
     const request = this.readRequest();
     if (!request || request.id !== response.data.id) {
       return error('NOT_FOUND', 'The bridge response does not match a pending request.', 404);
     }
     if (request.response) return json({ ok: true });
+    // A retried respond for an already-chunked result is a duplicate
+    // delivery, not new work: resetting chunk_count/chunk_index here would
+    // restart delivery the browser is already acknowledging through.
+    if (this.getMetaNumber('chunk_count') !== null) return json({ ok: true });
     const bytes = new TextEncoder().encode(JSON.stringify(response.data)).byteLength;
     if (bytes > MAX_RELAY_RESPONSE_BYTES && response.data.ok) {
       // Inventories are safe to split by row. Keeping every chunk under the cap
@@ -723,6 +837,39 @@ export class RelayDurableObjectCore {
     return json({ paired: false });
   }
 
+  /**
+   * Atomic pairing-code claim, serialized by this DO (one object per code):
+   * the check-and-set below has no await between read and write, so exactly
+   * one concurrent redemption wins. The claimant is the Worker itself; the
+   * fingerprint is the SHA-256 of the agent token it is about to init.
+   */
+  async claim(body: Record<string, unknown>): Promise<Response> {
+    const fingerprint = body.fingerprint;
+    if (typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint)) {
+      return error('INVALID_ARGUMENT', 'Invalid pairing claim.', 400);
+    }
+    const now = Date.now();
+    const existing = this.getMeta('claim_fingerprint');
+    const existingExpiry = this.getMetaNumber('claim_expires_at');
+    if (existing && existing !== fingerprint && existingExpiry !== null && existingExpiry > now) {
+      return error('PAIRING_IN_PROGRESS', 'This pairing code is already being redeemed.', 409);
+    }
+    const expiresAt = now + PAIR_CLAIM_TTL_MS;
+    this.setMeta('claim_fingerprint', fingerprint);
+    this.setMeta('claim_expires_at', String(expiresAt));
+    this.hooks.scheduleAlarm?.(expiresAt);
+    return json({ claimed: true });
+  }
+
+  async releaseClaim(body: Record<string, unknown>): Promise<Response> {
+    const fingerprint = body.fingerprint;
+    if (typeof fingerprint === 'string' && fingerprint === this.getMeta('claim_fingerprint')) {
+      this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'claim_fingerprint');
+      this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'claim_expires_at');
+    }
+    return json({ released: true });
+  }
+
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (request.method !== 'POST') return error('NOT_FOUND', 'Unknown relay operation.', 404);
@@ -740,6 +887,8 @@ export class RelayDurableObjectCore {
       case '/cancel': return this.cancel(body);
       case '/cancelled': return this.cancelled(body);
       case '/unpair': return this.unpair(body);
+      case '/claim': return this.claim(body);
+      case '/release-claim': return this.releaseClaim(body);
       default: return error('NOT_FOUND', 'Unknown relay operation.', 404);
     }
   }

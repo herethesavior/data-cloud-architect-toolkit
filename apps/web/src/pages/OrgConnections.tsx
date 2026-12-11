@@ -9,6 +9,7 @@ import {
   preserveBridgeRepairFlag,
   refreshBridgeDiagnostics,
 } from '../lib/bridgeStatus.ts';
+import { isHosted } from '../lib/hosted.ts';
 import { orgsQueryOptions } from '../lib/queryPersistence.ts';
 import { describeError, sanitizeDetail } from '../lib/userError.ts';
 import { invalidateBridgeState, orgsQueryKey } from '../lib/workspace.ts';
@@ -100,7 +101,8 @@ interface SetupNotice {
 }
 
 /** One state-appropriate card: never stack competing update and recovery steps. */
-function setupNotice(status: BridgeStatus): SetupNotice | null {
+function setupNotice(status: BridgeStatus, hosted: boolean): SetupNotice | null {
+  const bridgeComputer = hosted ? 'the computer running the bridge' : 'this computer';
   if (!status.paired) return null;
   if (status.relay === 'unavailable') {
     return {
@@ -124,8 +126,8 @@ function setupNotice(status: BridgeStatus): SetupNotice | null {
       tone: 'warning',
       title: 'The bridge stopped responding.',
       lines: [status.canRepairPairing
-        ? 'Restart it on this computer with the command below. If it still does not reconnect, create a fresh pairing code.'
-        : 'Restart it on this computer with the command below.'],
+        ? `Restart it on ${bridgeComputer} with the command below. If it still does not reconnect, create a fresh pairing code.`
+        : `Restart it on ${bridgeComputer} with the command below.`],
       command: bridgeStartCommand,
       copyLabel: 'Copy start command',
       repair: status.canRepairPairing,
@@ -135,7 +137,7 @@ function setupNotice(status: BridgeStatus): SetupNotice | null {
     return {
       tone: 'warning',
       title: 'Bridge paired. Waiting for its first check-in.',
-      lines: ['Keep this command running on this computer:'],
+      lines: [`Keep this command running on ${bridgeComputer}:`],
       command: bridgeStartCommand,
       copyLabel: 'Copy start command',
       repair: status.canRepairPairing,
@@ -165,6 +167,8 @@ export function OrgConnections({
 }: OrgConnectionsProps) {
   const queryClient = useQueryClient();
   const demo = mode === 'demo';
+  const hosted = isHosted();
+  const bridgeComputer = hosted ? 'the computer running the bridge' : 'this computer';
   const [newAlias, setNewAlias] = useState('my-data360-org');
   const [instanceUrl, setInstanceUrl] = useState('');
   const [loginBrowser, setLoginBrowser] = useState<'' | 'chrome' | 'edge' | 'firefox'>('');
@@ -328,7 +332,7 @@ export function OrgConnections({
   const setupState = setupLabel(status, cliInstalled, bridgeStatusQuery.isError);
   const bridgeOffline = Boolean(status?.paired)
     && (status?.relay === 'stale' || status?.relay === 'unavailable' || status?.relay === 'waiting');
-  const notice = status && !demo ? setupNotice(status) : null;
+  const notice = status && !demo ? setupNotice(status, isHosted()) : null;
   // The session mode is authoritative; a cached bridge payload can briefly
   // describe the previous mode after a switch.
   const liveMode = mode === 'live';
@@ -480,7 +484,7 @@ export function OrgConnections({
         title="Connect an org"
         description={demo
           ? 'Demo mode uses labelled sample data. Salesforce CLI, the bridge, and org connection are not needed.'
-          : 'Set up Salesforce CLI on this computer, connect your Salesforce org, then read its inventory here.'}
+          : `Set up Salesforce CLI on ${bridgeComputer}, connect your Salesforce org, then read its inventory here.`}
         meta={
           <Badge tone={demo ? 'neutral' : 'brand'} dot>
             {demo ? 'Demo mode' : 'Live mode'}
@@ -494,7 +498,7 @@ export function OrgConnections({
           title="Set up SF CLI"
           description={demo
             ? 'Not needed in demo mode. Sample metadata is already available.'
-            : 'DCAT uses the Salesforce CLI on this computer. Your credentials never leave it.'}
+            : `DCAT uses the Salesforce CLI on ${bridgeComputer}. Your credentials never leave it.`}
           badge={demo
             ? <Badge tone="neutral" dot>Not needed in demo</Badge>
             : <>
@@ -720,9 +724,11 @@ export function OrgConnections({
 
           {connectOrg.isPending ? (
             <div className="mt-3 rounded-lg border border-line bg-surface-alt px-4 py-3 text-sm text-ink-soft" role="status">
-              <p>Salesforce CLI is opening a browser window on this computer. Complete the login there; DCAT receives only the org alias.</p>
+              <p>Salesforce CLI is opening a browser window on {bridgeComputer}. Complete the login there; DCAT receives only the org alias.</p>
               <p className="mt-1 text-xs">
-                Keep the terminal running DCAT open. If no login window appears within a few seconds, copy the command below and run it in a terminal.
+                {hosted
+                  ? 'Keep the bridge terminal open on that computer. If no login window appears within a few seconds, copy the command below and run it in a terminal there.'
+                  : 'Keep the terminal running DCAT open. If no login window appears within a few seconds, copy the command below and run it in a terminal.'}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <code className="mono min-w-0 flex-1 overflow-x-auto text-xs text-ink">{loginCommand}</code>

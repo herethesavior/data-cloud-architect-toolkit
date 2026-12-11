@@ -1450,6 +1450,12 @@ test('ERD selection does not resurrect after a guard search excludes and restore
   await page.getByRole('button', { name: 'DLO only' }).click();
   await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
 
+  // A search matching more than the limit still leaves the guard up; the
+  // status must report the matches instead of claiming none exist.
+  await page.getByLabel('Find an object or field').fill('Guard_DLO');
+  await expect(page.getByText(/180 matching objects, but still too many to draw/)).toBeVisible();
+  await expect(page.getByText(/No objects or fields match/)).toHaveCount(0);
+
   await page.getByLabel('Find an object or field').fill('Guard_DLO_001');
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(1);
   await page.locator('.react-flow__node-erdObject').first().click();
@@ -1968,6 +1974,13 @@ test('Data Lineage guard asks to narrow the view when core steps alone exceed th
   await page.goto('/lineage');
   await expect(page.getByText(/220 steps is too many to draw at once/)).toBeVisible();
   await expect(page.locator('.react-flow__node-lineageStep')).toHaveCount(0);
+
+  // A Find matching more than the limit still leaves the guard up; the status
+  // must report the matches instead of claiming none exist.
+  await page.getByLabel('Find a step in the lineage').fill('Bulk_DLO');
+  await expect(page.getByText(/220 matching steps, but still too many to draw/)).toBeVisible();
+  await expect(page.getByText(/No steps match/)).toHaveCount(0);
+  await page.getByLabel('Find a step in the lineage').fill('');
 
   // Narrowing by API-name pattern inside the guard draws only the matches:
   // Bulk_DLO_2, Bulk_DLO_20..29, and Bulk_DLO_200..219.

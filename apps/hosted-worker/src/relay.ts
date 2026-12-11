@@ -21,7 +21,7 @@ import {
 import { randomToken, tokenFingerprint } from './crypto.ts';
 import { sendError, sendRouteError } from './errors.ts';
 import type { RelayAgentSnapshot } from './relay-do.ts';
-import { hasValidCsrf, loadSession, resolveSession, saveSession, sessionTtl } from './session.ts';
+import { hasValidCsrf, loadSession, reloadSession, resolveSession, saveSession, sessionTtl } from './session.ts';
 import type { Env, SessionRecord } from './types.ts';
 
 export const RELAY_VERSION = '0.1.0';
@@ -50,7 +50,7 @@ async function fetchLatestBridgeVersion(fetchFn: NpmFetch): Promise<string | nul
       return cachedNpmVersion?.version ?? null;
     }
     const payload = (await response.json()) as { version?: unknown };
-    if (typeof payload.version !== 'string' || !/^\d+\.\d+\.\d+/.test(payload.version)) {
+    if (typeof payload.version !== 'string' || !/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(payload.version.trim())) {
       npmFailureAt = Date.now();
       return cachedNpmVersion?.version ?? null;
     }
@@ -89,9 +89,18 @@ export function resetNpmVersionCache(): void {
   npmFailureAt = 0;
 }
 
-function parseVersion(value: string | null | undefined): number[] | null {
-  const match = value?.match(/^(\d+)\.(\d+)\.(\d+)/);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+interface ParsedVersion {
+  core: [number, number, number];
+  prerelease: string[] | null;
+}
+
+function parseVersion(value: string | null | undefined): ParsedVersion | null {
+  const match = value?.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
+  if (!match) return null;
+  return {
+    core: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] ? match[4].split('.') : null,
+  };
 }
 
 function compareVersions(left: string | null | undefined, right: string | null | undefined): number {
@@ -99,8 +108,26 @@ function compareVersions(left: string | null | undefined, right: string | null |
   const rightParts = parseVersion(right);
   if (!leftParts || !rightParts) return Number.NaN;
   for (let index = 0; index < 3; index += 1) {
-    if (leftParts[index]! > rightParts[index]!) return 1;
-    if (leftParts[index]! < rightParts[index]!) return -1;
+    if (leftParts.core[index]! > rightParts.core[index]!) return 1;
+    if (leftParts.core[index]! < rightParts.core[index]!) return -1;
+  }
+  // A release outranks every prerelease of the same core version.
+  if (leftParts.prerelease === null && rightParts.prerelease === null) return 0;
+  if (leftParts.prerelease === null) return 1;
+  if (rightParts.prerelease === null) return -1;
+  const length = Math.max(leftParts.prerelease.length, rightParts.prerelease.length);
+  for (let index = 0; index < length; index += 1) {
+    const leftId = leftParts.prerelease[index];
+    const rightId = rightParts.prerelease[index];
+    if (leftId === undefined) return -1;
+    if (rightId === undefined) return 1;
+    if (leftId === rightId) continue;
+    const leftNumeric = /^\d+$/.test(leftId) ? Number(leftId) : null;
+    const rightNumeric = /^\d+$/.test(rightId) ? Number(rightId) : null;
+    if (leftNumeric !== null && rightNumeric !== null) return leftNumeric > rightNumeric ? 1 : -1;
+    if (leftNumeric !== null) return -1;
+    if (rightNumeric !== null) return 1;
+    return leftId > rightId ? 1 : -1;
   }
   return 0;
 }
@@ -194,6 +221,38 @@ async function relayFetch(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   }));
+}
+
+/** Fetch a relay DO by explicit object name (pairing-claim objects are named by code, not token). */
+async function relayNameFetch(
+  env: Env,
+  name: string,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const stub = env.RELAY_DO.get(env.RELAY_DO.idFromName(name));
+  return stub.fetch(new Request(`${RELAY_DO_ORIGIN}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }));
+}
+
+/**
+ * Claim a pairing code in its dedicated DO before initializing the token DO:
+ * KV cannot atomically consume a code, so two concurrent redemptions would
+ * otherwise both pass validation and mint two live agent tokens.
+ */
+async function claimPairing(env: Env, code: string, fingerprint: string): Promise<Response> {
+  return relayNameFetch(env, `pairclaim:${code}`, '/claim', { fingerprint });
+}
+
+async function releasePairingClaim(env: Env, code: string, fingerprint: string): Promise<void> {
+  try {
+    await relayNameFetch(env, `pairclaim:${code}`, '/release-claim', { fingerprint });
+  } catch {
+    // Best-effort: the claim expires on its own within two minutes.
+  }
 }
 
 async function relayJson<T>(
@@ -309,8 +368,10 @@ async function revokeAgentToken(env: Env, session: SessionRecord): Promise<void>
   if (!token) return;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      await relayFetch(env, token, '/unpair', { agentToken: token, sessionId: session.id });
-      return;
+      const response = await relayFetch(env, token, '/unpair', { agentToken: token, sessionId: session.id });
+      // A resolved 401 means the DO does not know this token (already gone);
+      // any other non-OK is a revocation that did not happen and is retried.
+      if (response.ok || response.status === 401) return;
     } catch {
       // Fall through to the next attempt; the browser session is reset
       // regardless once attempts are exhausted.
@@ -480,10 +541,11 @@ export function relayRoutes() {
 
   app.post('/api/relay/pairing', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!hasValidCsrf(context, session)) {
         return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
       }
+      let recoveredStalePairing = false;
       if (session.relay.agentToken) {
         const state = await pairingState(context.env, session);
         if (state === 'active') {
@@ -493,20 +555,32 @@ export function relayRoutes() {
         // as replaceable: revoke best-effort, clear the browser session, and
         // issue a fresh code so the user is never trapped with no setup command.
         await recoverUnpairedSession(context.env, session);
+        recoveredStalePairing = true;
       }
       const existing = pairingFor(session, originOf(context.req.url));
-      if (existing) return context.json(existing);
+      if (existing) {
+        // The session record and its KV key can diverge (a lost update, a
+        // failed save after key deletion, TTL skew). Never hand out a code
+        // that can no longer be redeemed: fall through to a fresh code.
+        const keyOwner = await context.env.DCAT_SESSIONS.get(`pairing:${existing.code}`, 'text');
+        if (keyOwner === session.id) return context.json(existing);
+      }
 
       const code = randomToken(9);
       const previousCode = session.relay.pairingCode;
-      session.relay.pairingCode = code;
-      session.relay.pairingExpiresAt = Date.now() + PAIRING_TTL_SECONDS * 1000;
+      const pairingExpiresAt = Date.now() + PAIRING_TTL_SECONDS * 1000;
       await context.env.DCAT_SESSIONS.put(`pairing:${code}`, session.id, {
         expirationTtl: PAIRING_TTL_SECONDS,
       });
-      if (previousCode) await context.env.DCAT_SESSIONS.delete(`pairing:${previousCode}`);
-      await saveSession(context, context.env, session);
-      return context.json(pairingFor(session, originOf(context.req.url)));
+      if (previousCode && previousCode !== code) await context.env.DCAT_SESSIONS.delete(`pairing:${previousCode}`);
+      const latest = await reloadSession(context.env, session);
+      // The recovery above only mutated the snapshot; re-apply it to the
+      // reloaded record so its stale token does not block the fresh code.
+      if (recoveredStalePairing) resetSessionRelay(latest);
+      latest.relay.pairingCode = code;
+      latest.relay.pairingExpiresAt = pairingExpiresAt;
+      await saveSession(context, context.env, latest);
+      return context.json(pairingFor(latest, originOf(context.req.url)));
     } catch (error) {
       return sendRouteError(context, error);
     }
@@ -527,12 +601,21 @@ export function relayRoutes() {
         await context.env.DCAT_SESSIONS.delete(`pairing:${parsed.data.code}`);
         return sendError(context, 400, 'INVALID_PAIRING_CODE', 'The pairing code is invalid or has expired.');
       }
+      // Capture the pairing fields before recovery: resetting a stale-token
+      // session clears them, which would make the validation below fail on
+      // the very code being redeemed (and delete its still-valid KV key).
+      const capturedPairing = {
+        pairingCode: session.relay.pairingCode,
+        pairingExpiresAt: session.relay.pairingExpiresAt,
+      };
       if (session.relay.agentToken) {
         const state = await pairingState(context.env, session);
         if (state === 'active') {
           return sendError(context, 409, 'BRIDGE_ALREADY_PAIRED', 'This browser is already paired with a bridge.');
         }
         await recoverUnpairedSession(context.env, session);
+        session.relay.pairingCode = capturedPairing.pairingCode;
+        session.relay.pairingExpiresAt = capturedPairing.pairingExpiresAt;
       }
       const { pairingCode, pairingExpiresAt } = session.relay;
       if (!pairingCode || pairingCode !== parsed.data.code || !pairingExpiresAt || pairingExpiresAt <= Date.now()) {
@@ -541,46 +624,66 @@ export function relayRoutes() {
       }
 
       const agentToken = randomToken(32);
-      const pairedAt = Date.now();
-      const agentVersion = parsed.data.version ?? null;
-      const cli = parseCli(parsed.data.cli) ?? emptyCli();
-      const compatibility = parseCompatibility(parsed.data.compatibility);
-      const initialized = await relayFetch(context.env, agentToken, '/init', {
-        agentToken,
-        sessionId: session.id,
-        pairedAt,
-        expiresAt: session.expiresAt ?? Date.now() + sessionTtl(context.env) * 1000,
-        agentVersion,
-        cli,
-        compatibility,
-      });
-      if (!initialized.ok) {
-        // Never leave a usable-looking command behind when the relay cannot
-        // initialize; the user must be able to retry without stale state.
-        await context.env.DCAT_SESSIONS.delete(`pairing:${parsed.data.code}`);
-        resetSessionRelay(session);
-        await saveSession(context, context.env, session);
+      const fingerprint = await tokenFingerprint(agentToken);
+      const claim = await claimPairing(context.env, parsed.data.code, fingerprint).catch(() => null);
+      if (claim?.status === 409) {
+        return sendError(context, 409, 'BRIDGE_ALREADY_PAIRED', 'This pairing code is already being redeemed. Wait for the first setup to finish, then run setup again.');
+      }
+      if (!claim?.ok) {
         return sendRouteError(context, {
           code: 'BRIDGE_RELAY_UNAVAILABLE',
-          message: 'Bridge relay unavailable. Check the deployment, then create a new pairing code.',
+          message: 'Bridge relay unavailable. Check the deployment, then try setup again.',
         });
       }
+      try {
+        const pairedAt = Date.now();
+        const agentVersion = parsed.data.version ?? null;
+        const cli = parseCli(parsed.data.cli) ?? emptyCli();
+        const compatibility = parseCompatibility(parsed.data.compatibility);
+        const initialized = await relayFetch(context.env, agentToken, '/init', {
+          agentToken,
+          sessionId: session.id,
+          pairedAt,
+          expiresAt: session.expiresAt ?? Date.now() + sessionTtl(context.env) * 1000,
+          agentVersion,
+          cli,
+          compatibility,
+        });
+        if (!initialized.ok) {
+          // Never leave a usable-looking command behind when the relay cannot
+          // initialize; the user must be able to retry without stale state.
+          await releasePairingClaim(context.env, parsed.data.code, fingerprint);
+          await context.env.DCAT_SESSIONS.delete(`pairing:${parsed.data.code}`);
+          const latest = await reloadSession(context.env, session);
+          resetSessionRelay(latest);
+          await saveSession(context, context.env, latest);
+          return sendRouteError(context, {
+            code: 'BRIDGE_RELAY_UNAVAILABLE',
+            message: 'Bridge relay unavailable. Check the deployment, then create a new pairing code.',
+          });
+        }
 
-      session.relay = {
-        agentToken,
-        pairedAt,
-        lastSeenAt: null,
-        working: false,
-        agentVersion,
-        cli,
-        compatibility,
-        pairingCode: null,
-        pairingExpiresAt: null,
-        request: null,
-      };
-      await context.env.DCAT_SESSIONS.delete(`pairing:${parsed.data.code}`);
-      await saveSession(context, context.env, session);
-      return context.json({ agentToken });
+        const latest = await reloadSession(context.env, session);
+        latest.relay = {
+          agentToken,
+          pairedAt,
+          lastSeenAt: null,
+          working: false,
+          agentVersion,
+          cli,
+          compatibility,
+          pairingCode: null,
+          pairingExpiresAt: null,
+          request: null,
+        };
+        await context.env.DCAT_SESSIONS.delete(`pairing:${parsed.data.code}`);
+        await saveSession(context, context.env, latest);
+        await releasePairingClaim(context.env, parsed.data.code, fingerprint);
+        return context.json({ agentToken });
+      } catch (error) {
+        await releasePairingClaim(context.env, parsed.data.code, fingerprint);
+        throw error;
+      }
     } catch (error) {
       return sendRouteError(context, error);
     }
@@ -629,7 +732,7 @@ export function relayRoutes() {
 
   app.post('/api/relay/requests', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!hasValidCsrf(context, session)) {
         return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
       }
@@ -722,7 +825,7 @@ export function relayRoutes() {
 
   app.post('/api/relay/cancel', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!hasValidCsrf(context, session)) {
         return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
       }
@@ -768,16 +871,21 @@ export function relayRoutes() {
 
   app.post('/api/relay/unpair', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      const session = await resolveSession(context, context.env, { mint: false });
       if (!hasValidCsrf(context, session)) {
         return sendError(context, 401, 'INVALID_SESSION_TOKEN', 'Refresh the page and try again.');
       }
       const agentToken = session.relay.agentToken;
       const pairingCode = session.relay.pairingCode;
       if (agentToken) await revokeAgentToken(context.env, session);
-      resetSessionRelay(session);
+      const latest = await reloadSession(context.env, session);
+      const latestPairingCode = latest.relay.pairingCode;
+      resetSessionRelay(latest);
       if (pairingCode) await context.env.DCAT_SESSIONS.delete(`pairing:${pairingCode}`);
-      await saveSession(context, context.env, session);
+      if (latestPairingCode && latestPairingCode !== pairingCode) {
+        await context.env.DCAT_SESSIONS.delete(`pairing:${latestPairingCode}`);
+      }
+      await saveSession(context, context.env, latest);
       return context.json({ paired: false });
     } catch (error) {
       return sendRouteError(context, error);

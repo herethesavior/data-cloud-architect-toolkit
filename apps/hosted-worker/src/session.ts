@@ -16,7 +16,11 @@ function sessionKey(id: string): string {
   return `${SESSION_PREFIX}${id}`;
 }
 
+/** Issued session ids are randomToken(32): 43 base64url chars. Anything else is garbage and must not cost a KV read. */
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
 export async function loadSession(env: Env, id: string): Promise<SessionRecord | null> {
+  if (!SESSION_ID_PATTERN.test(id)) return null;
   const raw = await env.DCAT_SESSIONS.get(sessionKey(id), 'text');
   if (!raw) return null;
   try {
@@ -65,6 +69,16 @@ export async function persistSession(env: Env, session: SessionRecord): Promise<
 export async function saveSession(context: Context, env: Env, session: SessionRecord): Promise<void> {
   const ttl = await persistSession(env, session);
   setSessionCookie(context, env, session.id, ttl);
+}
+
+/**
+ * Re-read the stored record immediately before saving a mutation, so fields
+ * owned by a concurrent route (mode vs pairing) survive instead of being
+ * overwritten by a stale snapshot. KV has no CAS; this narrows, not closes,
+ * the race.
+ */
+export async function reloadSession(env: Env, session: SessionRecord): Promise<SessionRecord> {
+  return (await loadSession(env, session.id)) ?? session;
 }
 
 export function createSession(mode: ConnectorMode = 'live'): SessionRecord {

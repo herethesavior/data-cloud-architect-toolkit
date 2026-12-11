@@ -72,9 +72,16 @@ function bestConnection(
   stream: DataStream,
   candidates: ConnectorConnection[],
 ): ConnectorConnection | null {
+  // A sole configured connection is only evidence when the stream names no
+  // connection of its own; otherwise it would silently overwrite the
+  // stream's explicit name/status/data source with an unrelated connection.
+  const soleCandidate = !stream.sourceConnectionName?.trim() && !stream.sourceDataSource?.trim()
+    && candidates.length === 1
+    ? candidates[0]!
+    : null;
   return candidates.find((candidate) => sameText(candidate.name, stream.sourceConnectionName))
     ?? candidates.find((candidate) => sameText(candidate.dataSource, stream.sourceDataSource))
-    ?? (candidates.length === 1 ? candidates[0]! : null);
+    ?? soleCandidate;
 }
 
 function enrichmentWarning(code: string, path: string, error: unknown): RetrievalWarning {

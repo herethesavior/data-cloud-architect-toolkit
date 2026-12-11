@@ -49,7 +49,9 @@ export function EmptyState({ title, description, icon = 'database', action }: Em
             // field that the cleared filters belong to.
             const button = (event.target as HTMLElement).closest('button');
             if (!button || !/clear/i.test(button.textContent ?? '')) return;
-            document.querySelector<HTMLElement>('main input[type="search"]')?.focus();
+            document.querySelector<HTMLElement>(
+              'main input[type="search"], main input[aria-label="API name pattern"], main input[aria-label*="Find"]',
+            )?.focus();
           }}
         >
           {action}

@@ -58,9 +58,30 @@ const EDGE_OWNER_BY_PREFIX: Record<string, FocusKind> = {
 
 const FOCUS_KIND_SET = new Set<string>(FOCUS_KINDS);
 
-/** Stable key shared by the mapping explorer, lineage, and impact results. */
+/** Legacy endpoint-only key: lineage/impact edge ids for unnamed mappings use this form. */
+export function mappingLegacyFocusKey(mapping: DataMapping): string {
+  return `${mapping.sourceObject}:${mapping.targetObject}`;
+}
+
+function mappingFieldFingerprint(mapping: DataMapping): string {
+  const fields = mapping.fieldMappings.map((field) => JSON.stringify(field)).join('|');
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < fields.length; index += 1) {
+    hash ^= fields.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Stable key shared by the mapping explorer, lineage, and impact results.
+ * Unnamed mappings sharing endpoints are told apart by a field-map
+ * fingerprint (mirroring the merge row identity), so palette results,
+ * expansion state, and deep links open the exact mapping clicked.
+ */
 export function mappingFocusKey(mapping: DataMapping): string {
-  return mapping.apiName?.trim() || `${mapping.sourceObject}:${mapping.targetObject}`;
+  const named = mapping.apiName?.trim();
+  return named || `${mappingLegacyFocusKey(mapping)}:${mappingFieldFingerprint(mapping)}`;
 }
 
 /** The family that owns a focus target. Every cross-link uses this mapping. */

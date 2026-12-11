@@ -729,10 +729,15 @@ function identityFor(family: AnyFamily, item: unknown): string {
     const record = item as Record<string, unknown>;
     // Prefixed keys (matching the browser merge) so an id can never collide
     // with another row's developer name across data spaces.
-    for (const keyField of ['apiName', 'developerName', 'id', 'rulesetId'] as const) {
+    for (const keyField of ['apiName', 'developerName', 'id', 'rulesetId', 'name'] as const) {
       const value = record[keyField];
       if (typeof value === 'string' && value) return `${keyField}:${value}`;
     }
+    // Whole-row fallback for name-less rows: per-task provenance (endpoint
+    // and retrieval time differ across overlapping scopes) must not split
+    // the same row into two inventory entries.
+    const { provenance: _provenance, ...withoutProvenance } = record;
+    return JSON.stringify(withoutProvenance);
   }
   return JSON.stringify(item);
 }
@@ -1476,10 +1481,20 @@ function anyActive(state: ProgressiveDiscoveryState): boolean {
     }));
 }
 
-/** Sum of reported totals across an optional family's tasks, once every task reported one. */
+/**
+ * Reported total for an optional family, once every disjoint task reported one.
+ * Activations and Identity Resolution run an unscoped chain plus per-space
+ * chains whose `dataspace` scoping is unverified, so their totals can repeat
+ * the same rows; only the unscoped total is trustworthy there. Summing the
+ * scopes would invent a count gap on a complete load.
+ */
 function optionalExpectedTotal(state: ProgressiveDiscoveryState, family: OptionalFamily): number | null {
   const tasks = state.optionalFamilies[family].tasks;
-  if (tasks.length === 0 || tasks.some((task) => task.expectedTotal === null)) return null;
+  if (tasks.length === 0) return null;
+  if (family === 'activations' || family === 'identity-resolutions') {
+    return tasks.find((task) => task.dataspace === null)?.expectedTotal ?? null;
+  }
+  if (tasks.some((task) => task.expectedTotal === null)) return null;
   return tasks.reduce((sum, task) => sum + (task.expectedTotal ?? 0), 0);
 }
 
@@ -1643,6 +1658,14 @@ function recompute(state: ProgressiveDiscoveryState): void {
       && (isOutputLimitMessage(aggregateError) || aggregateError === bridgeTooOldMessage(family))
       ? aggregateError
       : null;
+    // A terminally failed family keeps its loaded rows as `partial`, but the
+    // generic partial copy ("still being retrieved") must not claim work is
+    // continuing after the session has settled as failed.
+    const familyFailed = Boolean(cursorState?.failed)
+      || Boolean(optional?.tasks.some((task) => task.failed));
+    const failedMessage = status === 'partial' && familyFailed && loaded > 0
+      ? `${loaded} item(s) loaded; loading stopped after a failure. Earlier results were kept.`
+      : null;
     const endpoint = family === 'mappings'
       ? state.mappings.basePath
       : isOptionalFamily(family)
@@ -1657,7 +1680,7 @@ function recompute(state: ProgressiveDiscoveryState): void {
         ? 'Turned off in Settings'
         : skippedMappings
           ? 'Skipped: no DMOs were found; mapping lookup requires a DMO developer name.'
-          : sizeFailureMessage ?? degradedMessage ?? messageForStatus(status, loaded),
+          : sizeFailureMessage ?? degradedMessage ?? failedMessage ?? messageForStatus(status, loaded),
       durationMs: null,
       itemCount: loaded,
     };
@@ -2150,7 +2173,9 @@ export async function initializeProgressiveDiscovery(
   );
   const described = describeApiVersionResult(resolved);
   if (!resolved.apiVersion) {
-    const status = resolved.probe.status === 'unsupported' ? 'unsupported' : 'error';
+    // Keep the probe's own verdict (a 403 probe is forbidden, not a generic
+    // error). An available-but-empty version list has no verdict to keep.
+    const status = resolved.probe.status === 'available' ? 'error' : resolved.probe.status;
     return unavailableState({ ...options, sessionId, generation }, resolved.probe.message, status);
   }
   const apiVersion = resolved.apiVersion;

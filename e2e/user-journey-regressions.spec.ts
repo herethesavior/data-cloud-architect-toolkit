@@ -311,6 +311,26 @@ test('erase confirmation stays on screen at short viewport heights', async ({ pa
   expect(confirmBox!.y + confirmBox!.height).toBeLessThanOrEqual(375);
 });
 
+test('a slow first org fetch does not overwrite the saved org selection', async ({ page }) => {
+  const firstOrg = { ...demoOrgs[0]!, alias: 'first-org' };
+  const secondOrg = { ...demoOrgs[0]!, alias: 'second-org' };
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('dcat.selectedOrg', 'second-org');
+    } catch { /* ignore */ }
+  });
+  await mockDemo(page, [firstOrg, secondOrg]);
+  // Hold the first org-list response so the app boots with the query unsettled.
+  await page.route('**/api/orgs', async (route: Route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.fulfill({ json: [firstOrg, secondOrg] });
+  });
+
+  await page.goto('/dashboard');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('dcat.selectedOrg'))).toBe('second-org');
+  await expect(page.getByLabel('Selected organization')).toHaveValue('second-org');
+});
+
 test('sidebar destinations are reachable without a sliced group at 900px height', async ({ page }) => {
   await mockDemo(page);
   await page.setViewportSize({ width: 1440, height: 900 });

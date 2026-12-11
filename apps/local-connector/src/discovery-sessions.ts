@@ -15,7 +15,7 @@ import {
   setIncludeOptionalFamilies,
   suspendProgressiveDiscovery,
 } from '@dcat/data360-api';
-import { recordApiVersionResolution } from './state.ts';
+import { recordApiVersionResolution, refreshCliStatus } from './state.ts';
 import type { AppState, DiscoverySessionRecord } from './state.ts';
 import { demoInventory } from '@dcat/test-fixtures';
 
@@ -49,9 +49,12 @@ function bindCallerAbort(
   signal?: AbortSignal,
   scope: 'session' | 'families' = 'session',
   families: readonly ResourceFamily[] = [],
-): void {
+): boolean {
   unbindCallerAbort(record);
-  if (!signal) return;
+  if (!signal) return true;
+  // An already-aborted caller must not stop a session other callers own:
+  // report the abort instead and let the caller fail without side effects.
+  if (signal.aborted) return false;
   const handler = () => {
     if (scope === 'families') {
       unbindCallerAbort(record);
@@ -62,11 +65,9 @@ function bindCallerAbort(
     }
     stopSession(state, record);
   };
-  if (signal.aborted) handler();
-  else {
-    signal.addEventListener('abort', handler, { once: true });
-    callerAborts.set(record, { signal, handler });
-  }
+  signal.addEventListener('abort', handler, { once: true });
+  callerAborts.set(record, { signal, handler });
+  return true;
 }
 
 function serializeStart<T>(state: AppState, alias: string, operation: () => Promise<T>): Promise<T> {
@@ -226,6 +227,11 @@ async function startDiscoverySessionNow(
   options: DiscoverySessionOptions = {},
 ): Promise<DiscoverySessionResult> {
   if (state.mode === 'demo') return { sessionId: 'demo', snapshot: demoInventory };
+  // Starts are serialized per alias: a caller that disconnected while queued
+  // must fail here, before it can stop the live session it queued behind.
+  if (options.signal?.aborted) {
+    throw new CliError('COMMAND_FAILED', 'Discovery request was cancelled.');
+  }
   pruneSessions(state);
 
   // A scoped refresh reuses the live session and restarts only the requested
@@ -244,7 +250,9 @@ async function startDiscoverySessionNow(
       publish(state, active);
       // Cancelling a page-level refresh must not discard the reused session:
       // rows from other families are still valid and may still be loading.
-      bindCallerAbort(state, active, options.signal, 'families', scopedFamilies);
+      if (!bindCallerAbort(state, active, options.signal, 'families', scopedFamilies)) {
+        throw new CliError('COMMAND_FAILED', 'Discovery request was cancelled.');
+      }
       ensureRunner(state, active);
       return resultOf(active);
     }
@@ -261,7 +269,9 @@ async function startDiscoverySessionNow(
       // The latest caller owns the abort binding (unbinds the previous one);
       // without this, the first caller's disconnect kills a session a later
       // caller is actively waiting on.
-      bindCallerAbort(state, existing, options.signal);
+      if (!bindCallerAbort(state, existing, options.signal)) {
+        throw new CliError('COMMAND_FAILED', 'Discovery request was cancelled.');
+      }
       ensureRunner(state, existing);
       return resultOf(existing);
     }
@@ -327,7 +337,10 @@ async function startDiscoverySessionNow(
   };
   state.discoverySessions.set(sessionId, record);
   state.discoveryByAlias.set(org.alias, sessionId);
-  bindCallerAbort(state, record, options.signal);
+  if (!bindCallerAbort(state, record, options.signal)) {
+    stopSession(state, record);
+    throw new CliError('COMMAND_FAILED', 'Discovery request was cancelled.');
+  }
   publish(state, record);
   ensureRunner(state, record);
   return resultOf(record);
@@ -357,6 +370,22 @@ export async function getDiscoverySession(
   publish(state, record);
   ensureRunner(state, record);
   return resultOf(record);
+}
+
+/**
+ * The one mode-switch sequence for both transports (local route and hosted
+ * bridge `mode.set`): suspend (or, when erasing, clear) discovery first,
+ * then bump the cache epoch and drop the caches so no publish or in-flight
+ * completion from before the switch can repopulate them afterwards.
+ */
+export function applyMode(state: AppState, mode: AppState['mode'], erase = false): void {
+  if (erase) clearDiscoverySessions(state);
+  else suspendDiscoverySessions(state);
+  state.mode = mode;
+  state.cacheEpoch += 1;
+  state.orgsCache = null;
+  state.inventoryCache = null;
+  if (mode === 'live') void refreshCliStatus(state).catch(() => undefined);
 }
 
 /** Mode changes and workspace resets must abort every in-flight CLI batch. */

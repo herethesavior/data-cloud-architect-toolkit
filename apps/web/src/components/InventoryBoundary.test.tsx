@@ -668,4 +668,43 @@ describe('InventoryBoundary progressive state', () => {
     expect(continueInventory).toHaveBeenCalledTimes(1);
     expect(refetch).not.toHaveBeenCalled();
   });
+
+  it('shows refresh progress instead of the unchanged error after Continue with no snapshot', async () => {
+    const continueInventory = vi.fn();
+    const query = {
+      data: null,
+      isPending: false,
+      isFetching: false,
+      isError: true,
+      error: new ApiError('RESPONSE_TOO_LARGE', 'The bridge result is too large to relay.'),
+      refetch: vi.fn(),
+    } as unknown as UseQueryResult<InventorySnapshot, Error>;
+    const boundary = (isRefreshingInventory: boolean) => (
+      <InventoryActionsProvider value={{
+        context,
+        mode: 'live',
+        orgList: { status: 'idle' },
+        onGoToOrgs: vi.fn(),
+        onToggleMode: vi.fn(),
+        isTogglingMode: false,
+        refreshInventory: vi.fn(),
+        continueInventory,
+        cancelRefresh: vi.fn(),
+        isRefreshingInventory,
+        refreshError: '',
+      }}>
+        <InventoryBoundary query={query} context={context}>
+          {() => <div>Loaded rows</div>}
+        </InventoryBoundary>
+      </InventoryActionsProvider>
+    );
+
+    const view = render(boundary(false));
+    await userEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Continue loading' }));
+    expect(continueInventory).toHaveBeenCalledTimes(1);
+
+    view.rerender(boundary(true));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('inventory-refresh-skeleton')).toBeInTheDocument();
+  });
 });

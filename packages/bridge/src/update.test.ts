@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { CommandResult, CommandRunner } from './install.ts';
 import { prepareBridgeUpdate } from './update.ts';
@@ -56,6 +58,12 @@ describe('bridge self-update', () => {
 
     const completion = update.complete();
     child.emit('spawn');
+    // The replacement signals readiness by writing the sentinel the handoff
+    // passed through the environment after its first successful relay poll.
+    const spawnOptions = vi.mocked(spawnDetached).mock.calls[0]?.[2] as { env: NodeJS.ProcessEnv };
+    const sentinelPath = spawnOptions.env.DCAT_BRIDGE_READY_SENTINEL!;
+    mkdirSync(dirname(sentinelPath), { recursive: true });
+    writeFileSync(sentinelPath, 'ready\n');
     await expect(completion).resolves.toBeUndefined();
 
     expect(spawnDetached).toHaveBeenCalledOnce();
@@ -66,6 +74,20 @@ describe('bridge self-update', () => {
     expect(options).toMatchObject({ detached: true, stdio: 'ignore', windowsHide: true });
     expect(child.unref).toHaveBeenCalledOnce();
     expect(logger).toHaveBeenCalledWith(expect.stringContaining('0.2.2'));
+  });
+
+  it('keeps serving with the old bridge when the replacement never becomes ready', async () => {
+    const child = detachedChild();
+    const update = await prepareBridgeUpdate({
+      env: { PATH: '/usr/bin' },
+      runner: runner([{ stdout: '"0.2.2"' }, {}]),
+      spawnDetached: () => child,
+      readyTimeoutMs: 300,
+    });
+
+    const completion = update.complete();
+    child.emit('spawn');
+    await expect(completion).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
   });
 
   it('refuses to install when npm cannot return a valid version', async () => {

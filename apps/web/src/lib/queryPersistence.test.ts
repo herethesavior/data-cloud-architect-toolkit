@@ -77,6 +77,34 @@ describe('deserializePersistedClient', () => {
     expect(keys.some((key) => key.includes('inventory'))).toBe(false);
   });
 
+  it('normalizes restored orgs missing their environment instead of crashing the header badge', () => {
+    const restored = deserializePersistedClient(persistedWith([
+      { queryKey: ['orgs', 'live'], state: { status: 'success', data: [{ alias: 'prod-org' }, { nope: true }] } },
+    ]));
+    const data = restored.clientState.queries[0]?.state?.data as Array<{ alias: string; environment: string }>;
+    expect(data).toEqual([{ alias: 'prod-org', environment: 'unknown', source: 'salesforce-cli' }]);
+  });
+
+  it('drops inventory snapshots whose entries violate the render contract', () => {
+    const base = { org: { alias: 'prod-org' }, capabilities: [], warnings: [] };
+    const dropped = (data: unknown) => deserializePersistedClient(persistedWith([
+      { queryKey: ['inventory', 'live:prod:1'], state: { status: 'success', data } },
+    ])).clientState.queries;
+    // Null family entries, field-less objects are repaired, but non-record
+    // entries and non-record warnings can crash explorers on every reload.
+    expect(dropped({ ...base, warnings: [null] })).toEqual([]);
+    expect(dropped({ ...base, dlos: [null] })).toEqual([]);
+    expect(dropped({ ...base, dlos: [{ apiName: 'X__dll', fields: 'broken' }] })).toEqual([]);
+    const repaired = deserializePersistedClient(persistedWith([
+      {
+        queryKey: ['inventory', 'live:prod:1'],
+        state: { status: 'success', data: { ...base, dlos: [{ apiName: 'X__dll' }] } },
+      },
+    ]));
+    const snapshot = repaired.clientState.queries[0]?.state?.data as { dlos: Array<{ fields: unknown[] }> };
+    expect(snapshot.dlos[0]?.fields).toEqual([]);
+  });
+
   it('drops org queries whose data is not an array', () => {
     const restored = deserializePersistedClient(persistedWith([
       { queryKey: ['orgs', 'live'], state: { status: 'success', data: { alias: 'prod-org' } } },

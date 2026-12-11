@@ -1585,6 +1585,74 @@ describe('progressive discovery', () => {
     expect(isProgressiveDiscoveryActive(state)).toBe(false);
   });
 
+  it('keeps a forbidden API-version probe forbidden instead of downgrading it to a generic error', async () => {
+    const cli: RestClient = {
+      restGet: async () => {
+        throw new CliError('COMMAND_FAILED', 'ERROR running api request rest: status code 403 Forbidden');
+      },
+    };
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.capabilities.find((capability) => capability.family === 'api-versions'))
+      .toMatchObject({ status: 'forbidden' });
+    expect(snapshot.capabilities.filter((capability) => capability.family !== 'api-versions')
+      .every((capability) => capability.status === 'forbidden')).toBe(true);
+  });
+
+  it('does not double-count expected totals for overlapping activation scopes', async () => {
+    // Activations scoping is unverified (the endpoint documents no dataspace
+    // parameter): both the unscoped and per-space chains can return the same
+    // rows and the same reported total. Summing both totals would report a
+    // false count gap on a complete load.
+    const rows = Array.from({ length: 60 }, (_, index) => ({
+      id: `act-${String(index + 1).padStart(3, '0')}`,
+      developerName: `Act_${index + 1}`,
+      name: `Activation ${index + 1}`,
+    }));
+    const page = JSON.stringify({ activations: rows, totalSize: 60, batchSize: 50, offset: 0 });
+    const cli = fakeCli({
+      [buildActivationPath('65.0', null)]: page,
+      [buildActivationPath('65.0', 'sales_space')]: page,
+    });
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.activations).toHaveLength(60);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'activations'))
+      .toMatchObject({ status: 'available' });
+    expect(snapshot.warnings.some((warning) => warning.code === 'EXPECTED_COUNT_MISMATCH')).toBe(false);
+  });
+
+  it('dedupes name-only activation rows returned by overlapping scopes', async () => {
+    // Rows without id/developerName fall back to a whole-row identity; the
+    // per-task provenance (endpoint/retrievedAt) must not split one row into
+    // two inventory entries.
+    const page = JSON.stringify({ activations: [{ name: 'Act One' }] });
+    const cli = fakeCli({
+      [buildActivationPath('65.0', null)]: page,
+      [buildActivationPath('65.0', 'sales_space')]: page,
+    });
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+
+    expect(progressiveSnapshot(state).activations).toHaveLength(1);
+  });
+
+  it('does not claim a terminally failed family is still being retrieved', async () => {
+    const cli = fakeCli({}, {}, { [`${dloPath}&pageToken=2`]: 'ERROR running api request rest: status code 500 Server Error' });
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    const capability = snapshot.capabilities.find((entry) => entry.family === 'dlos');
+
+    expect(snapshot.dlos.length).toBeGreaterThan(0);
+    expect(capability?.status).toBe('partial');
+    expect(capability?.message).not.toContain('still being retrieved');
+    expect(capability?.message).toMatch(/failed|stopped|kept/i);
+  });
+
   it('does not let resume clear a forbidden family', async () => {
     const cli = fakeCli({}, {}, { [dloPath]: 'ERROR running api request rest: 403 Forbidden' });
     const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });

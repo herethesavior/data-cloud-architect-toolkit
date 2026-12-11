@@ -31,6 +31,20 @@ const technicalDetail = [
   /^\s*[{[]/,
 ];
 
+/**
+ * Sanitize text supplied by a bridge (error messages, CLI status) before it
+ * is stored in the relay DO or echoed to a browser: credential-shaped values
+ * are redacted and the result is bounded. Used at DO ingestion so stored
+ * state is clean no matter which transport read it back.
+ */
+export function sanitizeExternalText(value: string): string {
+  return value
+    .replace(/(bearer\s+|basic\s+)[A-Za-z0-9._~+/=!-]+/gi, '$1[redacted]')
+    .replace(/((?:password|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|agentToken)\s*[:=]\s*["']?)[^"'\s,}]+/gi, '$1[redacted]')
+    .replace(/(:\/\/)[^/\s"'<>@]+:[^/\s"'<>@]*@/g, '$1[redacted]@')
+    .slice(0, 500);
+}
+
 function safeMessage(message: string | undefined): string {
   if (!message) return fallbackMessage;
   const text = message.trim();

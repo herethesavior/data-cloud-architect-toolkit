@@ -5,6 +5,7 @@ const fs = vi.hoisted(() => ({
   mkdir: vi.fn(async (_path: string, _options: unknown) => {}),
   readFile: vi.fn(async (_path: string, _encoding: string) => ''),
   rename: vi.fn(async (_from: string, _to: string) => {}),
+  unlink: vi.fn(async (_path: string) => {}),
   writeFile: vi.fn(async (_path: string, _data: string, _options: unknown) => {}),
 }));
 
@@ -84,7 +85,28 @@ describe('@dcat-toolkit/bridge CLI', () => {
       relayUrl: 'https://dcat.example',
       token: 'agent-token-1234567890',
     }));
-    expect(fs.writeFile).not.toHaveBeenCalled();
+    // The single-instance lock writes bridge.lock; only the pairing file must stay untouched.
+    expect(fs.writeFile.mock.calls.filter(([path]) => String(path).includes('bridge.json'))).toEqual([]);
+  });
+
+  it('refuses to start when another bridge process holds the lock', async () => {
+    const { spawn } = await import('node:child_process');
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+    try {
+      fs.readFile.mockResolvedValue(String(holder.pid));
+      fs.writeFile.mockImplementation(async (path: unknown, _data: unknown, options: unknown) => {
+        if (String(path).includes('bridge.lock') && (options as { flag?: string })?.flag === 'wx') {
+          throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+        }
+      });
+
+      await expect(main(['start'])).rejects.toThrow('already running');
+      expect(runBridge).not.toHaveBeenCalled();
+    } finally {
+      holder.kill();
+      fs.writeFile.mockReset();
+      fs.writeFile.mockImplementation(async (_path: string, _data: string, _options: unknown) => {});
+    }
   });
 
   it('rejects a relay URL that is not the base HTTPS site origin', async () => {

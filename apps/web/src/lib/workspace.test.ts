@@ -191,5 +191,11 @@ describe('workspace contexts', () => {
       label: 'LIVE · UNKNOWN',
       tone: 'success',
     });
+    // A restored org missing its environment must not throw in the header.
+    const legacyContext = createWorkspaceContext('live', {
+      ...liveOrg,
+      environment: undefined as unknown as OrgSummary['environment'],
+    });
+    expect(workspaceBadge(legacyContext)).toEqual({ label: 'LIVE · UNKNOWN', tone: 'success' });
   });
 });

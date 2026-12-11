@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import {
   NAME_MATCH_OPERATORS,
   describeNamePatternFilter,
@@ -53,6 +53,7 @@ export function NamePatternFilterControl({
   belowStatus,
 }: NamePatternFilterControlProps) {
   const active = isNamePatternActive(filter);
+  const inputRef = useRef<HTMLInputElement>(null);
   return (
     <div className="flex flex-wrap items-center justify-center gap-2">
       <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
@@ -68,6 +69,7 @@ export function NamePatternFilterControl({
           ))}
         </select>
         <input
+          ref={inputRef}
           id={`${idPrefix}-name-pattern`}
           aria-label="API name pattern"
           className="input w-36 py-1.5 text-xs sm:w-44"
@@ -81,7 +83,12 @@ export function NamePatternFilterControl({
         <button
           type="button"
           className="btn-quiet px-2.5 text-xs"
-          onClick={() => onChange({ ...filter, value: '' })}
+          onClick={() => {
+            onChange({ ...filter, value: '' });
+            // The button unmounts with the cleared value; keep keyboard
+            // focus in the pattern field instead of dropping it to <body>.
+            inputRef.current?.focus();
+          }}
         >
           Clear
         </button>

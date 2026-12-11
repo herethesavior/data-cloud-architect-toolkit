@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LineageEdge, LineageNode } from '@dcat/exporters';
 import type { ImpactItem } from '@dcat/exporters';
+import type { DataMapping } from '@dcat/core';
 import {
   decodeFocus,
   encodeFocus,
@@ -9,8 +10,33 @@ import {
   focusForLineageEdge,
   focusForLineageNode,
   lineageFocusForImpactItem,
+  mappingFocusKey,
   pageForFocus,
 } from './focusLink.ts';
+
+describe('mapping focus keys', () => {
+  const mapping = (fieldMappings: DataMapping['fieldMappings']): DataMapping => ({
+    apiName: null,
+    sourceObject: 'Account_DLO__dll',
+    targetObject: 'Account_DMO__dlm',
+    fieldMappings,
+    status: null,
+    dataSpace: 'default',
+    provenance: { sourceEndpoint: '/x', retrievedAt: '2026-01-01T00:00:00.000Z', confidence: 'source', orgId: '00D', orgAlias: 'test', apiVersion: '65.0' },
+  } as DataMapping);
+
+  it('distinguishes unnamed mappings that share endpoints but differ in fields', () => {
+    const first = mappingFocusKey(mapping([{ sourceField: 'Id', targetField: 'Id', transformation: null }]));
+    const second = mappingFocusKey(mapping([{ sourceField: 'Name', targetField: 'Name', transformation: null }]));
+    expect(first).not.toBe(second);
+    expect(first).toContain('Account_DLO__dll:Account_DMO__dlm');
+  });
+
+  it('keeps the plain API name for named mappings', () => {
+    const named = { ...mapping([]), apiName: 'Account_Map' };
+    expect(mappingFocusKey(named)).toBe('Account_Map');
+  });
+});
 
 const node = (partial: Partial<LineageNode>): LineageNode => ({
   id: 'segment:X', kind: 'segment', apiName: 'X', label: 'X', subtitle: '', dataSpace: null,

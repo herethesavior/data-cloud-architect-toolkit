@@ -4,6 +4,7 @@ import type { Page } from '../navigation.ts';
 import type { ThemeController } from '../lib/useTheme.ts';
 import type { WorkspaceContext, WorkspaceMode } from '../lib/workspace.ts';
 import { workspaceBadge } from '../lib/workspace.ts';
+import { isHosted } from '../lib/hosted.ts';
 import type { OrgSummary } from '@dcat/core';
 import { DcatMark } from './DcatMark.tsx';
 import { Icon } from './Icon.tsx';
@@ -175,7 +176,9 @@ export function AppHeader({
               aria-label={`Switch to ${mode === 'demo' ? 'live' : 'demo'} mode`}
               aria-busy={isTogglingMode}
               title={mode === 'demo'
-                ? 'Live mode reads metadata through Salesforce CLI on this computer.'
+                ? isHosted()
+                  ? 'Live mode reads metadata through Salesforce CLI on the computer running the bridge.'
+                  : 'Live mode reads metadata through Salesforce CLI on this computer.'
                 : 'Demo mode uses sample metadata; no Salesforce org is connected.'}
             >
               <span className="hidden xl:inline">{isTogglingMode ? 'Switching...' : `Use ${mode === 'demo' ? 'live' : 'demo'}`}</span>

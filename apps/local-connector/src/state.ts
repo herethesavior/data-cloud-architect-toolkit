@@ -80,10 +80,10 @@ export function createAppState(config: ConnectorConfig, runner?: ProcessRunner, 
   };
 }
 
-export async function refreshCliStatus(state: AppState): Promise<void> {
+export async function refreshCliStatus(state: AppState, signal?: AbortSignal): Promise<void> {
   if (state.cliStatusInFlight) return state.cliStatusInFlight;
   const run = (async () => {
-    state.cliStatus = await state.cli.status();
+    state.cliStatus = await state.cli.status(signal ? { signal } : {});
   })();
   state.cliStatusInFlight = run;
   try {

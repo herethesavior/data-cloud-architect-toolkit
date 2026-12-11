@@ -62,7 +62,14 @@ export function CommandPalette({
     inputRef.current?.focus();
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      previousFocus?.focus();
+      // Restore focus only when it is still inside (or nowhere): selecting a
+      // result navigates first and App moves focus to the new page (or the
+      // drawer takes it), which this cleanup must not override. Mirrors the
+      // MobileNav guard in AppShell.
+      const active = document.activeElement;
+      if (previousFocus && (active === document.body || (active instanceof Node && dialogRef.current?.contains(active)))) {
+        previousFocus.focus();
+      }
     };
   }, []);
 

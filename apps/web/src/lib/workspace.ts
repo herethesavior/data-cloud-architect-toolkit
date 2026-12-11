@@ -119,6 +119,9 @@ export function workspaceBadge(
       : { label: 'LIVE · NOT CONNECTED', tone: 'neutral' };
   }
   if (context.mode === 'demo') return { label: 'DEMO DATA', tone: 'warning' };
-  const environment = context.environment === 'unknown' ? 'UNKNOWN' : context.environment.toUpperCase();
+  const environmentName = typeof context.environment === 'string' && context.environment
+    ? context.environment
+    : 'unknown';
+  const environment = environmentName === 'unknown' ? 'UNKNOWN' : environmentName.toUpperCase();
   return { label: `LIVE · ${environment}`, tone: 'success' };
 }
