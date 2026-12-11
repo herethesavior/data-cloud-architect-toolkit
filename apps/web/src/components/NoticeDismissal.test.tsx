@@ -112,8 +112,9 @@ describe('dismissible notices', () => {
     })} />);
 
     expect(screen.getByText('Inventory loaded with gaps')).toBeInTheDocument();
+    // Capabilities are listed in inventory-path order: streams, DLOs, DMOs, transforms.
     expect(screen.getByText(
-      'Some results are missing from DLOs, DMOs, Data Streams, and Data Transforms. The records that loaded are still available.',
+      'Some results are missing from Data Streams, DLOs, DMOs, and Data Transforms. The records that loaded are still available.',
     )).toBeInTheDocument();
     expect(screen.queryByText(/returned partial results/)).not.toBeInTheDocument();
   });

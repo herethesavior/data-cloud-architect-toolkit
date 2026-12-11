@@ -270,8 +270,9 @@ describe('unavailable Data 360 resources', () => {
     const stages = discoveryStages(inventory);
     expect(stages.find((stage) => stage.id === 'spaces')?.state).toBe('complete');
     expect(stages.find((stage) => stage.id === 'pipelines')?.state).toBe('complete');
+    // Capability order is inventory-path order, so the quiet line follows the path.
     expect(unavailableOptionalFamilies(inventory)).toEqual([
-      'Calculated Insights', 'Segments', 'Activations', 'Identity Resolutions', 'Data Actions',
+      'Identity Resolutions', 'Data Actions', 'Calculated Insights', 'Segments', 'Activations',
     ]);
 
     // One optional family in error still needs attention.
