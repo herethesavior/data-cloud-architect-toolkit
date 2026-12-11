@@ -136,8 +136,12 @@ export function createNodeCommandRunner(
 
         // Kill the child and destroy its stdio so a grandchild holding the
         // pipes cannot keep this process (or the caller's next step) hostage;
-        // settle after a short grace if `close` never arrives.
+        // settle after a short grace if `close` never arrives. Once a kill is
+        // initiated, a prompt `close` still rejects with the kill reason: a
+        // SIGTERM-obedient child must not masquerade as a normal result.
+        let pendingFailure: CliError | null = null;
         const killAndSettle = (error: CliError) => {
+          pendingFailure ??= error;
           try {
             child.kill();
           } catch { /* Already gone. */ }
@@ -152,7 +156,7 @@ export function createNodeCommandRunner(
             killTimer.unref?.();
           }
           if (!forceTimer) {
-            forceTimer = setTimeout(() => finish(error, true), KILL_GRACE_MS);
+            forceTimer = setTimeout(() => finish(pendingFailure!, true), KILL_GRACE_MS);
             forceTimer.unref?.();
           }
         };
@@ -172,6 +176,10 @@ export function createNodeCommandRunner(
           finish(new CliError('CLI_NOT_FOUND', 'Could not run the installer command.', { cause: error }), true);
         });
         child.on('close', (exitCode) => {
+          if (pendingFailure) {
+            finish(pendingFailure, true);
+            return;
+          }
           finish({
             stdout: redactSensitive(stdout),
             stderr: redactSensitive(stderr),

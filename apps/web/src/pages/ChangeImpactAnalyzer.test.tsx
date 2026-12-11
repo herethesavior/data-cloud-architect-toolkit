@@ -80,6 +80,33 @@ describe('ChangeImpactAnalyzer', () => {
     expect(screen.queryByText(/No targets match “”/)).not.toBeInTheDocument();
   });
 
+  it('qualifies the target count while the snapshot is still loading', async () => {
+    const running = structuredClone(demoInventory);
+    running.progress = {
+      sessionId: 'session-1',
+      generation: 'generation-1',
+      state: 'running',
+      loaded: 4,
+      total: null,
+      families: [{
+        family: 'dmos',
+        status: 'not-started',
+        loaded: 0,
+        total: null,
+        pagesFetched: 0,
+        hasMore: true,
+        error: null,
+      }],
+      message: 'Loading metadata in small batches.',
+    };
+    renderAnalyzer(running);
+
+    // DLO targets exist, but DMO targets have not arrived: the count is a
+    // running total, not the final number of selectable targets.
+    expect(await screen.findByText(/selectable targets so far/)).toBeInTheDocument();
+    expect(screen.queryByText(/^\d+ selectable targets$/)).not.toBeInTheDocument();
+  });
+
   it('prompts for a target and shows grounded results for a selected object', async () => {
     renderAnalyzer();
     expect(await screen.findByRole('heading', { name: 'Change Impact Analyzer' })).toBeInTheDocument();

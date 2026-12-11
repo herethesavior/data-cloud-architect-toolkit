@@ -398,6 +398,42 @@ describe('mergeInventorySnapshot', () => {
     expect(merged.dataStreams.find((row) => row.sourceConnector === 'B')).toBe(second);
   });
 
+  it('keeps unscopped family progress when a scoped refresh merges in', () => {
+    // A scoped refresh arrives with progress families for its scope only.
+    // Taking that progress wholesale would erase the other families' settled
+    // or partial state: banners start claiming "Inventory complete" over a
+    // family that actually failed, and settled badges degrade to loaded-so-far.
+    const previous = snapshot(
+      {},
+      progress('partial', {
+        segments: { status: 'partial', loaded: 1, total: 2, pagesFetched: 1, hasMore: false },
+        'data-streams': { status: 'complete', loaded: 6, total: 6, pagesFetched: 1 },
+        dlos: { status: 'complete', loaded: 4, total: 4, pagesFetched: 1 },
+      }),
+    );
+    previous.segments = structuredClone(demoInventory.segments);
+    const scoped = snapshot(
+      {},
+      {
+        ...progress('complete', { dlos: { status: 'complete', loaded: 4, total: 4, pagesFetched: 1 } }),
+        families: [{ family: 'dlos', status: 'complete', loaded: 4, total: 4, pagesFetched: 1, hasMore: false, error: null }],
+        loaded: 4,
+        total: 4,
+      },
+    );
+
+    const merged = mergeInventorySnapshot(previous, scoped);
+    const byFamily = new Map(merged.progress!.families.map((family) => [family.family, family]));
+
+    expect(byFamily.get('segments')).toMatchObject({ status: 'partial', loaded: 1 });
+    expect(byFamily.get('data-streams')).toMatchObject({ status: 'complete', loaded: 6 });
+    expect(byFamily.get('dlos')).toMatchObject({ status: 'complete', loaded: 4 });
+    // The unscopped partial family survives, so the merged snapshot must not
+    // claim a clean complete either.
+    expect(merged.progress!.state).not.toBe('complete');
+    expect(merged.progress!.loaded).toBe(11);
+  });
+
   it('replaces relationships only when their source family finished cleanly', () => {
     const previous = snapshot({ relationships: structuredClone(demoInventory.relationships) }, progress('running'));
     const incoming = snapshot({}, progress('running'));

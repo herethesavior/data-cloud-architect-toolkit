@@ -283,7 +283,11 @@ function AnalyzerView({
               {analysis.exactFieldMatchCount} exact field link{analysis.exactFieldMatchCount === 1 ? '' : 's'}
             </Badge>
           </>
-        ) : <Badge tone="neutral">{targets.length} selectable targets</Badge>}
+        ) : (
+          <Badge tone="neutral">
+            {targets.length} selectable targets{complete ? '' : ' so far'}
+          </Badge>
+        )}
       />
 
       {!complete ? (

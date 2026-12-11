@@ -34,7 +34,7 @@ Normal output stays bounded during long runs; repeated failures are summarized.`
 const configPath = join(homedir(), '.dcat', 'bridge.json');
 const lockPath = join(homedir(), '.dcat', 'bridge.lock');
 
-const BRIDGE_ALREADY_RUNNING = 'Another DCAT bridge is already running on this computer. Stop it before starting a new one.';
+const BRIDGE_ALREADY_RUNNING = () => `Another DCAT bridge is already running on this computer. Stop it before starting a new one. If no bridge is running, delete ${lockPath} and retry.`;
 
 function handoffPredecessorPid(): number | null {
   const sentinel = process.env.DCAT_BRIDGE_READY_SENTINEL ?? '';
@@ -71,10 +71,28 @@ async function acquireBridgeLock(): Promise<() => Promise<void>> {
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error;
     }
-    let holderPid = Number.NaN;
+    let holderText: string;
     try {
-      holderPid = Number.parseInt(await readFile(lockPath, 'utf8'), 10);
-    } catch { /* Holder released it meanwhile; retry the create. */ }
+      holderText = await readFile(lockPath, 'utf8');
+    } catch {
+      // Holder released it meanwhile; retry the create.
+      continue;
+    }
+    // A concurrent starter creates the file before its pid lands in it. An
+    // empty read in that window is a live starter, not a stale lock: give
+    // the writer a moment, then refuse rather than unlink it from under them.
+    for (let wait = 0; holderText.trim() === '' && wait < 10; wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      try {
+        holderText = await readFile(lockPath, 'utf8');
+      } catch {
+        break;
+      }
+    }
+    if (holderText.trim() === '') {
+      throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING());
+    }
+    const holderPid = Number.parseInt(holderText, 10);
     // Update handoff: the spawning predecessor names itself via
     // DCAT_BRIDGE_HANDOFF_FROM (only honored alongside its own ready
     // sentinel). Stealing from exactly that pid is what lets the
@@ -86,11 +104,19 @@ async function acquireBridgeLock(): Promise<() => Promise<void>> {
       continue;
     }
     if (Number.isInteger(holderPid) && holderPid !== process.pid && pidAlive(holderPid)) {
-      throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING);
+      throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING());
+    }
+    // Stale holder: re-read immediately before unlinking so a lock another
+    // starter reclaimed in the meantime (its pid now in the file) is never
+    // deleted out from under its new owner.
+    try {
+      if (await readFile(lockPath, 'utf8') !== holderText) continue;
+    } catch {
+      continue;
     }
     await unlink(lockPath).catch(() => undefined);
   }
-  throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING);
+  throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING());
 }
 
 async function withBridgeLock<T>(run: () => Promise<T>): Promise<T> {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_NAME_PATTERN_FILTER,
   describeNamePatternFilter,
   isNamePatternActive,
   matchesNamePattern,
@@ -7,6 +8,12 @@ import {
 } from './graphNameFilter.ts';
 
 describe('name pattern filter', () => {
+  it('defaults new patterns to starts-with, the family-prefix job this filter exists for', () => {
+    expect(DEFAULT_NAME_PATTERN_FILTER.operator).toBe('starts-with');
+    expect(matchesNamePattern('EDP_Account__dll', { ...DEFAULT_NAME_PATTERN_FILTER, value: 'EDP_' })).toBe(true);
+    expect(matchesNamePattern('Legacy_EDP_Account__dll', { ...DEFAULT_NAME_PATTERN_FILTER, value: 'EDP_' })).toBe(false);
+  });
+
   it('matches case-insensitively and trims the pattern', () => {
     expect(matchesNamePattern('EDP_Account__dll', { operator: 'starts-with', value: ' edp_' })).toBe(true);
     expect(matchesNamePattern('EDP_Account__dll', { operator: 'starts-with', value: 'LEGACY_' })).toBe(false);

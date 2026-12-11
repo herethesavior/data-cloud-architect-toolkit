@@ -281,7 +281,10 @@ async function startDiscoverySessionNow(
   // request must not abort the target org's current discovery session.
   const conflicting = options.sessionId ? state.discoverySessions.get(options.sessionId) : undefined;
   if (conflicting && conflicting.alias !== org.alias) {
-    throw new CliError('INVALID_ARGUMENT', 'This discovery session belongs to another org.');
+    // SESSION_EXPIRED (not INVALID_ARGUMENT): the status path reports the same
+    // condition this way, and the web client recovers from it with a fresh
+    // session instead of the too-old-bridge guidance INVALID_ARGUMENT maps to.
+    throw new CliError('SESSION_EXPIRED', 'This discovery session belongs to another org.');
   }
 
   const previousId = state.discoveryByAlias.get(org.alias);
@@ -303,6 +306,15 @@ async function startDiscoverySessionNow(
   options.signal?.addEventListener('abort', abortProbe, { once: true });
   // Return as soon as the API version is known. The runner publishes every
   // family page to the shared cache, so status polls see rows as they land.
+  //
+  // The probe is the only unregistered window: applyMode and a compatibility
+  // save both bump cacheEpoch (and clear registered sessions), so an epoch
+  // change mid-probe supersedes this start. Its resolution must neither
+  // overwrite the newer in-memory compatibility nor register a session —
+  // in demo mode that would fire CLI calls the switch exists to prevent.
+  const epoch = state.cacheEpoch;
+  let superseded = false;
+  const recordResolution = recordApiVersionResolution(state);
   let progressive;
   try {
     progressive = await initializeProgressiveDiscovery({
@@ -314,7 +326,13 @@ async function startDiscoverySessionNow(
       signal: controller.signal,
       includeOptionalFamilies: options.includeOptionalFamilies,
       apiVersionSelection: state.compatibility.selection,
-      onApiVersionResolved: recordApiVersionResolution(state),
+      onApiVersionResolved: (result) => {
+        if (state.cacheEpoch !== epoch) {
+          superseded = true;
+          return;
+        }
+        recordResolution(result);
+      },
     });
   } catch (error) {
     if (controller.signal.aborted) {
@@ -323,6 +341,10 @@ async function startDiscoverySessionNow(
     throw error;
   } finally {
     options.signal?.removeEventListener('abort', abortProbe);
+  }
+  if (superseded || state.cacheEpoch !== epoch) {
+    controller.abort();
+    throw new CliError('COMMAND_FAILED', 'Discovery request was cancelled.');
   }
   const record: DiscoverySessionRecord = {
     id: sessionId,

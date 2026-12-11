@@ -1836,6 +1836,39 @@ describe('progressive discovery', () => {
     expect(snapshot.capabilities.find((capability) => capability.family === 'data-streams')?.itemCount).toBe(2);
   });
 
+  it('keeps distinct streams that share an apiName across connectors', async () => {
+    // Salesforce allows two streams with one API name from different
+    // connectors/targets; the browser merge already keys them by
+    // apiName|connector|target. The producer must not dedupe them away and
+    // then report the family available with a short count.
+    const streamsPage = JSON.stringify({
+      dataStreams: [
+        {
+          name: 'Shared_Stream',
+          connectorInfo: { connectorDetails: { name: 'Home_A', type: 'SalesforceDotCom' } },
+          dataLakeObjectInfo: { name: 'Account_DLO__dll' },
+        },
+        {
+          name: 'Shared_Stream',
+          connectorInfo: { connectorDetails: { name: 'Home_B', type: 'SAP' } },
+          dataLakeObjectInfo: { name: 'Order_DLO__dll' },
+        },
+      ],
+      totalSize: 2,
+    });
+    const cli = fakeCli({ [`${base}/data-streams?limit=10`]: streamsPage });
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+
+    expect(snapshot.dataStreams).toHaveLength(2);
+    expect(snapshot.dataStreams.map((stream) => stream.targetDlo)).toEqual(['Account_DLO__dll', 'Order_DLO__dll']);
+    expect(snapshot.capabilities.find((capability) => capability.family === 'data-streams')).toMatchObject({
+      status: 'available',
+      itemCount: 2,
+    });
+  });
+
   it('does not mark a DMO-specific mapping NOT_FOUND as a failed family', async () => {
     const cli = fakeCli({}, {}, {
       [buildMappingPath('Account_DMO__dlm', '65.0', 'default')]: mappingNotFoundOutput,

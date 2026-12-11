@@ -762,7 +762,9 @@ export class RelayDurableObjectCore {
   async request(body: Record<string, unknown>): Promise<Response> {
     const sessionId = await this.authorized(body);
     if (!sessionId || body.sessionId !== sessionId) {
-      return error('NOT_FOUND', 'The bridge request was not found.', 404);
+      // Same shape as cancel/cancelled/unpair: the Worker maps 401 to the
+      // pairing-reset recovery instead of forwarding a generic 404.
+      return error('INVALID_AGENT_TOKEN', 'The bridge pairing is no longer active.', 401);
     }
     const id = body.id;
     const ack = typeof body.ack === 'number'

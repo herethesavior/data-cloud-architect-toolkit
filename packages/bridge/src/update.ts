@@ -23,11 +23,14 @@ interface DetachedChild {
   unref(): void;
 }
 
-const BRIDGE_LOCK_PATH = () => join(homedir(), '.dcat', 'bridge.lock');
+/** Lock and handshake files live under `<homeDir>/.dcat`; injectable so tests never touch the real bridge state. */
+function bridgeStatePath(homeDir: string, file: string): string {
+  return join(homeDir, '.dcat', file);
+}
 
-function lockHolderPid(): number | null {
+function lockHolderPid(lockPath: string): number | null {
   try {
-    const pid = Number.parseInt(readFileSync(BRIDGE_LOCK_PATH(), 'utf8'), 10);
+    const pid = Number.parseInt(readFileSync(lockPath, 'utf8'), 10);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
   } catch {
     return null;
@@ -66,6 +69,8 @@ export interface UpdateOptions {
   logArgs?: readonly string[];
   spawnDetached?: SpawnDetached;
   signal?: AbortSignal;
+  /** Home directory holding `.dcat` state; defaults to the OS home. */
+  homeDir?: string;
 }
 
 const defaultSpawnDetached: SpawnDetached = (command, args, options) => spawn(command, args, options);
@@ -116,6 +121,8 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
   }
 
   const readyTimeoutMs = options.readyTimeoutMs ?? 60_000;
+  const homeDir = options.homeDir ?? homedir();
+  const lockPath = bridgeStatePath(homeDir, 'bridge.lock');
   return {
     version,
     complete: () => new Promise<void>((resolve, reject) => {
@@ -123,7 +130,7 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
       // poll. Resolving on `spawn` alone would declare success even when the
       // replacement dies immediately (bad package, revoked pairing), leaving
       // no bridge serving while the old process exits on the handoff.
-      const sentinelPath = join(homedir(), '.dcat', `.update-ready-${randomBytes(8).toString('hex')}`);
+      const sentinelPath = bridgeStatePath(homeDir, `.update-ready-${randomBytes(8).toString('hex')}`);
       let child: DetachedChild;
       try {
         child = spawnDetached(
@@ -170,7 +177,7 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
         // refused by the lock, lock file stranded on a dead pid).
         deadlineTimer = setTimeout(() => {
           finish(() => {
-            const holder = lockHolderPid();
+            const holder = lockHolderPid(lockPath);
             if (holder !== null && holder !== process.pid && pidAlive(holder)) {
               // The replacement took the lock and is alive but never became
               // ready (e.g. the relay is unreachable): it owns the token
@@ -181,8 +188,8 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
             }
             // The replacement never took the lock, or took it and died:
             // reclaim it so this process remains the one instance.
-            try { unlinkSync(BRIDGE_LOCK_PATH()); } catch { /* Already gone. */ }
-            try { writeFileSync(BRIDGE_LOCK_PATH(), String(process.pid)); } catch { /* Best effort. */ }
+            try { unlinkSync(lockPath); } catch { /* Already gone. */ }
+            try { writeFileSync(lockPath, String(process.pid)); } catch { /* Best effort. */ }
             reject(new CliError(
               'COMMAND_FAILED',
               `Replacement bridge ${version} did not become ready within ${Math.round(readyTimeoutMs / 1_000)} seconds. The previous bridge keeps serving.`,

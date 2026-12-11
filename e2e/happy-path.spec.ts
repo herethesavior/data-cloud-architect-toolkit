@@ -1469,6 +1469,62 @@ test('ERD selection does not resurrect after a guard search excludes and restore
   await expect(page.getByText('Select an object in the diagram to inspect it.')).toBeVisible();
 });
 
+test('ERD guard layout does not jump when the API name pattern becomes active', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+    dataSpace: 'default',
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+
+  const drawAll = page.getByRole('button', { name: /Draw all .* anyway/ });
+  await expect(drawAll).toBeVisible();
+  // Document-relative position: focusing the guard input scrolls it into
+  // view, so viewport-relative boxes would measure the scroll, not layout.
+  // The page also settles after navigation; only a box unchanged across two
+  // reads is a fair baseline.
+  const docBox = () => page.evaluate(() => {
+    const button = Array.from(document.querySelectorAll('button'))
+      .find((b) => /Draw all .* anyway/.test(b.textContent ?? ''));
+    if (!button) return null;
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x + window.scrollX, y: rect.y + window.scrollY };
+  });
+  const stableBox = async () => {
+    let previous: { x: number; y: number } | null = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const box = await docBox();
+      if (box && previous && Math.abs(box.y - previous.y) < 0.5 && Math.abs(box.x - previous.x) < 0.5) return box;
+      previous = box;
+      await page.waitForTimeout(200);
+    }
+    throw new Error('Draw-all button position never stabilized');
+  };
+  const before = await stableBox();
+
+  // Typing the first pattern characters activates starts-with (the default),
+  // which still matches all 180 objects, so the guard stays up — but the
+  // Clear button and status line appearing must not move anything.
+  await page.locator('#erd-guard-name-pattern').fill('Guard_');
+  await expect(page.getByRole('button', { name: 'Clear' }).first()).toBeVisible();
+  await expect(page.getByText(/API name starts with “Guard_”/).first()).toBeVisible();
+
+  const after = await stableBox();
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+});
+
 test('pagination keeps keyboard focus when Next disables itself at the last page', async ({ page }) => {
   const state = createConnectorState();
   state.mode = 'live';

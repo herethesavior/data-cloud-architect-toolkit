@@ -36,8 +36,11 @@ export interface AppState {
   inventoryCache: { at: number; alias: string; inventory: InventorySnapshot; partial?: boolean } | null;
   /** Shared in-flight reads: concurrent cold-cache callers join one CLI run. */
   orgsInFlight: Promise<OrgSummary[]> | null;
-  inventoryInFlight: Map<string, Promise<InventorySnapshot>>;
+  /** In-flight session starts by alias; resolves to the session id callers drain. */
+  inventoryInFlight: Map<string, Promise<string>>;
   cliStatusInFlight: Promise<void> | null;
+  /** When cliStatus was last probed; 0 means never. */
+  cliStatusProbedAt: number;
   /** Bumped whenever caches are invalidated; completions from before the bump must not rewrite them. */
   cacheEpoch: number;
   discoverySessions: Map<string, DiscoverySessionRecord>;
@@ -74,6 +77,7 @@ export function createAppState(config: ConnectorConfig, runner?: ProcessRunner, 
     orgsInFlight: null,
     inventoryInFlight: new Map(),
     cliStatusInFlight: null,
+    cliStatusProbedAt: 0,
     cacheEpoch: 0,
     discoverySessions: new Map(),
     discoveryByAlias: new Map(),
@@ -89,8 +93,24 @@ export async function refreshCliStatus(state: AppState, signal?: AbortSignal): P
   try {
     await run;
   } finally {
+    state.cliStatusProbedAt = Date.now();
     if (state.cliStatusInFlight === run) state.cliStatusInFlight = null;
   }
+}
+
+/**
+ * A transient startup probe failure (cold first `sf --version` timing out)
+ * would otherwise freeze cliStatus at installed:false until manual refresh
+ * or restart, locking inventory in the UI. Status reads re-probe in the
+ * background once the cached failure is a few seconds old; the in-flight
+ * guard keeps it to one probe at a time.
+ */
+const CLI_STATUS_REPROBE_AFTER_MS = 5_000;
+
+export function maybeReprobeCliStatus(state: AppState): void {
+  if (state.mode !== 'live' || state.cliStatus.installed || state.cliStatusInFlight) return;
+  if (Date.now() - state.cliStatusProbedAt <= CLI_STATUS_REPROBE_AFTER_MS) return;
+  void refreshCliStatus(state).catch(() => undefined);
 }
 
 /** Discovery reports the resolved version back to health and relay status. */

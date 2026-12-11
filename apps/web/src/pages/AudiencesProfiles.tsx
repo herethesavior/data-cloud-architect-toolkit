@@ -393,7 +393,7 @@ function FamilyTab<T>(props: {
   const exportItems: ExportMenuItem[] = [
     { id: 'csv', label: 'CSV', description: `Visible ${props.label.toLowerCase()}`, icon: 'download', onSelect: () => download('csv') },
     { id: 'json', label: 'JSON', description: 'Complete machine-readable inventory', icon: 'layers', onSelect: () => download('json') },
-    { id: 'markdown', label: 'Markdown', description: 'Architecture documentation', icon: 'book', onSelect: () => download('markdown') },
+    { id: 'markdown', label: 'Markdown', description: 'Complete architecture documentation (full inventory)', icon: 'book', onSelect: () => download('markdown') },
   ];
 
   const columns = props.columns(props.onSelect);
@@ -413,7 +413,7 @@ function FamilyTab<T>(props: {
         <Badge tone="brand">{shownFamilyCountLabel(props.inventory, props.family, visible.length, props.items.length, props.label.toLowerCase())}</Badge>
         <div className="ml-auto"><ExportMenu items={exportItems} /></div>
       </div>
-      {exportMessage ? <p className="mb-3 text-xs text-ink-soft" role="status">{exportMessage}</p> : null}
+      <p className={`mb-3 text-xs text-ink-soft min-h-4${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
       <FamilyNotice inventory={props.inventory} family={props.family} label={props.label} />
       <SummaryStrip
         items={props.items.length}
@@ -594,7 +594,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
               description="Audience, profile, insight, and data-action definitions in this org — definitions only, never the people or records behind them."
               actions={<>{freshness}</>}
             />
-            {focusMessage ? <p className="mb-4 text-xs text-ink-soft" role="status">{focusMessage}</p> : null}
+            <p className={`mb-4 text-xs text-ink-soft min-h-4${focusMessage ? '' : ' invisible'}`} role="status">{focusMessage}</p>
 
             <div className="mb-4 inline-flex flex-wrap gap-1 rounded-lg border border-line bg-surface-alt p-1" role="group" aria-label="Audience page group">
               {TAB_GROUPS.map((tabGroup) => (

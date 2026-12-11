@@ -265,6 +265,51 @@ function reconcileCapabilities(
 }
 
 /**
+ * Union the progress families of both snapshots, newest entry wins per family.
+ * A scoped refresh carries progress for its scope only; taking it wholesale
+ * would erase every other family's settled/partial state, letting banners
+ * claim "Inventory complete" over families that never finished and degrading
+ * settled count labels to "loaded so far" until the next full refresh.
+ */
+function mergeProgress(
+  previous: DiscoveryProgress | undefined,
+  incoming: DiscoveryProgress | undefined,
+): DiscoveryProgress | undefined {
+  if (!incoming) return undefined;
+  if (!previous) return incoming;
+  // A full snapshot (every relay chunk, every full refresh) already carries
+  // each family; only a scoped refresh drops families, and only then is the
+  // union needed. Wholesale incoming also preserves progress identity for
+  // unchanged-family merges.
+  const incomingNames = new Set(incoming.families.map((family) => family.family));
+  if (previous.families.every((family) => incomingNames.has(family.family))) return incoming;
+  const incomingByFamily = new Map(incoming.families.map((family) => [family.family, family]));
+  const families = previous.families.map((family) => incomingByFamily.get(family.family) ?? family);
+  const known = new Set(previous.families.map((family) => family.family));
+  for (const family of incoming.families) {
+    if (!known.has(family.family)) families.push(family);
+  }
+  const totals = families.map((family) =>
+    family.expectedTotal ?? (family.total !== null && (!family.hasMore || family.total > family.loaded)
+      ? family.total
+      : null));
+  const allComplete = families.every((family) => family.status === 'complete' && !family.hasMore);
+  return {
+    ...incoming,
+    families,
+    loaded: families.reduce((sum, family) => sum + family.loaded, 0),
+    total: totals.every((total): total is number => total !== null)
+      ? totals.reduce((sum, total) => sum + total, 0)
+      : null,
+    state: incoming.state === 'running'
+      ? 'running'
+      : allComplete
+        ? 'complete'
+        : previous.state === 'complete' ? 'partial' : previous.state,
+  };
+}
+
+/**
  * Keep everything the user can see while a new discovery runs, reconcile rows
  * by identity as each page arrives, and only trust a clean terminal pass to
  * remove rows. Metadata always comes from the newest snapshot, except where the
@@ -310,5 +355,8 @@ export function mergeInventorySnapshot(previous: InventorySnapshot | undefined, 
     warnings,
   );
   merged.capabilities = reconcileCapabilities(previous, incoming, visibleCounts);
+  const progress = mergeProgress(previous.progress, incoming.progress);
+  if (progress) merged.progress = progress;
+  else delete merged.progress;
   return merged as unknown as InventorySnapshot;
 }

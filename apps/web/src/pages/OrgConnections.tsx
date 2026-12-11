@@ -360,11 +360,28 @@ export function OrgConnections({
     }
   }, [activeOrgs, confirmingAlias]);
 
+  // Swapping the Hide button for Confirm/Cancel (and later removing the row)
+  // unmounts the focused element; move focus explicitly instead of dropping
+  // it to <body>, where the next Tab would restart at the top of the page.
+  const focusById = (id: string) => {
+    requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }));
+  };
+
+  useEffect(() => {
+    if (confirmingAlias) focusById(`confirm-hide-${confirmingAlias}`);
+  }, [confirmingAlias]);
+
   const removeOrg = (alias: string) => {
     onRemoveOrg(alias);
     setConfirmingAlias(null);
     setRemovalNotice(`${alias} is hidden from DCAT only. Salesforce CLI authentication is unchanged.`);
     if (connectedAlias === alias) setConnectedAlias(null);
+    focusById('org-removal-notice');
+  };
+
+  const cancelRemove = (alias: string) => {
+    setConfirmingAlias(null);
+    focusById(`hide-org-${alias}`);
   };
 
   const restoreOrg = (alias: string) => {
@@ -417,6 +434,7 @@ export function OrgConnections({
             <>
               <span className="text-xs text-ink-soft">Hide from DCAT?</span>
               <Button
+                id={`confirm-hide-${org.alias}`}
                 variant="primary"
                 onClick={() => removeOrg(org.alias)}
                 className="px-2.5 py-1 text-xs"
@@ -426,7 +444,7 @@ export function OrgConnections({
               </Button>
               <Button
                 variant="quiet"
-                onClick={() => setConfirmingAlias(null)}
+                onClick={() => cancelRemove(org.alias)}
                 className="px-2.5 py-1 text-xs"
                 aria-label={`Cancel remove ${org.alias}`}
               >
@@ -435,6 +453,7 @@ export function OrgConnections({
             </>
           ) : (
             <Button
+              id={`hide-org-${org.alias}`}
               variant="quiet"
               onClick={() => setConfirmingAlias(org.alias)}
               className="px-2.5 py-1 text-xs"
@@ -776,7 +795,7 @@ export function OrgConnections({
           }
         >
           {removalNotice ? (
-            <p className="mb-3 rounded-lg border border-line bg-surface-alt px-3 py-2 text-xs text-ink-soft" role="status">
+            <p id="org-removal-notice" tabIndex={-1} className="mb-3 rounded-lg border border-line bg-surface-alt px-3 py-2 text-xs text-ink-soft outline-none" role="status">
               {removalNotice}
             </p>
           ) : null}

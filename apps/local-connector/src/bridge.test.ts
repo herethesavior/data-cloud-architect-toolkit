@@ -462,7 +462,7 @@ describe('executeRelayOperation', () => {
       operation: 'inventory.start',
       alias: 'demo-alt',
       sessionId: 'shared',
-    })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    })).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
 
     // The rejected request must not abort the valid session it tried to borrow.
     await expect(operation(state, {
@@ -649,6 +649,32 @@ describe('runBridge', () => {
     const http: RelayHttp = {
       async post<T>(path: string): Promise<T> {
         if (path === '/api/relay/pair') return {} as T;
+        throw new Error(`Unexpected relay path: ${path}`);
+      },
+    };
+
+    await expect(runBridge({
+      relayUrl: 'https://dcat.example',
+      code: 'PAIR12345678',
+      state: createState(),
+      http,
+      signal: controller.signal,
+      pollIntervalMs: 1,
+      logger: vi.fn(),
+      onPaired,
+    })).rejects.toMatchObject({ code: 'UNEXPECTED_RESPONSE' });
+    expect(onPaired).not.toHaveBeenCalled();
+  });
+
+  it('rejects a null pairing payload instead of crashing on agentToken', async () => {
+    // An empty/non-JSON 200 body reaches the pairing path as null (the poll
+    // path already guards this). It must surface the same UNEXPECTED_RESPONSE
+    // as a malformed object, not a raw TypeError.
+    const controller = new AbortController();
+    const onPaired = vi.fn();
+    const http: RelayHttp = {
+      async post<T>(path: string): Promise<T> {
+        if (path === '/api/relay/pair') return null as T;
         throw new Error(`Unexpected relay path: ${path}`);
       },
     };

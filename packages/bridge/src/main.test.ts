@@ -109,6 +109,44 @@ describe('@dcat-toolkit/bridge CLI', () => {
     }
   });
 
+  it('refuses to steal a lock whose holder has not written its pid yet', async () => {
+    // A concurrent starter creates the lock file before its pid lands in it.
+    // An empty read in that window must not be treated as a stale lock:
+    // unlinking it would let both starters proceed.
+    const { spawn } = await import('node:child_process');
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+    try {
+      let reads = 0;
+      fs.readFile.mockImplementation(async (path: unknown) => {
+        if (String(path).includes('bridge.lock')) {
+          reads += 1;
+          return reads <= 2 ? '' : String(holder.pid);
+        }
+        return JSON.stringify({
+          relayUrl: 'https://dcat.example',
+          token: 'agent-token-1234567890',
+          version: '0.1.0',
+        });
+      });
+      let lockCreated = false;
+      fs.writeFile.mockImplementation(async (path: unknown, _data: unknown, options: unknown) => {
+        if (String(path).includes('bridge.lock') && (options as { flag?: string })?.flag === 'wx') {
+          if (!lockCreated) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+          lockCreated = true;
+        }
+      });
+
+      await expect(main(['start'])).rejects.toThrow('already running');
+      expect(runBridge).not.toHaveBeenCalled();
+      expect(fs.unlink).not.toHaveBeenCalledWith(expect.stringContaining('bridge.lock'));
+    } finally {
+      holder.kill();
+      fs.writeFile.mockReset();
+      fs.writeFile.mockImplementation(async (_path: string, _data: string, _options: unknown) => {});
+      fs.readFile.mockResolvedValue('');
+    }
+  });
+
   it('takes over the lock from its named predecessor during an update handoff', async () => {
     const { spawn } = await import('node:child_process');
     const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });

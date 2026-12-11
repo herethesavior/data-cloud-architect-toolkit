@@ -370,7 +370,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
         const exportItems: ExportMenuItem[] = [
           { id: 'csv', label: 'CSV', description: 'Visible streams', icon: 'download', onSelect: () => download('csv') },
           { id: 'json', label: 'JSON', description: 'Complete machine-readable inventory', icon: 'layers', onSelect: () => download('json') },
-          { id: 'markdown', label: 'Markdown', description: 'Architecture documentation', icon: 'book', onSelect: () => download('markdown') },
+          { id: 'markdown', label: 'Markdown', description: 'Complete architecture documentation (full inventory)', icon: 'book', onSelect: () => download('markdown') },
         ];
 
         const columns: DataTableColumn<DataStream>[] = [
@@ -483,7 +483,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
               }
               meta={<Badge tone="brand">{shownFamilyCountLabel(inventory, 'data-streams', streams.length, inventory.dataStreams.length, 'streams')}</Badge>}
             />
-            {exportMessage ? <p className="mb-4 text-xs text-ink-soft" role="status">{exportMessage}</p> : null}
+            <p className={`mb-4 text-xs text-ink-soft min-h-4${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
 
             {capability && capability.status !== 'available' && capability.status !== 'not-started' ? (
               <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-ink-soft" role="note">

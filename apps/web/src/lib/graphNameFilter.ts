@@ -22,13 +22,13 @@ export interface NamePatternFilter {
 }
 
 export const DEFAULT_NAME_PATTERN_FILTER: NamePatternFilter = {
-  operator: 'contains',
+  operator: 'starts-with',
   value: '',
 };
 
 export const NAME_MATCH_OPERATORS: { value: NameMatchOperator; label: string }[] = [
-  { value: 'contains', label: 'Contains' },
   { value: 'starts-with', label: 'Starts with' },
+  { value: 'contains', label: 'Contains' },
   { value: 'ends-with', label: 'Ends with' },
   { value: 'is-exactly', label: 'Is exactly' },
   { value: 'does-not-contain', label: 'Does not contain' },

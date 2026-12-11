@@ -20,6 +20,7 @@ import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
 import { objectCategory, objectLinks, objectMarkdown } from '../lib/objectDetail.ts';
 import type { ExplorerObject, FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
+import { findStreamForFocus, streamRowKey } from '../lib/streamDetail.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 import { EmptyState } from './DataStates.tsx';
@@ -160,8 +161,10 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         const mappingsLoading = isFamilyLoading(inventory, 'mappings');
         const objectsLoading = isFamilyLoading(inventory, isDlo ? 'dlos' : 'dmos');
         const summaryStats = [
-          { label: 'Objects', value: filtered.length.toLocaleString() },
-          { label: 'Data spaces', value: new Set(filtered.map((object) => object.dataSpace?.trim().toLowerCase()).filter(Boolean)).size.toLocaleString() },
+          // Same honesty rule as Fields/Mapped: counts over objects that have
+          // not arrived yet must not settle as finished numbers.
+          { label: 'Objects', value: objectsLoading ? '—' : filtered.length.toLocaleString() },
+          { label: 'Data spaces', value: objectsLoading ? '—' : new Set(filtered.map((object) => object.dataSpace?.trim().toLowerCase()).filter(Boolean)).size.toLocaleString() },
           // Same honesty rule as Mapped below: a field total over objects
           // that have not arrived yet would settle as a finished count.
           { label: 'Fields', value: objectsLoading ? '—' : filtered.reduce((total, object) => total + object.fields.length, 0).toLocaleString() },
@@ -210,7 +213,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           {
             id: 'markdown',
             label: 'Markdown',
-            description: 'Architecture documentation',
+            description: 'Complete architecture documentation (full inventory)',
             icon: 'book',
             onSelect: () => download('markdown', exportInventoryMarkdown(inventory), 'md', 'text/markdown'),
           },
@@ -233,7 +236,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         const focusTargetExists = (targetKind: FocusObject['kind'], apiName: string) => {
           if (targetKind === 'dlo') return inventory.dlos.some((entry) => sameName(entry.apiName, apiName));
           if (targetKind === 'dmo') return inventory.dmos.some((entry) => sameName(entry.apiName, apiName));
-          if (targetKind === 'stream') return inventory.dataStreams.some((entry) => sameName(entry.apiName, apiName));
+          if (targetKind === 'stream') return findStreamForFocus(inventory.dataStreams, apiName) !== null;
           return inventory.dataTransforms.some((entry) => sameName(entry.apiName, apiName));
         };
         const ObjectLink = ({ targetKind, apiName, label, className = 'mono' }: {
@@ -256,7 +259,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 onFocusObject(focus);
               }}
               className={`break-all text-left text-ink underline decoration-dotted underline-offset-2 transition-colors hover:text-brand ${className}`}
-              title={`Open ${apiName}`}
+              title={`Open ${text}`}
             >
               {text}
             </a>
@@ -447,7 +450,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                   <PaginatedList
                     items={drawerLinks.mappings}
                     pageSize={25}
-                    getKey={(mapping) => mapping.apiName ?? `${mapping.sourceObject}-${mapping.targetObject}`}
+                    getKey={(mapping) => mappingFocusKey(mapping)}
                     container={(children) => <ul className="space-y-2">{children}</ul>}
                     render={(mapping) => (
                       <li className="rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-sm">
@@ -490,11 +493,11 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                       <PaginatedList
                         items={drawerLinks.streams}
                         pageSize={25}
-                        getKey={(stream) => stream.apiName}
+                        getKey={(stream) => streamRowKey(stream)}
                         container={(children) => <ul className="space-y-2">{children}</ul>}
                         render={(stream) => (
                           <li className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-sm">
-                            <ObjectLink targetKind="stream" apiName={stream.apiName} label={stream.label ?? stream.apiName} className="font-medium" />
+                            <ObjectLink targetKind="stream" apiName={streamRowKey(stream)} label={stream.label ?? stream.apiName} className="font-medium" />
                             <Badge tone="neutral">{stream.status ?? 'Status unknown'}</Badge>
                             {stream.refreshMetadata ? <span className="text-xs text-ink-soft">{stream.refreshMetadata}</span> : null}
                           </li>
@@ -602,7 +605,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 </div>
               ))}
             </dl>
-            {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
+            <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
             {capability && capability.status !== 'available' && capability.status !== 'not-started' ? (
               <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-ink-soft" role="note">

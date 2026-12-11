@@ -812,7 +812,7 @@ function DataLineageExplorerView({
         }
       />
 
-      {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
+      <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
       <div ref={canvasRef} className="lineage-fullscreen-shell">
       <div className="mb-3 flex flex-wrap items-center gap-2">

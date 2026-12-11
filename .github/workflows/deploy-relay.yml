@@ -18,6 +18,11 @@ on:
     branches: [main]
     paths:
       - 'apps/hosted-worker/**'
+      # The Worker bundles these packages (relay DO chunking/schemas from
+      # core; demo fixtures from test-fixtures). A core-only change must
+      # redeploy the DO script too, or Pages and the DO drift apart again.
+      - 'packages/core/**'
+      - 'packages/test-fixtures/**'
       - 'wrangler.jsonc'
       - 'scripts/check-hosted.mjs'
       - '.github/workflows/deploy-relay.yml'

@@ -26,6 +26,43 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Sitewide production review 4 (local + hosted), every fix proven by a failing
+  test, executable probe, or browser measurement first. Reported bugs: the
+  ERD/Lineage API-name filter no longer jumps the layout when it activates
+  (Clear, status, and below-status rows stay mounted at reserved size, and
+  the status row no longer widens the toolbar control), `Starts with` is now
+  the default name-match operator, and Data Space counts read every
+  documented membership shape (`dataspaceInfo`, bare `dataspace`, and
+  developer-name-before-label joins) so assigned DMOs/DLOs/streams count.
+  Hosted: demo inventory now serves through the progressive session routes
+  the web client calls (a fresh demo visit previously failed as "bridge too
+  old"); a protocol probe answered without a protocol number reads as
+  outdated; a wiped relay DO reports pairing-reset on request polls like its
+  sibling operations; the SPA shell answers 404 for missing asset paths,
+  revalidates on every load, and hosted responses carry a same-origin CSP;
+  the relay deploy workflow also triggers on the core/test-fixtures packages
+  the Worker bundles. Data correctness: scoped refreshes keep unscopped
+  families' progress in the merged cache; distinct same-named streams from
+  different connectors survive producer dedupe; persisted snapshots with
+  schema-valid null transform inputs and dev-hub/other org environments are
+  no longer dropped or degraded on rehydration. Local connector and bridge:
+  a mode or API-version change landing during the version probe supersedes
+  that start instead of registering a load in demo mode or reverting the
+  saved selection; one caller's disconnect no longer fails joiners sharing
+  an inventory drain; org display propagates browser disconnects; a
+  foreign-org session id reports SESSION_EXPIRED so the client recovers
+  fresh; CLI status re-probes after a transient startup failure; empty
+  pairing responses fail cleanly; installer timeouts reject even when the
+  killed child closes promptly; the bridge lock is not stealable from a
+  starter that has not written its pid yet; the local web build lock is
+  pid-owned so slow live builds are never stolen. UI/UX: ObjectExplorer
+  stats and the Change Impact target count stop presenting loading counts
+  as settled; the DLO drawer keys/links duplicate-named streams and
+  mappings by their full identity; the org Hide confirmation keeps keyboard
+  focus in the row; page status lines reserve their height and the copy
+  button reserves its widest label; Markdown exports disclose that they
+  contain the full inventory. The bridge self-update tests now run against
+  a throwaway home instead of the developer's real bridge lock file.
 - Sitewide production review (local + hosted), every fix proven by a failing
   test, executable probe, or browser check first. Hosted relay: a
   claimed-but-cancelled task no longer wedges the relay slot forever (the

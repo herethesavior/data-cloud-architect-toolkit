@@ -572,6 +572,31 @@ describe('OrgConnections connect wizard', () => {
     expect(await screen.findByText(/hidden from DCAT only/)).toBeInTheDocument();
   });
 
+  it('keeps keyboard focus inside the row when the hide confirmation swaps buttons', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    vi.mocked(api.orgs).mockResolvedValue([connectedOrg]);
+    renderOrgConnections();
+
+    expect(await screen.findByRole('table', { name: 'Authenticated Salesforce orgs' })).toBeInTheDocument();
+    const hide = screen.getByRole('button', { name: 'Hide prod-org' });
+    hide.focus();
+    await userEvent.click(hide);
+
+    // The Hide button unmounted; focus must land on Confirm, not <body>.
+    const confirm = screen.getByRole('button', { name: 'Confirm hide prod-org' });
+    await vi.waitFor(() => expect(confirm).toHaveFocus());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel remove prod-org' }));
+    const hideAgain = screen.getByRole('button', { name: 'Hide prod-org' });
+    await vi.waitFor(() => expect(hideAgain).toHaveFocus());
+
+    await userEvent.click(hideAgain);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm hide prod-org' }));
+    // The row is gone; focus lands on the removal notice instead of <body>.
+    const notice = await screen.findByText(/hidden from DCAT only/);
+    await vi.waitFor(() => expect(notice).toHaveFocus());
+  });
+
   it('shows and restores removed orgs without touching Salesforce CLI auth', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     vi.mocked(api.orgs).mockResolvedValue([connectedOrg]);
