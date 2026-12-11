@@ -38,7 +38,7 @@ export function resolveNpmShim(shimPath: string): ResolvedCommand | null {
       .replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (token, name: string) =>
         process.env[name] ?? process.env[name.toUpperCase()] ?? token),
   );
-  const match = /"([^"]+node\.exe)"\s+"([^"]*npm-cli\.js)"/i.exec(contents);
+  const match = /"([^"]+node(?:\.exe)?)"\s+"([^"]*npm-cli\.js)"/i.exec(contents);
   if (!match) return null;
   const nodeExe = expand(match[1]!);
   const npmCli = expand(match[2]!);
