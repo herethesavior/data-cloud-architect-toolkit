@@ -26,6 +26,23 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Design pass phases on this branch, each proven by failing tests or browser
+  measurements first and landed as its own green commit. Responsive
+  completeness: Data Dictionary, every Audiences & Profiles family tab, and
+  Org Connections (active and hidden) render phone cards below the md
+  breakpoint instead of forcing horizontal scroll through a wide table, with
+  full task parity — the shared table sort state now also drives a phone
+  sort control. The table's fixed 680px minimum width is gone, so drawer
+  sub-tables size to their container. Accessibility structure: exactly one
+  h1 per page (the main-content title; the app header title is now plain
+  context text, and Org Connections/Help page titles match their nav names),
+  full-page loading states render as h1, and directly-nested h3/h4 headings
+  (Data Space cards, Help panels, About chapters, command palette) were
+  promoted to valid outline levels. Visual consistency at small widths:
+  every screen now fits a 320px viewport with no horizontal overflow
+  (including a long unbreakable lineage gap label that widened the page),
+  and dictionary card links carry finger-sized hit areas without growing
+  desktop table rows.
 - Sitewide production review 4 (local + hosted), every fix proven by a failing
   test, executable probe, or browser measurement first. Reported bugs: the
   ERD/Lineage API-name filter no longer jumps the layout when it activates
