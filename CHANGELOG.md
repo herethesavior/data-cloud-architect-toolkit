@@ -43,6 +43,16 @@ by release train rather than by individual unpublished versions.
   (including a long unbreakable lineage gap label that widened the page),
   and dictionary card links carry finger-sized hit areas without growing
   desktop table rows.
+- Strict re-review hardening, again proven test-first: full-page
+  error/empty/no-org states keep exactly one h1 after the heading change;
+  superseded-generation progress can no longer stick on "running" or leave
+  stale families claiming to load; epoch-superseded discovery starts report
+  SESSION_EXPIRED so existing recovery layers restart them transparently;
+  the bridge lock verifies ownership after acquiring it; the hosted shell
+  serves `/index.html` again; Data Space join-key precedence is unified on
+  both sides of the join; installer kill reasons survive late error events;
+  and the inventory-path loading priority from the merged discovery change
+  was integrated and re-verified end to end (all modes).
 - Sitewide production review 4 (local + hosted), every fix proven by a failing
   test, executable probe, or browser measurement first. Reported bugs: the
   ERD/Lineage API-name filter no longer jumps the layout when it activates
@@ -70,9 +80,11 @@ by release train rather than by individual unpublished versions.
   foreign-org session id reports SESSION_EXPIRED so the client recovers
   fresh; CLI status re-probes after a transient startup failure; empty
   pairing responses fail cleanly; installer timeouts reject even when the
-  killed child closes promptly; the bridge lock is not stealable from a
-  starter that has not written its pid yet; the local web build lock is
-  pid-owned so slow live builds are never stolen. UI/UX: ObjectExplorer
+  killed child closes promptly; the bridge lock waits out a starter that
+  has not written its pid yet and verifies lock ownership after acquiring
+  it (a lock abandoned empty by a killed starter is reclaimed); the local
+  web build lock is pid-owned so slow live builds are never stolen.
+  UI/UX: ObjectExplorer
   stats and the Change Impact target count stop presenting loading counts
   as settled; the DLO drawer keys/links duplicate-named streams and
   mappings by their full identity; the org Hide confirmation keeps keyboard

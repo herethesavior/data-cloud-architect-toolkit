@@ -284,7 +284,20 @@ function mergeProgress(
   const incomingNames = new Set(incoming.families.map((family) => family.family));
   if (previous.families.every((family) => incomingNames.has(family.family))) return incoming;
   const incomingByFamily = new Map(incoming.families.map((family) => [family.family, family]));
-  const families = previous.families.map((family) => incomingByFamily.get(family.family) ?? family);
+  // A terminal scoped snapshot from a NEW generation supersedes the previous
+  // run: its still-running/not-started entries will never be updated again,
+  // so freeze them as partial instead of leaving "still loading" claims
+  // (isFamilyLoading reads hasMore) pinned to families nothing is loading.
+  const sameGeneration = incoming.generation != null && incoming.generation === previous.generation;
+  const terminalizeStale = incoming.state !== 'running' && !sameGeneration;
+  const families = previous.families.map((family) => {
+    const incomingFamily = incomingByFamily.get(family.family);
+    if (incomingFamily) return incomingFamily;
+    if (terminalizeStale && (family.status === 'running' || family.status === 'not-started')) {
+      return { ...family, status: 'partial' as const, hasMore: false };
+    }
+    return family;
+  });
   const known = new Set(previous.families.map((family) => family.family));
   for (const family of incoming.families) {
     if (!known.has(family.family)) families.push(family);
@@ -299,7 +312,6 @@ function mergeProgress(
   // that will never update them again, so they must not resurrect a running
   // state (perpetual spinner). Within the same generation they are genuinely
   // still in flight and running stays truthful.
-  const sameGeneration = incoming.generation != null && incoming.generation === previous.generation;
   const anyActive = families.some((family) => family.hasMore || family.status === 'running');
   return {
     ...incoming,

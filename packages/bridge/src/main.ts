@@ -59,9 +59,24 @@ function pidAlive(pid: number): boolean {
  */
 async function acquireBridgeLock(): Promise<() => Promise<void>> {
   await mkdir(join(homedir(), '.dcat'), { recursive: true, mode: 0o700 });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       await writeFile(lockPath, String(process.pid), { encoding: 'utf8', flag: 'wx' });
+      // Verify the path still names THIS process before running. A starter
+      // suspended between wx-create and pid-write can be unlinked as stale
+      // by a second starter and resume writing into the unlinked inode;
+      // without this check both would proceed (on POSIX the late writer's
+      // pid never reaches the path, so only the verifier can catch it).
+      let verified = false;
+      for (let check = 0; check < 10 && !verified; check += 1) {
+        try {
+          verified = (await readFile(lockPath, 'utf8')).trim() === String(process.pid);
+        } catch { /* Path momentarily replaced; keep checking briefly. */ }
+        if (!verified) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      if (!verified) {
+        throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING());
+      }
       return async () => {
         try {
           const holder = await readFile(lockPath, 'utf8');

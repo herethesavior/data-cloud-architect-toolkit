@@ -42,7 +42,9 @@ describe('NoOrgState', () => {
 
   it('renders the checking and error branches as an h1 too', () => {
     const checking = renderState(actions({ orgList: { status: 'checking' } }));
-    expect(screen.getByRole('heading', { name: 'No org selected', level: 1 })).toBeInTheDocument();
+    // The checking heading describes the in-flight check, not a settled
+    // no-org conclusion the user has not reached yet.
+    expect(screen.getByRole('heading', { name: 'Checking for Salesforce orgs', level: 1 })).toBeInTheDocument();
     checking.unmount();
 
     renderState(actions({

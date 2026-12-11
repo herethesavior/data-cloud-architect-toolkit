@@ -25,7 +25,7 @@ export function NoOrgState({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
   if (actions?.orgList.status === 'checking') {
     return (
       <>
-        <HeadingTag className="sr-only">No org selected</HeadingTag>
+        <HeadingTag className="sr-only">Checking for Salesforce orgs</HeadingTag>
         <LoadingState label="Checking for Salesforce orgs..." />
       </>
     );

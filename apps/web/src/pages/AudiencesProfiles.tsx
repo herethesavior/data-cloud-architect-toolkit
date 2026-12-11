@@ -466,7 +466,7 @@ function FamilyTab<T>(props: {
             <PaginatedList
               items={sortRowsByColumn(visible, columns, sort)}
               pageSize={100}
-              resetSignal={sort ? `${sort.key}:${sort.direction}` : undefined}
+              resetSignal={`${sort?.key ?? ''}:${sort?.direction ?? ''}|${visible[0] ? props.getKey(visible[0]) : ''}:${visible.length}`}
               getKey={props.getKey}
               container={(children) => <div className="grid gap-2">{children}</div>}
               render={(item) => (

@@ -143,6 +143,10 @@ describe('createNodeCommandRunner', () => {
       await vi.advanceTimersByTimeAsync(1_000);
       expect(child.kill).toHaveBeenCalledTimes(1);
       child.emit('error', new Error('kill failed'));
+      // Settlement still waits out the grace timer (which also arms SIGKILL
+      // escalation); the late error must not settle early with a different
+      // classification or orphan the kill timers.
+      await vi.advanceTimersByTimeAsync(1_500);
       await rejection;
     } finally {
       vi.useRealTimers();

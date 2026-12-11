@@ -173,8 +173,11 @@ export function acquireBuildLock(lockDir, { timeoutMs = 150_000 } = {}) {
     writeFileSync(join(lockDir, 'owner.json'), `${process.pid}\n`);
   } catch (error) {
     // Never leak an ownerless lock dir we just created: later runs can only
-    // steal it via the 10s age rule, delaying the next start.
-    rmSync(lockDir, { recursive: true, force: true });
+    // steal it via the 10s age rule, delaying the next start. Cleanup is
+    // best-effort — the original write error is the one to surface.
+    try {
+      rmSync(lockDir, { recursive: true, force: true });
+    } catch { /* Best effort; the write error below is authoritative. */ }
     throw error;
   }
 }

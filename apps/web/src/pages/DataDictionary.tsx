@@ -292,7 +292,7 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                   <PaginatedList
                     items={sortRowsByColumn(rows, columns, sort)}
                     pageSize={100}
-                    resetSignal={sort ? `${sort.key}:${sort.direction}` : undefined}
+                    resetSignal={`${sort?.key ?? ''}:${sort?.direction ?? ''}|${rows[0]?.key ?? ''}:${rows.length}`}
                     getKey={(row) => row.key}
                     container={(children) => <div className="grid gap-2">{children}</div>}
                     render={(row) => {

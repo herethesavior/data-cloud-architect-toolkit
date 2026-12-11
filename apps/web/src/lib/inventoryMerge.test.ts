@@ -453,8 +453,10 @@ describe('mergeInventorySnapshot', () => {
 
     const merged = mergeInventorySnapshot(previous, scoped);
     expect(merged.progress!.state).toBe('partial');
-    // The retained unscopped entry stays visible for labels/banners.
-    expect(merged.progress!.families.find((f) => f.family === 'segments')).toMatchObject({ loaded: 1 });
+    // The retained unscopped entry stays visible for labels/banners, frozen
+    // as partial (not perpetually "still loading" via hasMore).
+    expect(merged.progress!.families.find((f) => f.family === 'segments'))
+      .toMatchObject({ loaded: 1, status: 'partial', hasMore: false });
   });
 
   it('keeps running while the same generation still has active families', () => {
