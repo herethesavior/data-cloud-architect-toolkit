@@ -259,6 +259,26 @@ describe('bounded parallel reads (Phase B)', () => {
     expect(sharedFlags(runner)).toEqual([false, true, false, false]);
   });
 
+  it('still falls back when a numeric 401 failure is really an expired token', async () => {
+    let call = 0;
+    const runner = fakeRunner({
+      run: vi.fn(async () => {
+        call += 1;
+        if (call === 2) {
+          throw new CliError('COMMAND_FAILED', 'Salesforce CLI command failed: ERROR running api request rest: status code 401 Unauthorized: access token expired');
+        }
+        return { stdout: '{"ok":true}', stderr: '', exitCode: 0 };
+      }),
+    });
+    const adapter = new SalesforceCliAdapter(runner);
+    await adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-spaces');
+    await expect(adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-lake-objects'))
+      .resolves.toBe('{"ok":true}');
+
+    expect(sharedFlags(runner)).toEqual([false, true, false]);
+    expect(getCliReadConcurrency()).toBe(1);
+  });
+
   it('disables concurrency after a shared read returns empty stdout', async () => {
     let call = 0;
     const runner = fakeRunner({

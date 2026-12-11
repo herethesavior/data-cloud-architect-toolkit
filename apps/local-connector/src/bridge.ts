@@ -265,7 +265,7 @@ async function executeRelayOperationWithHandoff(
       const alias = validateAlias(task.alias);
       const id = validateTransformId(task.id);
       const org = await findOrg(state, alias, signal);
-      const context = await resolveTransformContext(state, org, id, task.apiVersion);
+      const context = await resolveTransformContext(state, org, id, task.apiVersion, signal);
       // Mirror the local route: an unresolvable version is an informative
       // unsupported bundle seeded from inventory, not a load failure.
       if (!context.apiVersion) {
@@ -506,6 +506,13 @@ async function runBridgeLoop(options: BridgeOptions): Promise<void> {
         const startedAt = Date.now();
         if (await taskCancelled(http, token, task.id, options.signal)) {
           logger.info(`${action} skipped`, { request, reason: 'cancelled' });
+          // Answer terminally so the relay slot frees now; skipping silently
+          // would leave the cancelled task holding the slot until its expiry.
+          await postResponse(http, token, {
+            id: task.id,
+            ok: false,
+            error: { code: 'CANCELLED', message: 'The request was cancelled.' },
+          }, options.signal).catch(() => undefined);
           continue;
         }
         let response: RelayResponse;

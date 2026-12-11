@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Tabs } from './Tabs.tsx';
@@ -55,5 +56,34 @@ describe('Tabs', () => {
     rerender(<Tabs items={items} label="Sections" activeId="two" onActiveChange={onActiveChange} />);
     expect(screen.getByRole('tab', { name: 'Two' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Second panel')).toBeInTheDocument();
+  });
+
+  it('moves focus into the new panel when a panel control switches tabs', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [active, setActive] = useState('one');
+      return (
+        <Tabs
+          label="Sections"
+          activeId={active}
+          onActiveChange={setActive}
+          items={[
+            {
+              id: 'one',
+              label: 'One',
+              content: <button type="button" onClick={() => setActive('two')}>Open connections</button>,
+            },
+            { id: 'two', label: 'Two', content: <p>Second panel</p> },
+          ]}
+        />
+      );
+    }
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'Open connections' }));
+
+    // The clicked button unmounted with its panel; focus must land on the
+    // new tabpanel instead of falling back to <body>.
+    expect(screen.getByRole('tabpanel')).toHaveFocus();
   });
 });

@@ -204,6 +204,17 @@ describe('ERD graph model', () => {
     expect(graph.skippedFlowReferences).toBe(0);
   });
 
+  it('merges duplicate-named DMOs into one node id', () => {
+    // Duplicate API names are one node in the canvas; React Flow requires
+    // unique ids, so a repeated DMO must not produce a second node.
+    const inventory = structuredClone(demoInventory);
+    inventory.dmos = [...inventory.dmos, structuredClone(inventory.dmos[0]!)];
+    const graph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected', objectType: 'dmo' });
+    const ids = graph.nodes.map((node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(demoInventory.dmos.length);
+  });
+
   it('dlo mode draws only DLO nodes and the DLO→DLO transform flow edge', () => {
     const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'dlo' });
     expect(graph.nodes).toHaveLength(9);
@@ -238,6 +249,20 @@ describe('ERD graph model', () => {
     expect(filterErdEdges(graph.edges, 'all', 'N:1')).toHaveLength(3);
     expect(filterErdEdges(graph.edges, 'all', 'all')).toHaveLength(31);
     expect(countErdCardinalities(graph.edges).all).toBe(10);
+  });
+
+  it('marks transform flow pairings as inferred while mapping flows stay confirmed', () => {
+    // A mapping names its exact source and target, but a transform only
+    // names input and output sets: every input-to-output pairing drawn
+    // through it is DCAT-derived, not a source-confirmed pair.
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const flows = graph.edges.filter((edge) => edge.data?.kind === 'flow');
+    expect(flows.filter((edge) => edge.data?.flowKind === 'transform').every((edge) => edge.data?.certainty === 'inferred')).toBe(true);
+    expect(flows.filter((edge) => edge.data?.flowKind === 'mapping').every((edge) => edge.data?.certainty === 'confirmed')).toBe(true);
+    // The certainty filter follows the same split.
+    const inferred = filterErdEdges(graph.edges, 'inferred');
+    expect(inferred.some((edge) => edge.data?.flowKind === 'transform')).toBe(true);
+    expect(inferred.some((edge) => edge.data?.flowKind === 'mapping')).toBe(false);
   });
 
   it('creates no flow edge for unresolved references and counts them as skipped', () => {

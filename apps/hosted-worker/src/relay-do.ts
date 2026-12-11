@@ -25,6 +25,10 @@ export const RELAY_REQUEST_LONG_POLL_MS = 8_000;
 const SEEN_THROTTLE_MS = 20_000;
 /** One result is retained per session; this caps a hostile or accidental giant payload. */
 export const MAX_RELAY_RESPONSE_BYTES = 5 * 1024 * 1024;
+/** Stored chunks stay deliverable briefly past the queue deadline: the bucket
+ * of time between the bridge responding and the browser acknowledging the
+ * last chunk must not turn a fully stored result into an expiry. */
+export const CHUNK_DELIVERY_GRACE_MS = 120_000;
 
 export interface SqlResultLike {
   toArray(): Array<Record<string, unknown>>;
@@ -90,7 +94,7 @@ function parseCompatibility(value: unknown): ApiVersionStatus | null {
 }
 
 /** Bridge-supplied text is bounded and redacted at ingestion, never rejected for size. */
-function boundCli(cli: CliStatus): CliStatus {
+export function boundCli(cli: CliStatus): CliStatus {
   return {
     ...cli,
     version: cli.version?.slice(0, 64) ?? null,
@@ -98,7 +102,7 @@ function boundCli(cli: CliStatus): CliStatus {
   };
 }
 
-function boundCompatibility(compatibility: ApiVersionStatus): ApiVersionStatus {
+export function boundCompatibility(compatibility: ApiVersionStatus): ApiVersionStatus {
   return {
     ...compatibility,
     supported: compatibility.supported.slice(0, 128).map((version) => version.slice(0, 64)),
@@ -230,7 +234,17 @@ export class RelayDurableObjectCore {
     }
     this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'chunk_count');
     this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'chunk_index');
+    this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'chunk_stored_at');
     this.sql.exec('DELETE FROM relay_meta WHERE key = ?', 'chunked_completed_count');
+  }
+
+  /** Chunked results get a delivery grace past the queue deadline (see CHUNK_DELIVERY_GRACE_MS). */
+  private chunkEffectiveExpiry(request: StoredRequest): number {
+    if (this.getMetaNumber('chunk_count') === null) return request.expiresAt;
+    const storedAt = this.getMetaNumber('chunk_stored_at');
+    return storedAt === null
+      ? request.expiresAt
+      : Math.max(request.expiresAt, storedAt + CHUNK_DELIVERY_GRACE_MS);
   }
 
   private async authorized(body: Record<string, unknown>): Promise<string | null> {
@@ -328,8 +342,9 @@ export class RelayDurableObjectCore {
         : { id: request.id, status: 'completed', result: request.response.result, error: null };
     }
     // An expired request must not be kept alive by undelivered chunks: that
-    // would hold the single relay slot and block every later operation.
-    if (request.expiresAt <= now) {
+    // would hold the single relay slot and block every later operation. The
+    // chunk grace only extends delivery of an already-stored result.
+    if (this.chunkEffectiveExpiry(request) <= now) {
       return {
         id: request.id,
         status: 'expired',
@@ -357,7 +372,7 @@ export class RelayDurableObjectCore {
     if (request.response) return null;
     // A cancelled or expired request must report that terminal state even if a
     // stale poll arrives carrying an acknowledgement.
-    if (this.getMeta('canceled_request_id') === request.id || request.expiresAt <= now) return null;
+    if (this.getMeta('canceled_request_id') === request.id || this.chunkEffectiveExpiry(request) <= now) return null;
     const count = this.getMetaNumber('chunk_count');
     let index = this.getMetaNumber('chunk_index');
     if (count === null || index === null) return null;
@@ -655,6 +670,7 @@ export class RelayDurableObjectCore {
         this.clearChunks();
         this.setMeta('chunk_count', String(chunks.length));
         this.setMeta('chunk_index', '0');
+        this.setMeta('chunk_stored_at', String(Date.now()));
         chunks.forEach((result, index) => this.setMeta(`chunk_${index}`, JSON.stringify(result)));
         this.wakeRequestWaiters(response.data.id);
         return json({ ok: true });
@@ -698,7 +714,14 @@ export class RelayDurableObjectCore {
       // itself) before new work takes the slot — except mode.set, which
       // is how a mode change preempts the cancelled work.
       const canceledWhileClaimed = this.getMeta('canceled_request_id') === active.id && active.claimedAt !== null;
-      if (canceledWhileClaimed && operation.data.operation !== 'mode.set') {
+      // A claimed-but-cancelled task only holds the slot while it can still
+      // produce output. Once it has responded, stored chunks, or expired,
+      // the bridge is done with it (the cancel marker is never cleared), so
+      // new work must proceed instead of wedging on BRIDGE_BUSY forever.
+      const canceledTaskFinished = active.response !== null
+        || this.pendingChunkCount() > 0
+        || this.chunkEffectiveExpiry(active) <= now;
+      if (canceledWhileClaimed && !canceledTaskFinished && operation.data.operation !== 'mode.set') {
         return error('BRIDGE_BUSY', `A ${active.operation.operation} request is still running. Wait for it to finish.`, 409);
       }
       const state = this.requestState(active, now);
@@ -716,8 +739,10 @@ export class RelayDurableObjectCore {
     }
     // A bridge executing a claimed task cannot poll, so `last_seen_at` may be
     // old while work is still in flight. Busy state is handled above.
+    // mode.set is exempt: it preempts exactly that claimed task, whose
+    // execution is itself proof the bridge is alive.
     const seen = this.getMetaNumber('last_seen_at');
-    if (seen !== null && now - seen > BRIDGE_STALE_AFTER_MS) {
+    if (operation.data.operation !== 'mode.set' && seen !== null && now - seen > BRIDGE_STALE_AFTER_MS) {
       return error('BRIDGE_NOT_CONNECTED', 'The local bridge is offline. Restart it and try again.', 409);
     }
     if (active) this.wakeRequestWaiters(active.id);
@@ -795,6 +820,17 @@ export class RelayDurableObjectCore {
 
     const after = read();
     if (!after || after.id !== id) {
+      // Mirror the non-waiting read above: a request that was cancelled and
+      // then overwritten reports its cancelled terminal state, not a bare
+      // 404 that looks like the request never existed.
+      if (typeof id === 'string' && this.getMeta('canceled_tombstone_id') === id) {
+        return json({
+          id,
+          status: 'failed',
+          result: null,
+          error: { code: 'CANCELLED', message: 'The request was cancelled.' },
+        });
+      }
       return error('NOT_FOUND', 'The bridge request was not found.', 404);
     }
     // The caller's timestamp predates the long poll; use the current time so a

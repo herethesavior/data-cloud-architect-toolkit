@@ -43,6 +43,33 @@ describe('parseOrgList', () => {
     expect([...byAlias.values()]).not.toContain('unknown');
   });
 
+  it('prefers the richer duplicate entry across collections', () => {
+    // The same org can appear in `other` (no alias yet) and again in `orgs`
+    // (real alias + connected status). Keeping the first entry would present
+    // the username as the alias and lose the connection state.
+    const raw = JSON.stringify({
+      status: 0,
+      result: {
+        other: [{ username: 'architect@example.com', orgId: '00D1', instanceUrl: 'https://example.my.salesforce.com' }],
+        orgs: [{
+          alias: 'prod',
+          username: 'architect@example.com',
+          orgId: '00D1',
+          instanceUrl: 'https://example.my.salesforce.com',
+          connectedStatus: 'Connected',
+          isDefaultUsername: true,
+        }],
+      },
+    });
+    const orgs = parseOrgList(raw);
+    expect(orgs).toHaveLength(1);
+    expect(orgs[0]).toMatchObject({
+      alias: 'prod',
+      connectedStatus: 'Connected',
+      isDefault: true,
+    });
+  });
+
   it('rejects an unrecognized shape instead of inventing data', () => {
     expect(() => parseOrgList(orgListUnexpectedJson)).toThrow(CliError);
   });

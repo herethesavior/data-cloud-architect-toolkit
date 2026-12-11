@@ -191,10 +191,17 @@ export function buildErdGraph(
   },
 ): ErdGraph {
   const objectType = options.objectType ?? 'dmo';
+  // Duplicate API names are one canvas node; React Flow ids must be unique.
+  const seenNodeIds = new Set<string>();
   const selection: ErdSelection = [
     ...(objectType !== 'dmo' ? inventory.dlos.map((object) => ({ kind: 'dlo' as const, object })) : []),
     ...(objectType !== 'dlo' ? inventory.dmos.map((object) => ({ kind: 'dmo' as const, object })) : []),
-  ];
+  ].filter((entry) => {
+    const id = erdNodeId(entry.kind, entry.object.apiName);
+    if (seenNodeIds.has(id)) return false;
+    seenNodeIds.add(id);
+    return true;
+  });
   const selectedIds = new Set(selection.map(({ kind, object }) => erdNodeId(kind, object.apiName)));
 
   // Relationship endpoint names come from a different payload than the DMO
@@ -442,7 +449,9 @@ export function buildErdGraph(
         kind: 'flow',
         flowKind: flow.flowKind,
         via: flow.via,
-        certainty: 'confirmed',
+        // A mapping names its exact pair; a transform only names input and
+        // output sets, so each drawn input-to-output pairing is derived.
+        certainty: flow.flowKind === 'mapping' ? 'confirmed' : 'inferred',
         cardinality: '',
         cardinalityCanonical: null,
         status: null,

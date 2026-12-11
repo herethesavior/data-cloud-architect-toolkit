@@ -181,6 +181,14 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getAllByRole('img', { name: /inventory.*loading/i }).length).toBeGreaterThan(0);
   });
 
+  it('does not present a partial Fields count as settled while objects load', async () => {
+    renderExplorer(snapshotFor('running'));
+
+    await screen.findByTestId('inventory-progress');
+    const summary = await screen.findByTestId('inventory-summary');
+    expect(within(summary).getByText('Fields', { exact: true }).parentElement?.textContent).toContain('—');
+  });
+
   it('shows Data Transform Details warming beside the loading families', async () => {
     const snapshot = snapshotFor('running');
     vi.spyOn(api, 'transformBundle').mockReturnValue(new Promise(() => undefined));

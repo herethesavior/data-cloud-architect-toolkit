@@ -1,5 +1,6 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { CommandResult, CommandRunner } from './install.ts';
 import { prepareBridgeUpdate } from './update.ts';
@@ -74,6 +75,54 @@ describe('bridge self-update', () => {
     expect(options).toMatchObject({ detached: true, stdio: 'ignore', windowsHide: true });
     expect(child.unref).toHaveBeenCalledOnce();
     expect(logger).toHaveBeenCalledWith(expect.stringContaining('0.2.2'));
+  });
+
+  it('passes its own pid to the replacement so it can take over the lock', async () => {
+    const child = detachedChild();
+    const spawnDetached = vi.fn((_command: string, _args: readonly string[], _options: unknown) => child);
+    const update = await prepareBridgeUpdate({
+      env: { PATH: '/usr/bin' },
+      runner: runner([{ stdout: '"0.2.2"' }, {}]),
+      spawnDetached,
+    });
+
+    const completion = update.complete();
+    child.emit('spawn');
+    const spawnOptions = vi.mocked(spawnDetached).mock.calls[0]?.[2] as { env: NodeJS.ProcessEnv };
+    expect(spawnOptions.env.DCAT_BRIDGE_HANDOFF_FROM).toBe(String(process.pid));
+    const sentinelPath = spawnOptions.env.DCAT_BRIDGE_READY_SENTINEL!;
+    mkdirSync(dirname(sentinelPath), { recursive: true });
+    writeFileSync(sentinelPath, 'ready\n');
+    await expect(completion).resolves.toBeUndefined();
+  });
+
+  it('reclaims the lock file when the replacement took it and then died', async () => {
+    const lockPath = join(homedir(), '.dcat', 'bridge.lock');
+    const prior = existsSync(lockPath) ? readFileSync(lockPath, 'utf8') : null;
+    const child = detachedChild();
+    try {
+      mkdirSync(dirname(lockPath), { recursive: true });
+      writeFileSync(lockPath, '999999937\n');
+      const update = await prepareBridgeUpdate({
+        env: { PATH: '/usr/bin' },
+        runner: runner([{ stdout: '"0.2.2"' }, {}]),
+        spawnDetached: () => child,
+        readyTimeoutMs: 300,
+      });
+
+      const completion = update.complete();
+      child.emit('spawn');
+      await expect(completion).rejects.toMatchObject({ code: 'COMMAND_FAILED' });
+      // The dead replacement's pid is gone from the lock: this process holds
+      // it again so a manual start cannot create a second bridge.
+      expect(readFileSync(lockPath, 'utf8').trim()).toBe(String(process.pid));
+    } finally {
+      if (prior === null) {
+        try { unlinkSync(lockPath); } catch { /* already gone */ }
+      } else {
+        writeFileSync(lockPath, prior);
+      }
+    }
   });
 
   it('keeps serving with the old bridge when the replacement never becomes ready', async () => {

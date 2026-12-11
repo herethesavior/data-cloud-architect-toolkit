@@ -258,8 +258,27 @@ describe('Settings bridge diagnostics', () => {
     await userEvent.click(screen.getByRole('radio', { name: /Latest available/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Save & refresh' }));
 
-    expect(await screen.findByText(/API version saved, but refreshing metadata failed/)).toBeInTheDocument();
+    // No org is selected, so there is nothing to refresh yet: the saved
+    // notice says so instead of reporting a misleading refresh failure.
+    expect(await screen.findByText(/API version saved\. Select an org to load metadata with it\./)).toBeInTheDocument();
+    expect(screen.queryByText(/API version saved, but refreshing metadata failed/)).not.toBeInTheDocument();
     expect(screen.queryByText('API version saved. DCAT is refreshing metadata.')).not.toBeInTheDocument();
+  });
+
+  it('reports a saved version whose refresh fails for other reasons', async () => {
+    vi.spyOn(api, 'setCompatibility').mockResolvedValue({
+      ...health.compatibility!,
+      selection: { mode: 'latest' },
+      used: '68.0',
+    });
+    const onRefreshInventory = vi.fn().mockRejectedValue(new Error('Network request failed'));
+    renderSettings({ onRefreshInventory });
+
+    await userEvent.click(await screen.findByText('Change API version'));
+    await userEvent.click(screen.getByRole('radio', { name: /Latest available/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save & refresh' }));
+
+    expect(await screen.findByText(/API version saved, but refreshing metadata failed/)).toBeInTheDocument();
   });
 
   it('translates a failed compatibility save into guided copy', async () => {

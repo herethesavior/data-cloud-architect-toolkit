@@ -158,10 +158,13 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         ]));
         const mappedCount = filtered.filter((object) => linkedNames.has(object.apiName.trim().toLowerCase())).length;
         const mappingsLoading = isFamilyLoading(inventory, 'mappings');
+        const objectsLoading = isFamilyLoading(inventory, isDlo ? 'dlos' : 'dmos');
         const summaryStats = [
           { label: 'Objects', value: filtered.length.toLocaleString() },
           { label: 'Data spaces', value: new Set(filtered.map((object) => object.dataSpace?.trim().toLowerCase()).filter(Boolean)).size.toLocaleString() },
-          { label: 'Fields', value: filtered.reduce((total, object) => total + object.fields.length, 0).toLocaleString() },
+          // Same honesty rule as Mapped below: a field total over objects
+          // that have not arrived yet would settle as a finished count.
+          { label: 'Fields', value: objectsLoading ? '—' : filtered.reduce((total, object) => total + object.fields.length, 0).toLocaleString() },
           // A mapping count over a still-loading family would settle as
           // "0 mapped" objects that simply have not arrived yet.
           { label: 'Mapped', value: mappingsLoading ? '—' : `${mappedCount.toLocaleString()} of ${filtered.length.toLocaleString()}` },
@@ -644,11 +647,16 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
               />
             ) : (
               <>
+                {/* The wrapper hides the whole mobile list — cards and their
+                    pagination controls — on desktop; hiding only the card
+                    container would orphan a second, keyboard-focusable
+                    pagination bar above the desktop table. */}
+                <div className="md:hidden">
                 <PaginatedList
                   items={filtered}
                   pageSize={100}
                   getKey={(object) => object.apiName}
-                  container={(children) => <div className="grid gap-2 md:hidden">{children}</div>}
+                  container={(children) => <div className="grid gap-2">{children}</div>}
                   render={(object) => (
                     <button
                       type="button"
@@ -670,6 +678,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                     </button>
                   )}
                 />
+                </div>
                 <div className="panel hidden overflow-hidden md:block">
                   <DataTable
                     columns={columns}

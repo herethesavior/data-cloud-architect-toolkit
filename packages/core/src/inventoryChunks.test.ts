@@ -305,6 +305,28 @@ describe('inventory relay chunks', () => {
     expect(partitioned).toHaveLength(3_000);
   });
 
+  it('delivers warning-only chunks for a zero-row snapshot over the cap', () => {
+    // A failed discovery can produce zero rows and thousands of warnings.
+    // Returning zero chunks makes the relay reject the whole result as
+    // RESPONSE_TOO_LARGE even though every warning fits across chunks.
+    const inventory = inventoryWithRows(0);
+    inventory.warnings = Array.from({ length: 3_000 }, (_, index) => ({
+      family: 'dlos' as const,
+      code: 'EXPECTED_COUNT_MISMATCH',
+      message: `warning number ${index} with some text`,
+      severity: 'warning' as const,
+    }));
+    const maxBytes = 20_000;
+    const chunks = chunkInventorySnapshot(inventory, maxBytes);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(new TextEncoder().encode(JSON.stringify(chunk)).byteLength).toBeLessThanOrEqual(maxBytes);
+    }
+    const partitioned = chunks.flatMap((chunk) => chunk.warnings.filter((warning) => warning.code === 'EXPECTED_COUNT_MISMATCH'));
+    expect(partitioned).toHaveLength(3_000);
+  });
+
   it('leaves small results unchanged', () => {
     expect(chunkInventorySnapshot(inventoryWithRows(1), 8_000)).toHaveLength(1);
     expect(chunkRelayResult({ sessionId: 'session-1', snapshot: inventoryWithRows(1) }, 8_000)).toBeNull();

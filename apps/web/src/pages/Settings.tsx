@@ -142,9 +142,14 @@ export function Settings({
         setCompatibilityNotice('API version saved. DCAT is refreshing metadata.');
       } catch (error) {
         setCompatibilityNotice('');
-        setCompatibilityError(
-          `API version saved, but refreshing metadata failed. ${describeError(error, 'inventory').message}`,
-        );
+        if (error instanceof Error && /select an org/i.test(error.message)) {
+          // Saved fine; there is simply no org selected to refresh yet.
+          setCompatibilityNotice('API version saved. Select an org to load metadata with it.');
+        } else {
+          setCompatibilityError(
+            `API version saved, but refreshing metadata failed. ${describeError(error, 'inventory').message}`,
+          );
+        }
       }
     },
     onError: (error: Error) => {

@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { RESOURCE_FAMILIES, refreshFamiliesSchema } from '@dcat/core';
 import type { InventorySnapshot, OrgSummary } from '@dcat/core';
@@ -8,7 +8,7 @@ import { createInventoryProgressReporter, familyScope, formatDuration } from '..
 import { clearDiscoverySessions, getDiscoverySession, startDiscoverySession } from '../discovery-sessions.ts';
 import type { AppState } from '../state.ts';
 import { requireSessionToken } from '../security.ts';
-import { sendRouteError } from './shared.ts';
+import { clientAbortSignal, sendRouteError } from './shared.ts';
 
 const ORGS_CACHE_TTL_MS = 60_000;
 const INVENTORY_CACHE_TTL_MS = 60_000;
@@ -19,24 +19,7 @@ const connectBodySchema = z.object({
 });
 const sessionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
-function clientAbortSignal(request: FastifyRequest, reply: FastifyReply): AbortSignal {
-  // Neither Fastify's request.signal (keyed on the raw stream 'close', which
-  // fires as soon as the body is consumed — usually before this handler even
-  // accesses it) nor the deprecated raw 'aborted' event fires reliably for a
-  // disconnect while the handler is still running. The socket 'close' event
-  // does — but only until the response is sent: after that, a socket closing
-  // is a normal idle/browser event and must not kill the background session
-  // the caller will keep polling.
-  const controller = new AbortController();
-  if (request.raw.aborted) controller.abort();
-  const socket = request.raw.socket;
-  const onSocketClose = () => controller.abort();
-  socket?.once('close', onSocketClose);
-  const cleanup = () => socket?.removeListener('close', onSocketClose);
-  reply.raw.once('finish', cleanup);
-  reply.raw.once('close', cleanup);
-  return controller.signal;
-}
+
 const discoveryStartSchema = z.object({
   sessionId: sessionIdSchema.optional(),
   refresh: z.boolean().optional(),
@@ -90,9 +73,12 @@ async function drainDiscoverySession(
   state: AppState,
   org: OrgSummary,
   sessionId: string,
+  signal?: AbortSignal,
 ): Promise<InventorySnapshot> {
   for (;;) {
-    if (state.mode === 'demo') {
+    // A disconnected caller stops waiting here, but the shared session keeps
+    // running for every other poller: the signal only ends this drain.
+    if (signal?.aborted || state.mode === 'demo') {
       throw new CliError('COMMAND_FAILED', 'Discovery request was cancelled.');
     }
     const record = state.discoverySessions.get(sessionId);
@@ -108,7 +94,7 @@ async function drainDiscoverySession(
   }
 }
 
-export async function resolveInventory(state: AppState, org: OrgSummary, force = false): Promise<InventorySnapshot> {
+export async function resolveInventory(state: AppState, org: OrgSummary, force = false, signal?: AbortSignal): Promise<InventorySnapshot> {
   if (state.mode === 'demo') return demoInventory;
   const cached = state.inventoryCache;
   if (!force && cached && !cached.partial && cached.alias === org.alias
@@ -126,7 +112,7 @@ export async function resolveInventory(state: AppState, org: OrgSummary, force =
         // expiry joins whatever session is current for the alias instead of
         // stopping it, so two concurrent force callers settle on one load.
         const started = await startDiscoverySession(state, org, { refresh: force && attempt === 0 });
-        return await drainDiscoverySession(state, org, started.sessionId);
+        return await drainDiscoverySession(state, org, started.sessionId, signal);
       } catch (error) {
         // A session can expire (or be invalidated) mid-drain; starting a
         // fresh one preserves the load instead of failing the caller.
@@ -253,7 +239,7 @@ export function registerOrgRoutes(app: FastifyInstance, state: AppState): void {
       const startedAt = Date.now();
       connectStartedAt = startedAt;
       state.logger?.info('org connect started', { alias });
-      await state.cli.loginOrg(alias, parsed.data.instanceUrl, parsed.data.browser);
+      await state.cli.loginOrg(alias, parsed.data.instanceUrl, parsed.data.browser, { signal: clientAbortSignal(request, reply) });
       invalidateOrgState(state);
       const connected = await resolveConnectedOrg(state, alias);
       state.logger?.info('org connect finished', { alias, duration: formatDuration(Date.now() - startedAt) });

@@ -21,6 +21,63 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Sitewide production review (local + hosted), every fix proven by a failing
+  test, executable probe, or browser check first. Hosted relay: a
+  claimed-but-cancelled task no longer wedges the relay slot forever (the
+  slot frees once the task responds, stores chunks, or expires, and bridges
+  answer skipped tasks as `CANCELLED`); `mode.set` is no longer lost when
+  the bridge is busy past the stale window (exempt from the last-seen check
+  and queued for ten minutes); stored chunks survive the queue deadline for
+  a delivery grace and the web client extends its budget as chunks arrive;
+  pairing now bounds bridge-supplied CLI/compatibility data before storing
+  it in the KV session; unpairing also revokes a token paired concurrently
+  while revocation was in flight; the next web relay call waits for the
+  previous cancellation to land server-side; the `/api/health` relay probe
+  is deadline-bounded and single-flight; a waited-on request overwritten by
+  newer work reports `CANCELLED` instead of a bare 404; and hosted text
+  sanitization now covers the same credential shapes as the canonical
+  bridge redactor. Bridge self-update: the replacement can now take the
+  single-instance lock from its named predecessor, the old process cannot
+  exit mid-handoff on unref'd timers, and a dead replacement's lock is
+  reclaimed by the survivor.
+- Discovery and local connector: a scoped family refresh landing mid-page no
+  longer duplicates rows (stale cursors are abandoned instead of merging into
+  the fresh family); a pinned API version the org does not offer falls back
+  to the closest offered version when the probe succeeds; expected-count
+  replays get their own page budget; transform-detail and org-connect routes
+  propagate browser disconnects to CLI work; relationship derivation and
+  dedupe are cached between pages whose inputs did not change; zero-row
+  snapshots whose warnings exceed the relay cap now deliver warning-only
+  chunks instead of zero chunks; credential redaction covers dotted keys and
+  array-valued secrets and transform schedule raw metadata is sanitized;
+  org-list dedupe prefers the richer duplicate entry; skipped mapping rows
+  are counted and warned; and a shared-read failure phrased as a numeric 401
+  with an expired token now correctly falls back to serial reads.
+- Web UI/UX: desktop explorers no longer show the mobile list's orphaned
+  pagination bar; erasing (or the crash-screen clear) preserves the cross-tab
+  cache-clear epoch so another tab cannot resurrect erased metadata; focus
+  is rescued when guard panels lift, empty-state actions fire, and tab-panel
+  controls switch tabs; the confirm dialog's busy state keeps focus inside
+  the modal; persisted snapshots with rows explorers dereference
+  unconditionally (provenance, transform input/output lists, relationship
+  endpoints, capability messages) are dropped and refetched instead of
+  crashing on every reload; lineage Zoom/Fit/Auto-layout disable behind the
+  large-graph guard; the DLO/DMO Fields statistic shows `—` while objects
+  load; saving an API version with no org selected says so instead of
+  reporting a refresh failure; the command palette ranks exact API-name
+  matches first so they survive the result cap; and duplicate-named
+  streams/DMOs merge into single lineage/ERD nodes with unique ids.
+- Exports and builds: Markdown cells escape backslashes, carriage returns,
+  and raw HTML across the inventory, lineage, dictionary, and object-detail
+  exports; the Mermaid ERD foreign-key detection matches the canvas
+  (label-aware, tiered); ERD transform flow pairings are labelled inferred
+  (mappings stay confirmed); ERD and lineage SVG exports draw
+  self-relationships as loops and separate parallel edges; `build:pages`
+  refuses a wrong-mode (local-behaviour) web bundle; `npm run check:hosted`
+  now round-trips a real `org.list` operation through the relay; CI runs the
+  unit suite on Windows; and the lockfile picks up the `minimatch` security
+  fix. `@dcat-toolkit/dcat` bumped to 0.2.7 and `@dcat-toolkit/bridge` to
+  0.4.7 for the next staged releases.
 - Hosted pairing failed in production (`Bridge relay unavailable`) because the
   Pages site and the separately deployed relay Durable Object Worker had
   drifted: the site required the pairing-claim endpoint, but the DO Worker

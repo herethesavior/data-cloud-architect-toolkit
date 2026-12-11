@@ -13,7 +13,14 @@ function cardinalityCell(raw: string | null | undefined): string {
 
 function mdCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
-  return String(value).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  // Backslash first: escaping only the pipe turns a literal `\|` into an
+  // escaped backslash plus a real column delimiter. CR is a line ending too,
+  // and raw `<` would let org-controlled labels inject HTML into renderers.
+  return String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/\r\n|\r|\n/g, ' ')
+    .replace(/</g, '&lt;');
 }
 
 function mdTable(headers: string[], rows: (string | number | boolean | null | undefined)[][]): string {

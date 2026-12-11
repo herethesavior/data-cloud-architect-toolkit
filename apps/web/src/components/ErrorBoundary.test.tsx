@@ -7,6 +7,7 @@ import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { clearPersistedCache } from '../lib/queryPersistence.ts';
 
 vi.mock('../lib/queryPersistence.ts', () => ({
+  CACHE_CLEAR_EPOCH_KEY: 'dcat.cacheClearedAt',
   clearPersistedCache: vi.fn(async () => {}),
 }));
 

@@ -44,11 +44,11 @@ export function EmptyState({ title, description, icon = 'database', action }: Em
         <div
           className="mt-3"
           onClickCapture={(event) => {
-            // A "clear" action unmounts itself on success; without this,
-            // keyboard focus falls to <body>. Move it to the page search
-            // field that the cleared filters belong to.
+            // Filter-lifting actions (clear / show all / reset) unmount
+            // themselves on success; without this, keyboard focus falls to
+            // <body>. Move it to the page search field the filters belong to.
             const button = (event.target as HTMLElement).closest('button');
-            if (!button || !/clear/i.test(button.textContent ?? '')) return;
+            if (!button || !/clear|show all|reset/i.test(button.textContent ?? '')) return;
             document.querySelector<HTMLElement>(
               'main input[type="search"], main input[aria-label="API name pattern"], main input[aria-label*="Find"]',
             )?.focus();

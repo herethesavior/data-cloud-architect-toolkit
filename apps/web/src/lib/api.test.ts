@@ -408,6 +408,59 @@ describe('web API session handling', () => {
     expect(order).toEqual(['create-1', 'cancel', 'create-2']);
   });
 
+  it('waits for the cancellation to complete before admitting the next relay request', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    const controller = new AbortController();
+    const order: string[] = [];
+    let releaseCreate: (() => void) | undefined;
+    let releaseCancel: (() => void) | undefined;
+    const slowCreate = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+      releaseCreate = () => resolve(jsonResponse({ id: 'req-slow' }));
+    });
+    const slowCancel = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+      releaseCancel = () => {
+        order.push('cancel-done');
+        resolve(jsonResponse({ cancelled: true }));
+      };
+    });
+    let creates = 0;
+    const fetchMock = vi.fn(async (path: string) => {
+      if (path === '/api/session') return jsonResponse({ ...session, mode: 'live' });
+      if (path === '/api/relay/requests') {
+        creates += 1;
+        order.push(`create-${creates}`);
+        if (creates === 1) {
+          controller.abort();
+          return slowCreate;
+        }
+        return jsonResponse({ id: 'req-next' });
+      }
+      if (path === '/api/relay/cancel') {
+        order.push('cancel-start');
+        return slowCancel;
+      }
+      if (path.startsWith('/api/relay/requests/')) {
+        return jsonResponse({ id: path.split('/').pop()?.split('?')[0], status: 'completed', result: demoOrgs });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = api.orgs({ signal: controller.signal }).catch(() => undefined);
+    const second = api.orgs();
+    await vi.waitFor(() => expect(creates).toBe(1));
+    releaseCreate?.();
+    // The cancel POST is in flight but has not landed server-side yet; the
+    // next create must not jump ahead of it and hit BRIDGE_BUSY.
+    await vi.waitFor(() => expect(order).toContain('cancel-start'));
+    expect(order).toEqual(['create-1', 'cancel-start']);
+    releaseCancel?.();
+
+    await expect(second).resolves.toEqual(demoOrgs);
+    await first;
+    expect(order).toEqual(['create-1', 'cancel-start', 'cancel-done', 'create-2']);
+  });
+
   it('refreshes a stale hosted CSRF token instead of failing the relay call', async () => {
     vi.stubEnv('VITE_HOSTED', 'true');
     let sessionCalls = 0;

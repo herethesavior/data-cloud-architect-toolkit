@@ -651,11 +651,12 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
               />
             ) : (
               <>
+                <div className="md:hidden">
                 <PaginatedList
                   items={transforms}
                   pageSize={100}
                   getKey={transformId}
-                  container={(children) => <div className="grid gap-2 md:hidden">{children}</div>}
+                  container={(children) => <div className="grid gap-2">{children}</div>}
                   render={(transform) => (
                     <button
                       type="button"
@@ -677,6 +678,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                     </button>
                   )}
                 />
+                </div>
                 <div className="panel hidden overflow-hidden md:block">
                   <DataTable
                     columns={columns}

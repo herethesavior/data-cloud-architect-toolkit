@@ -109,6 +109,43 @@ describe('@dcat-toolkit/bridge CLI', () => {
     }
   });
 
+  it('takes over the lock from its named predecessor during an update handoff', async () => {
+    const { spawn } = await import('node:child_process');
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+    try {
+      // The predecessor is alive and still holds bridge.lock, but this
+      // process is its designated replacement: it must steal the lock from
+      // exactly that pid instead of refusing to start.
+      vi.stubEnv('DCAT_BRIDGE_HANDOFF_FROM', String(holder.pid));
+      vi.stubEnv('DCAT_BRIDGE_READY_SENTINEL', '/home/test/.dcat/.update-ready-test');
+      fs.readFile.mockImplementation(async (path: unknown) => {
+        if (String(path).includes('bridge.lock')) return `${holder.pid}\n`;
+        return JSON.stringify({
+          relayUrl: 'https://dcat.example',
+          token: 'agent-token-1234567890',
+          version: '0.1.0',
+        });
+      });
+      let lockAttempts = 0;
+      fs.writeFile.mockImplementation(async (path: unknown, _data: unknown, options: unknown) => {
+        if (String(path).includes('bridge.lock') && (options as { flag?: string })?.flag === 'wx') {
+          lockAttempts += 1;
+          if (lockAttempts === 1) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+        }
+      });
+
+      await main(['start']);
+
+      expect(runBridge).toHaveBeenCalled();
+      expect(fs.unlink).toHaveBeenCalledWith(expect.stringContaining('bridge.lock'));
+    } finally {
+      holder.kill();
+      fs.writeFile.mockReset();
+      fs.writeFile.mockImplementation(async (_path: string, _data: string, _options: unknown) => {});
+      fs.readFile.mockResolvedValue('');
+    }
+  });
+
   it('rejects a relay URL that is not the base HTTPS site origin', async () => {
     await expect(main(['setup', '--relay', 'http://dcat.example', '--code', 'PAIR12345678']))
       .rejects.toThrow('Use only the base HTTPS site URL');

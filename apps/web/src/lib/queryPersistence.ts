@@ -41,7 +41,7 @@ type StringStorage = {
   removeItem: (key: string) => Promise<void>;
 };
 
-const CACHE_CLEAR_EPOCH_KEY = 'dcat.cacheClearedAt';
+export const CACHE_CLEAR_EPOCH_KEY = 'dcat.cacheClearedAt';
 
 function readCacheClearEpoch(): number {
   try {
@@ -138,10 +138,39 @@ function normalizePersistedSnapshot(data: InventorySnapshot): InventorySnapshot 
       return null;
     }
   }
+  if (!Array.isArray(record.capabilities)
+    || record.capabilities.some((capability) => !isRecordValue(capability)
+      || typeof capability.family !== 'string'
+      || typeof capability.message !== 'string')) {
+    return null;
+  }
+  // Explorers dereference provenance (endpoint/confidence/retrieved) on every
+  // row family unconditionally; a row without it crashes drawers and CSV
+  // exports on every reload instead of refetching a clean snapshot.
+  const hasProvenance = (row: Record<string, unknown>): boolean =>
+    isRecordValue(row.provenance) && typeof row.provenance.sourceEndpoint === 'string';
+  const apiNameFamilies: ReadonlySet<string> = new Set([
+    'dataSpaces', 'dlos', 'dmos', 'dataStreams', 'dataTransforms',
+  ]);
   for (const field of PERSISTED_ARRAY_FIELDS) {
     const rows = record[field];
     if (rows === undefined) continue;
     if (!Array.isArray(rows) || rows.some((row) => !isRecordValue(row))) return null;
+    if (rows.some((row) => !hasProvenance(row as Record<string, unknown>))) return null;
+    if (apiNameFamilies.has(field)
+      && rows.some((row) => typeof (row as Record<string, unknown>).apiName !== 'string')) return null;
+    if (field === 'dataTransforms'
+      && rows.some((row) => {
+        const transform = row as Record<string, unknown>;
+        const stringList = (value: unknown) => value === undefined
+          || (Array.isArray(value) && value.every((entry) => typeof entry === 'string'));
+        return !stringList(transform.inputs) || !stringList(transform.outputs);
+      })) return null;
+    if (field === 'relationships'
+      && rows.some((row) => {
+        const edge = row as Record<string, unknown>;
+        return typeof edge.source !== 'string' || typeof edge.target !== 'string';
+      })) return null;
     if (field === 'dlos' || field === 'dmos') {
       record[field] = rows.map((row) => {
         if ('fields' in row && !Array.isArray(row.fields)) return null;

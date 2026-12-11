@@ -55,6 +55,69 @@ describe('inventory exporters', () => {
     expect(markdown).toContain('Review before sharing');
   });
 
+  it('escapes backslashes, carriage returns, and raw HTML in markdown cells', () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.dataSpaces[0]!.description = 'a\\|b <img src=x onerror=alert(1)>\rsecond line';
+    const markdown = exportInventoryMarkdown(inventory);
+    // A literal backslash before a pipe must survive as text, not become an
+    // escaped backslash followed by a column delimiter.
+    expect(markdown).toContain('a\\\\\\|b');
+    expect(markdown).not.toContain('<img src=x onerror=alert(1)>');
+    expect(markdown).not.toContain('\rsecond line');
+    expect(markdown).toContain('second line');
+  });
+
+  it('marks a field as a foreign key in Mermaid when only its label matches the join field', () => {
+    const inventory = structuredClone(demoInventory);
+    const order = inventory.dmos.find((object) => object.apiName === 'Order_DMO__dlm')!;
+    const accountField = order.fields.find((field) => field.apiName === 'AccountId')!;
+    order.fields = [
+      { ...accountField, apiName: 'AccountRef', label: 'Account' },
+      ...order.fields,
+    ];
+    inventory.relationships = [{
+      ...inventory.relationships[0]!,
+      id: 'label-join-test',
+      source: 'Order_DMO__dlm',
+      target: 'Account_DMO__dlm',
+      label: 'Account',
+    }];
+
+    const mermaid = exportErdMermaid(inventory);
+    expect(mermaid).toContain('AccountRef FK');
+  });
+
+  it('draws self-relationships as loops outside the node instead of through it', () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.relationships = [{
+      ...inventory.relationships[0]!,
+      id: 'self-loop-test',
+      source: 'Account_DMO__dlm',
+      target: 'Account_DMO__dlm',
+      label: 'ParentAccount',
+    }];
+
+    const layout = buildErdLayout(inventory);
+    const node = layout.nodes.find((candidate) => candidate.apiName === 'Account_DMO__dlm')!;
+    const edge = layout.edges[0]!;
+    const pathYs = edge.path.match(/-?\d+(\.\d+)?/g)?.map(Number).filter((_, index) => index % 2 === 1) ?? [];
+    expect(Math.min(...pathYs)).toBeLessThan(node.y);
+    expect(edge.labelY).toBeLessThan(node.y);
+  });
+
+  it('separates parallel relationships between the same pair of objects', () => {
+    const inventory = structuredClone(demoInventory);
+    const first = inventory.relationships[0]!;
+    inventory.relationships = [
+      { ...first, id: 'parallel-1', label: 'Primary' },
+      { ...first, id: 'parallel-2', label: 'Secondary' },
+    ];
+
+    const layout = buildErdLayout(inventory);
+    expect(layout.edges).toHaveLength(2);
+    expect(new Set(layout.edges.map((edge) => edge.path)).size).toBe(2);
+  });
+
   it('lays out only relationships whose objects exist', () => {
     const layout = buildErdLayout(demoInventory);
     expect(layout.nodes).toHaveLength(demoInventory.dmos.length);

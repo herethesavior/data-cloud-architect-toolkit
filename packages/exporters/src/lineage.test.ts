@@ -155,6 +155,22 @@ describe('lineage graph model', () => {
     expect(confirmed?.relationshipCertainty).toBe('confirmed');
   });
 
+  it('merges duplicate-named streams into one node without dropping their other edges', () => {
+    // Two streams can share an API name (different connectors/targets). The
+    // graph merges them by name, but node ids must stay unique for React
+    // Flow, and both connectors must keep an edge into the merged node.
+    const inventory = structuredClone(demoInventory);
+    const first = inventory.dataStreams[0]!;
+    const second = { ...structuredClone(first), sourceConnector: 'Second Connector', targetDlo: 'Second_Target_DLO__dll' };
+    inventory.dataStreams = [first, second];
+
+    const graph = buildLineageGraph(inventory);
+    const ids = graph.nodes.map((node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const streamEdges = graph.edges.filter((edge) => edge.target === `stream:${first.apiName}` && edge.kind === 'ingestion');
+    expect(streamEdges.map((edge) => edge.source)).toContain('connector:Second Connector');
+  });
+
   it('returns an empty neighborhood for a node absent from the graph', () => {
     const graph = buildLineageGraph(demoInventory);
     for (const mode of ['upstream', 'downstream', 'both'] as const) {
@@ -440,6 +456,14 @@ describe('lineage exports', () => {
     const markdown = exportLineageMarkdown(buildLineageGraph(inventory));
     expect(markdown).toContain('A \\| B');
     expect(markdown).toContain('| warning |');
+  });
+
+  it('escapes literal backslashes and carriage returns in lineage markdown cells', () => {
+    const inventory = cloneDemo();
+    inventory.dataStreams[0]!.label = 'a\\|b\rsecond';
+    const markdown = exportLineageMarkdown(buildLineageGraph(inventory));
+    expect(markdown).toContain('a\\\\\\|b second');
+    expect(markdown).not.toContain('\rsecond');
   });
 
   it('exports a machine-readable graph without raw metadata payloads', () => {

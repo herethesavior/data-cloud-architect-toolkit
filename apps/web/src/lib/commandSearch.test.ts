@@ -95,6 +95,26 @@ describe('global command search', () => {
     expect(new Set(streamResults.map((result) => result.id)).size).toBe(2);
   });
 
+  it('ranks exact API-name matches first so they survive the result cap', () => {
+    // Twenty-one DLOs match "acct" and precede DMOs in build order; an exact
+    // DMO named "Acct" must still surface (first) instead of being capped out.
+    const inventory = structuredClone(demoInventory);
+    inventory.dlos = Array.from({ length: 21 }, (_, index) => ({
+      ...structuredClone(demoInventory.dlos[0]!),
+      apiName: `Acct_DLO_${index}__dll`,
+      label: `Acct DLO ${index}`,
+    }));
+    inventory.dmos = [{
+      ...structuredClone(demoInventory.dmos[0]!),
+      apiName: 'Acct',
+      label: 'Acct',
+    }];
+
+    const ranked = filterCommandResults(buildCommandResults(inventory), 'acct');
+    expect(ranked[0]).toMatchObject({ kind: 'dmo', apiName: 'Acct' });
+    expect(ranked).toHaveLength(COMMAND_RESULT_LIMIT);
+  });
+
   it('caps result lists', () => {
     expect(filterCommandResults([...results, ...results], '')).toHaveLength(COMMAND_RESULT_LIMIT);
   });

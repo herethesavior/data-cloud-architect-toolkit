@@ -38,6 +38,19 @@ describe('redactSensitive', () => {
     expect(redactSensitive('{"tokenCount":5,"name":"x"}')).toBe('{"tokenCount":5,"name":"x"}');
   });
 
+  it('redacts dotted credential keys and array-valued credentials', () => {
+    const dotted = redactSensitive('{"auth.accessToken":"sk-live-1234567890","a.b.client_secret":"shh-secret-value"}');
+    expect(dotted).not.toContain('sk-live-1234567890');
+    expect(dotted).not.toContain('shh-secret-value');
+    expect(() => JSON.parse(dotted)).not.toThrow();
+
+    const array = redactSensitive('{"tokens":["first-secret-value","second-secret-value"],"name":"x"}');
+    expect(array).not.toContain('first-secret-value');
+    expect(array).not.toContain('second-secret-value');
+    expect(array).toContain('"name":"x"');
+    expect(() => JSON.parse(array)).not.toThrow();
+  });
+
   it('stays linear on long quote-free output', () => {
     const noise = 'x'.repeat(1_000_000);
     expect(redactSensitive(noise)).toBe(noise);

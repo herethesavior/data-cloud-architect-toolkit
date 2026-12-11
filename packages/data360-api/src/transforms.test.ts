@@ -103,6 +103,25 @@ describe('lazy transform bundle retrieval', () => {
     expect(transformBundleSchema.safeParse(bundle).success).toBe(true);
   });
 
+  it('redacts credential-shaped values from schedule raw metadata', async () => {
+    const client = fakeClient({
+      [detailPath]: transformDetailJson,
+      [runPath]: transformRunHistoryJson,
+      [schedulePath]: JSON.stringify({
+        cadence: 'Daily',
+        clientSecret: 'fake-secret-value',
+        nested: { accessToken: 'fake-token-value' },
+      }),
+    });
+
+    const bundle = await fetchTransformBundle(options(client));
+
+    expect(bundle.schedule?.cadence).toBe('Daily');
+    expect(JSON.stringify(bundle.schedule?.raw)).not.toContain('fake-secret-value');
+    expect(JSON.stringify(bundle.schedule?.raw)).not.toContain('fake-token-value');
+    expect(JSON.stringify(bundle.schedule?.raw)).toContain('[REDACTED]');
+  });
+
   it('reads live Big definitions and documented histories into the detail tabs', async () => {
     const client = fakeClient({
       [detailPath]: transformLiveDetailJson,

@@ -7,7 +7,7 @@ import { formatDuration } from '../bridge-logging.ts';
 import type { AppState } from '../state.ts';
 import { validateApiVersionHint, resolveTransformContext } from '../transform-context.ts';
 import { resolveOrgs } from './orgs.ts';
-import { sendRouteError } from './shared.ts';
+import { clientAbortSignal, sendRouteError } from './shared.ts';
 
 export function registerTransformRoutes(app: FastifyInstance, state: AppState): void {
   app.get('/api/orgs/:alias/data-transforms/:id', async (request, reply) => {
@@ -49,7 +49,8 @@ export function registerTransformRoutes(app: FastifyInstance, state: AppState): 
       startedAlias = alias;
       startedId = id;
       state.logger?.info('transform.get started', { alias, id });
-      const context = await resolveTransformContext(state, org, id, apiVersion);
+      const signal = clientAbortSignal(request, reply);
+      const context = await resolveTransformContext(state, org, id, apiVersion, signal);
       if (!context.apiVersion) {
         const bundle = createUnsupportedTransformBundle(
           context.seed,
@@ -69,6 +70,7 @@ export function registerTransformRoutes(app: FastifyInstance, state: AppState): 
         apiVersion: context.apiVersion,
         id,
         seed: context.seed,
+        signal,
       });
       state.logger?.info('transform.get finished', {
         alias,

@@ -246,8 +246,14 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     });
   }
 
+  const streamNameOccurrences = new Map<string, number>();
   for (const stream of [...inventory.dataStreams].sort(byLabel)) {
     const id = nodeId('stream', stream.apiName);
+    // Duplicate stream names merge into one step below, but each stream's
+    // connector edge must survive: only the first occurrence keeps the plain
+    // edge id, later ones carry their connector so addEdge cannot drop them.
+    const occurrence = streamNameOccurrences.get(key(stream.apiName)) ?? 0;
+    streamNameOccurrences.set(key(stream.apiName), occurrence + 1);
     nodes.push({
       id,
       kind: 'stream',
@@ -266,7 +272,9 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     const connector = text(stream.sourceConnector, '');
     if (connector) {
       addEdge(baseEdge({
-        id: `ingest:${stream.apiName}:source`,
+        id: occurrence === 0
+          ? `ingest:${stream.apiName}:source`
+          : `ingest:${stream.apiName}:source:${connector}`,
         kind: 'ingestion',
         source: nodeId('connector', connector),
         target: id,
@@ -890,6 +898,26 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     });
   }
 
+  // Duplicate API names (streams above all) merge into one step: node ids
+  // must be unique for the canvas and the exports, so keep the first node
+  // per id and let every edge reference the merged step.
+  const seenNodeIds = new Set<string>();
+  const uniqueNodes = nodes.filter((node) => {
+    if (seenNodeIds.has(node.id)) return false;
+    seenNodeIds.add(node.id);
+    return true;
+  });
+  nodes.length = 0;
+  nodes.push(...uniqueNodes);
+  const seenGapIds = new Set<string>();
+  const uniqueGaps = gaps.filter((gap) => {
+    if (seenGapIds.has(gap.id)) return false;
+    seenGapIds.add(gap.id);
+    return true;
+  });
+  gaps.length = 0;
+  gaps.push(...uniqueGaps);
+
   const degree = new Map<string, number>();
   for (const edge of edges) {
     degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
@@ -1154,19 +1182,40 @@ export function buildLineageSvgLayout(
   });
 
   const edges: LineageSvgEdge[] = [];
+  const pairCounts = new Map<string, number>();
   graph.edges.forEach((edge, index) => {
     const source = positions.get(edge.source);
     const target = positions.get(edge.target);
     if (!source || !target) return;
+    const pairKey = `${edge.source}->${edge.target}`;
+    const parallel = pairCounts.get(pairKey) ?? 0;
+    pairCounts.set(pairKey, parallel + 1);
     let path: string;
     let labelX: number;
     let labelY: number;
-    if (direction === 'LR') {
+    if (edge.source === edge.target) {
+      // Self-links loop outside the box instead of running through it and
+      // being covered by the node rect drawn afterwards.
+      if (direction === 'LR') {
+        const x1 = source.x + source.width * 0.72;
+        const x2 = source.x + source.width * 0.28;
+        path = `M ${x1} ${source.y} C ${x1} ${source.y - 44}, ${x2} ${source.y - 44}, ${x2} ${source.y}`;
+        labelX = (x1 + x2) / 2;
+        labelY = source.y - 44;
+      } else {
+        const y1 = source.y + source.height * 0.72;
+        const y2 = source.y + source.height * 0.28;
+        const x = source.x + source.width;
+        path = `M ${x} ${y1} C ${x + 44} ${y1}, ${x + 44} ${y2}, ${x} ${y2}`;
+        labelX = x + 44;
+        labelY = (y1 + y2) / 2;
+      }
+    } else if (direction === 'LR') {
       const x1 = source.x + source.width;
       const y1 = source.y + source.height / 2;
       const x2 = target.x;
       const y2 = target.y + target.height / 2;
-      const bend = Math.max(36, Math.abs(x2 - x1) / 2);
+      const bend = Math.max(36, Math.abs(x2 - x1) / 2) * (1 + parallel * 0.5);
       path = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
       labelX = (x1 + x2) / 2;
       labelY = (y1 + y2) / 2 + (index % 3 - 1) * 12;
@@ -1175,7 +1224,7 @@ export function buildLineageSvgLayout(
       const y1 = source.y + source.height;
       const x2 = target.x + target.width / 2;
       const y2 = target.y;
-      const bend = Math.max(30, Math.abs(y2 - y1) / 2);
+      const bend = Math.max(30, Math.abs(y2 - y1) / 2) * (1 + parallel * 0.5);
       path = `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`;
       labelX = (x1 + x2) / 2 + (index % 3 - 1) * 12;
       labelY = (y1 + y2) / 2;
@@ -1389,7 +1438,15 @@ export function exportLineageJson(graph: LineageGraph): string {
 }
 
 function markdownCell(value: string): string {
-  return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
+  // Same table-cell contract as the inventory markdown exporter: escape
+  // backslashes before pipes so a literal `\|` stays text, flatten every
+  // line ending, and never emit raw HTML from org-controlled names.
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/\r\n|\r|\n/g, ' ')
+    .replace(/</g, '&lt;')
+    .trim();
 }
 
 const LINEAGE_CONFIDENCE_LABELS: Record<LineageConfidence, string> = {

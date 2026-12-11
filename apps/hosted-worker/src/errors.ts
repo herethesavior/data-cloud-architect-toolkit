@@ -37,11 +37,19 @@ const technicalDetail = [
  * are redacted and the result is bounded. Used at DO ingestion so stored
  * state is clean no matter which transport read it back.
  */
+const credentialKeyPattern = String.raw`(?:access[_-]?token|refresh[_-]?token|auth[_-]?token|sfdx[_-]?auth[_-]?url|auth[_-]?url|password|client[_-]?secret|api[_-]?key|id[_-]?token|session[_-]?id|token|private[_-]?key|jwt|secret|agentToken)`;
+
 export function sanitizeExternalText(value: string): string {
+  // Mirrors the canonical bridge redactor (packages/salesforce-cli/redact.ts)
+  // so older or compromised bridges cannot smuggle credential shapes past
+  // DO ingestion merely because this narrower copy missed them.
   return value
+    .replace(new RegExp(`("[\\w.\\-]*?${credentialKeyPattern}[\\w.\\-]*"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"`, 'gi'), '$1"[redacted]"')
+    .replace(/\b(?:force|sf):\/\/[^\s"'<>]+/gi, '[redacted]')
+    .replace(new RegExp(`((?:[\\w.\\-]*?${credentialKeyPattern}[\\w.\\-]*)\\s*[:=]\\s*["']?)[^"'\\s,}]+`, 'gi'), '$1[redacted]')
     .replace(/(bearer\s+|basic\s+)[A-Za-z0-9._~+/=!-]+/gi, '$1[redacted]')
-    .replace(/((?:password|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|agentToken)\s*[:=]\s*["']?)[^"'\s,}]+/gi, '$1[redacted]')
     .replace(/(:\/\/)[^/\s"'<>@]+:[^/\s"'<>@]*@/g, '$1[redacted]@')
+    .replace(/\b(?:00D|AQEA)[A-Za-z0-9!_.-]{20,}\b/g, '[redacted]')
     .slice(0, 500);
 }
 
