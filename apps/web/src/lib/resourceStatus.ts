@@ -1,4 +1,5 @@
 import {
+  OPTIONAL_FAMILIES,
   RESOURCE_FAMILIES,
   isOptionalFamily,
   type ApiCapability,
@@ -35,7 +36,9 @@ const STAGE_FAMILIES: { id: string; label: string; families: ResourceFamily[] }[
   {
     id: 'optional',
     label: 'Loading audiences, profiles, actions and insights',
-    families: ['calculated-insights', 'segments', 'activations', 'activation-targets', 'identity-resolutions', 'data-graphs', 'data-actions', 'data-action-targets'],
+    // Path order (OPTIONAL_FAMILIES), matching loading priority: the stage
+    // detail names families in the order they load.
+    families: [...OPTIONAL_FAMILIES],
   },
   { id: 'relationships', label: 'Building relationships and summaries', families: [] },
 ];

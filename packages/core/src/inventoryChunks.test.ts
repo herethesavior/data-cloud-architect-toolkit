@@ -87,6 +87,28 @@ describe('inventory relay chunks', () => {
     expect(chunks.at(-1)!.progress?.state).toBe('complete');
   });
 
+  it('packs chunks in inventory-path order with relationships last', () => {
+    const inventory = inventoryWithRows(2);
+    const row = inventory.dlos[0]!;
+    inventory.dataStreams = [row] as unknown as InventorySnapshot['dataStreams'];
+    inventory.dataTransforms = [row] as unknown as InventorySnapshot['dataTransforms'];
+    inventory.identityResolutions = [row] as unknown as InventorySnapshot['identityResolutions'];
+    inventory.segments = [row] as unknown as InventorySnapshot['segments'];
+    inventory.relationships = [row] as unknown as InventorySnapshot['relationships'];
+
+    const chunks = chunkInventorySnapshot(inventory, 1_000_000, 1);
+    const fields = [
+      'dataSpaces', 'dataStreams', 'dlos', 'mappings', 'dmos', 'dataTransforms',
+      'identityResolutions', 'dataGraphs', 'dataActions', 'dataActionTargets',
+      'calculatedInsights', 'segments', 'activations', 'activationTargets', 'relationships',
+    ] as const;
+    const sequence = chunks.flatMap((chunk) =>
+      fields.filter((field) => (chunk[field] as unknown[]).length > 0));
+    expect(sequence).toEqual([
+      'dataStreams', 'dlos', 'dlos', 'dataTransforms', 'identityResolutions', 'segments', 'relationships',
+    ]);
+  });
+
   it('caps each chunk at a few rows even when the byte budget is generous', () => {
     const inventory = inventoryWithRows(12);
     const chunks = chunkInventorySnapshot(inventory, 5 * 1024 * 1024);

@@ -2416,4 +2416,28 @@ describe('progressive discovery', () => {
     expect(cli.calls.indexOf(lastDloPage)).toBeGreaterThanOrEqual(0);
     expect(Math.min(...positions)).toBeGreaterThan(cli.calls.lastIndexOf(lastDloPage));
   });
+
+  it('starts a scoped family refresh in inventory-path order', async () => {
+    const cli = fakeCli();
+    const state = await createProgressiveDiscovery({ cli, alias: org.alias, org, retry, apiVersionSelection: { mode: 'latest' } });
+    await drain(state);
+
+    const callsBefore = cli.calls.length;
+    restartProgressiveDiscovery(state, ['dlos', 'mappings', 'data-streams', 'dmos']);
+    await advanceProgressiveDiscovery(state);
+    const scopedCalls = cli.calls.slice(callsBefore);
+
+    const streamsIndex = scopedCalls.indexOf(`${base}/data-streams?limit=10`);
+    const dloIndex = scopedCalls.indexOf(dloPath);
+    const dmoIndex = scopedCalls.indexOf(dmoPath);
+    expect(streamsIndex).toBeGreaterThanOrEqual(0);
+    expect(dloIndex).toBeGreaterThanOrEqual(0);
+    expect(dmoIndex).toBeGreaterThanOrEqual(0);
+    expect(streamsIndex).toBeLessThan(dloIndex);
+    expect(dloIndex).toBeLessThan(dmoIndex);
+    // Mappings stay per-DMO lookups in the same advance: the first mapping
+    // page starts only after the first restarted DMO page has landed.
+    const mappingIndex = scopedCalls.indexOf(buildMappingPath(dmoNames[0]!, '65.0', 'default'));
+    expect(mappingIndex).toBeGreaterThan(dmoIndex);
+  });
 });

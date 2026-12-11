@@ -168,8 +168,9 @@ by release train rather than by individual unpublished versions.
   spaces, streams, DLOs, mappings, DMOs, transforms, identity, graphs,
   actions, targets, insights, segments, activations, targets) instead of
   endpoint-registration order. `INVENTORY_PATH_FAMILIES` in `@dcat/core` is
-  the single source for both the Dashboard path and the discovery engine's
-  core/optional selection. Measured page sizes, CLI lane counts, and drain
+  the single source for the Dashboard path, the discovery engine's
+  core/optional selection, relay chunk packing, and loading-stage labels.
+  Measured page sizes, CLI lane counts, and drain
   caps are unchanged; families still load concurrently per tick.
 - Lane-refill scheduling instead of batch barriers in both discovery engines
   (#103): fixture-org batch loading 602 ms → 335 ms and a jittered synthetic
