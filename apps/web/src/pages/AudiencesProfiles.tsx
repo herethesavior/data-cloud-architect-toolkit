@@ -23,8 +23,8 @@ import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, Button, CopyButton, DataTable, DetailDrawer, SearchField, SectionHeading, Tabs } from '../components/ui/index.ts';
-import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
+import { Badge, Button, ColumnSortControls, CopyButton, DataTable, DetailDrawer, PaginatedList, SearchField, SectionHeading, Tabs, sortRowsByColumn } from '../components/ui/index.ts';
+import type { DataTableColumn, DataTableSortState, TabItem } from '../components/ui/index.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import {
   familiesForFocusKind,
@@ -347,6 +347,8 @@ function FamilyTab<T>(props: {
   const [spaceFilter, setSpaceFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [exportMessage, setExportMessage] = useState('');
+  // Lifted so the phone sort controls and desktop headers share one sort.
+  const [sort, setSort] = useState<DataTableSortState | null>(null);
 
   const spaceOptions = useMemo(() => uniqueSorted(props.items.map(props.getDataSpace)), [props.items, props.getDataSpace]);
   const statusOptions = useMemo(() => uniqueSorted(props.items.map(props.getStatus)), [props.items, props.getStatus]);
@@ -451,15 +453,49 @@ function FamilyTab<T>(props: {
           ) : undefined}
         />
       ) : (
-        <div className="panel overflow-hidden">
-          <DataTable
-            columns={columns}
-            rows={visible}
-            getRowKey={props.getKey}
-            ariaLabel={`${props.label} results`}
-            pageSize={100}
-          />
-        </div>
+        <>
+          {/* Same wrapper rule as the other explorers: hide the whole
+              mobile list (cards, sort controls, pagination) on desktop. */}
+          <div className="md:hidden">
+            <ColumnSortControls columns={columns} sort={sort} onSortChange={setSort} />
+            <PaginatedList
+              items={sortRowsByColumn(visible, columns, sort)}
+              pageSize={100}
+              getKey={props.getKey}
+              container={(children) => <div className="grid gap-2">{children}</div>}
+              render={(item) => (
+                <div className="panel w-full p-4">
+                  {columns[0]?.render(item)}
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                    <Badge tone={statusTone(props.getStatus(item))}>{text(props.getStatus(item), 'Status unknown')}</Badge>
+                    {props.getDataSpace(item) ? <span className="mono">{props.getDataSpace(item)}</span> : null}
+                  </div>
+                  <dl className="mt-3 space-y-1.5 text-xs text-ink-soft">
+                    {columns.slice(1)
+                      .filter((column) => column.key !== 'status' && column.key !== 'space')
+                      .map((column) => (
+                        <div key={column.key} className="flex items-baseline justify-between gap-3">
+                          <dt className="shrink-0 text-ink-faint">{typeof column.header === 'string' ? column.header : column.key}</dt>
+                          <dd className="min-w-0 text-right">{column.render(item)}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                </div>
+              )}
+            />
+          </div>
+          <div className="panel hidden overflow-hidden md:block">
+            <DataTable
+              columns={columns}
+              rows={visible}
+              getRowKey={props.getKey}
+              ariaLabel={`${props.label} results`}
+              pageSize={100}
+              sort={sort}
+              onSortChange={setSort}
+            />
+          </div>
+        </>
       )}
       {selected ? props.renderDrawer(selected, props.onClose) : null}
     </>

@@ -3,7 +3,9 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DataTable } from './DataTable.tsx';
+import { ColumnSortControls, DataTable } from './DataTable.tsx';
+import type { DataTableSortState } from './DataTable.tsx';
+import { useState } from 'react';
 
 afterEach(cleanup);
 
@@ -210,6 +212,56 @@ describe('DataTable', () => {
 
     await userEvent.click(within(countHeader).getByRole('button'));
     expect(rowNames()).toEqual(['Two', 'One', 'Missing']);
+  });
+
+  it('drives rows from controlled sort state shared with mobile controls', async () => {
+    const sortableColumns = [
+      { key: 'name', header: 'Name', render: (row: Row) => row.name, sortValue: (row: Row) => row.name },
+      { key: 'count', header: 'Count', align: 'end' as const, render: (row: Row) => row.count, sortValue: (row: Row) => row.count },
+      { key: 'plain', header: 'Plain', render: (row: Row) => row.name },
+    ];
+    const unsorted: Row[] = [
+      { name: 'Zulu', count: 2 },
+      { name: 'Alpha', count: 10 },
+    ];
+    function Harness() {
+      const [sort, setSort] = useState<DataTableSortState | null>(null);
+      return (
+        <>
+          <ColumnSortControls columns={sortableColumns} sort={sort} onSortChange={setSort} />
+          <DataTable
+            columns={sortableColumns}
+            rows={unsorted}
+            getRowKey={(row) => row.name}
+            ariaLabel="Controlled rows"
+            sort={sort}
+            onSortChange={setSort}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+    const rowNames = () => within(screen.getByRole('table', { name: 'Controlled rows' }))
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0]!.textContent);
+
+    // Only sortable columns are offered; the plain column never appears.
+    const select = screen.getByLabelText('Sort by');
+    expect(within(select).queryByRole('option', { name: 'Plain' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sort ascending' })).toBeDisabled();
+
+    await userEvent.selectOptions(select, 'name');
+    expect(rowNames()).toEqual(['Alpha', 'Zulu']);
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sort ascending' }));
+    expect(rowNames()).toEqual(['Zulu', 'Alpha']);
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'descending');
+
+    // Desktop header buttons drive the same controlled state.
+    await userEvent.click(within(screen.getByRole('columnheader', { name: 'Count' })).getByRole('button'));
+    expect(screen.getByRole('columnheader', { name: 'Count' })).toHaveAttribute('aria-sort', 'ascending');
   });
 
   it('leaves columns without a sort key as plain headers', () => {

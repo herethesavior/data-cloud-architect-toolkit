@@ -331,6 +331,69 @@ test('a slow first org fetch does not overwrite the saved org selection', async 
   await expect(page.getByLabel('Selected organization')).toHaveValue('second-org');
 });
 
+test('dictionary fields and impact actions fit a phone viewport without horizontal scrolling', async ({ page }) => {
+  await mockDemo(page);
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto('/dictionary');
+
+  // Phone layout is cards, not the 680px-minimum table: the table must be
+  // hidden and the first card's Analyze impact action reachable in-viewport
+  // without any horizontal scrolling.
+  await expect(page.getByRole('table', { name: 'Data dictionary fields' })).toBeHidden();
+  const impact = page.getByRole('link', { name: 'Analyze impact' }).first();
+  await expect(impact).toBeVisible();
+  const box = await impact.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(376);
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+  // The phone sort control drives the same state as the desktop headers:
+  // sorting by Field reorders the cards alphabetically by field API name.
+  await page.getByLabel('Sort by').selectOption('field');
+  const fieldOrder = await page.evaluate(() => {
+    const cards = Array.from(document.querySelectorAll('.panel'))
+      .filter((el) => el.getBoundingClientRect().width > 0 && el.textContent?.includes('Analyze impact'));
+    return cards.slice(0, 5).map((card) => card.querySelector('dl dd .mono')?.textContent?.trim() ?? '');
+  });
+  expect(fieldOrder).toEqual([...fieldOrder].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })));
+});
+
+test('audiences segments open from phone cards without horizontal scrolling', async ({ page }) => {
+  await mockDemo(page);
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto('/audiences');
+
+  await expect(page.getByRole('table', { name: 'Segments results' })).toBeHidden();
+  const cardTitle = page.locator('button').filter({ hasText: 'Engaged Accounts' }).first();
+  await expect(cardTitle).toBeVisible();
+  const box = await cardTitle.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(376);
+  await cardTitle.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('org connections actions fit a phone viewport without horizontal scrolling', async ({ page }) => {
+  await mockDemo(page);
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto('/orgs');
+
+  await expect(page.getByRole('table', { name: 'Authenticated Salesforce orgs' })).toBeHidden();
+  const hide = page.getByRole('button', { name: /^Hide / }).first();
+  await expect(hide).toBeVisible();
+  const box = await hide.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(376);
+});
+
 test('sidebar destinations are reachable without a sliced group at 900px height', async ({ page }) => {
   await mockDemo(page);
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -2,6 +2,11 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { PaginationControls, paginate, usePagination, useRowSetResetSignal } from './Pagination.tsx';
 
+export interface DataTableSortState {
+  key: string;
+  direction: 'asc' | 'desc';
+}
+
 export interface DataTableColumn<T> {
   key: string;
   header: ReactNode;
@@ -31,6 +36,13 @@ interface DataTableProps<T> {
    * appends rows keeps it.
    */
   resetSignal?: unknown;
+  /**
+   * Controlled sort for pages that also render a mobile card list sharing
+   * the same sort state (see ColumnSortControls). Omit both props to keep
+   * the table's internal header-button sort.
+   */
+  sort?: DataTableSortState | null;
+  onSortChange?: (sort: DataTableSortState | null) => void;
 }
 
 const hiddenClasses: Record<NonNullable<DataTableColumn<unknown>['hideBelow']>, string> = {
@@ -39,10 +51,7 @@ const hiddenClasses: Record<NonNullable<DataTableColumn<unknown>['hideBelow']>, 
   lg: 'hidden lg:table-cell',
 };
 
-interface SortState {
-  key: string;
-  direction: 'asc' | 'desc';
-}
+type SortState = DataTableSortState;
 
 function compareValues(
   left: string | number | null,
@@ -59,6 +68,21 @@ function compareValues(
   return compared * (direction === 'asc' ? 1 : -1);
 }
 
+/** Order rows by a sort state; the shared comparator for mobile card lists. */
+export function sortRowsByColumn<T>(
+  rows: readonly T[],
+  columns: DataTableColumn<T>[],
+  sort: DataTableSortState | null,
+): T[] {
+  const column = sort ? columns.find((entry) => entry.key === sort.key) : undefined;
+  if (!sort || !column?.sortValue) return [...rows];
+  return [...rows].sort((left, right) => compareValues(
+    column.sortValue!(left),
+    column.sortValue!(right),
+    sort.direction,
+  ));
+}
+
 export function DataTable<T>({
   columns,
   rows,
@@ -67,8 +91,12 @@ export function DataTable<T>({
   emptyMessage = 'No matching records.',
   pageSize,
   resetSignal,
+  sort: controlledSort,
+  onSortChange,
 }: DataTableProps<T>) {
-  const [sort, setSort] = useState<SortState | null>(null);
+  const [internalSort, setInternalSort] = useState<SortState | null>(null);
+  const sort = controlledSort !== undefined ? controlledSort : internalSort;
+  const setSort = onSortChange ?? setInternalSort;
   const sortColumn = sort ? columns.find((column) => column.key === sort.key) : undefined;
   const orderedRows = sort && sortColumn?.sortValue
     ? [...rows].sort((left, right) => compareValues(
@@ -97,15 +125,20 @@ export function DataTable<T>({
   }
 
   const toggleSort = (key: string) => {
-    setSort((current) => current?.key === key
-      ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+    setSort(sort?.key === key
+      ? { key, direction: sort.direction === 'asc' ? 'desc' : 'asc' }
       : { key, direction: 'asc' });
   };
 
   return (
     <>
+      {/* No fixed minimum width: the table sizes to its container (w-full)
+          and only scrolls internally when visible column content truly
+          exceeds it. A 680px floor forced horizontal scrolling in drawers
+          and narrow panels even where hideBelow columns already removed
+          the wide columns. */}
       <div className="overflow-x-auto">
-        <table aria-label={ariaLabel} className="data-table min-w-[680px]">
+        <table aria-label={ariaLabel} className="data-table">
           <thead>
             <tr>
               {columns.map((column) => {
@@ -160,5 +193,57 @@ export function DataTable<T>({
         goNext={goNext}
       />
     </>
+  );
+}
+
+/**
+ * Phone equivalent of the sortable table headers: a field select plus a
+ * direction toggle driving the same controlled sort state the desktop
+ * table uses. Rendered only below md, where the table (and its headers)
+ * are replaced by cards.
+ */
+export function ColumnSortControls<T>({ columns, sort, onSortChange, label = 'Sort by' }: {
+  columns: DataTableColumn<T>[];
+  sort: DataTableSortState | null;
+  onSortChange: (sort: DataTableSortState | null) => void;
+  label?: string;
+}) {
+  const sortable = columns.filter((column) => column.sortValue);
+  if (sortable.length === 0) return null;
+  const descending = sort?.direction === 'desc';
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2 md:hidden">
+      <label className="flex items-center gap-2 text-xs text-ink-soft">
+        <span>{label}</span>
+        <select
+          aria-label={label}
+          className="input w-auto py-1.5 text-xs"
+          value={sort?.key ?? ''}
+          onChange={(event) => {
+            const key = event.target.value;
+            onSortChange(key ? { key, direction: sort?.key === key ? sort.direction : 'asc' } : null);
+          }}
+        >
+          <option value="">Default order</option>
+          {sortable.map((column) => (
+            <option key={column.key} value={column.key}>
+              {typeof column.header === 'string' ? column.header : column.key}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        className="btn-quiet px-2.5 text-xs disabled:opacity-40"
+        disabled={!sort}
+        aria-pressed={descending}
+        aria-label={descending ? 'Sort descending' : 'Sort ascending'}
+        onClick={() => {
+          if (sort) onSortChange({ key: sort.key, direction: descending ? 'asc' : 'desc' });
+        }}
+      >
+        <span aria-hidden="true">{descending ? '↓' : '↑'}</span> Reverse
+      </button>
+    </div>
   );
 }
