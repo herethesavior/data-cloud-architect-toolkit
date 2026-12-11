@@ -343,8 +343,12 @@ async function startDiscoverySessionNow(
     options.signal?.removeEventListener('abort', abortProbe);
   }
   if (superseded || state.cacheEpoch !== epoch) {
+    // A mode/API-version/org change superseded this probe. Report the same
+    // code as an expired session so every recovery layer (web fresh-start,
+    // resolveInventory retry) transparently starts over under the new
+    // epoch instead of surfacing a hard cancellation to the user.
     controller.abort();
-    throw new CliError('COMMAND_FAILED', 'Discovery request was cancelled.');
+    throw new CliError('SESSION_EXPIRED', 'This discovery session was superseded. Starting a fresh inventory load.');
   }
   const record: DiscoverySessionRecord = {
     id: sessionId,

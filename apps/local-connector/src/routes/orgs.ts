@@ -118,17 +118,18 @@ export async function resolveInventory(state: AppState, org: OrgSummary, force =
       if (state.inventoryInFlight.get(org.alias) === run) state.inventoryInFlight.delete(org.alias);
     }
   };
-  let sessionId = await startShared(force);
   for (let attempt = 0; attempt < INVENTORY_DRAIN_MAX_SESSIONS; attempt += 1) {
     try {
+      // The start itself can be superseded (epoch bump during its probe);
+      // that SESSION_EXPIRED belongs in the same retry as a mid-drain
+      // expiry instead of failing every joined caller. Only the first
+      // attempt forces a fresh session; retries join the current one.
+      const sessionId = await startShared(force && attempt === 0);
       return await drainDiscoverySession(state, org, sessionId, signal);
     } catch (error) {
-      // A session can expire (or be invalidated) mid-drain; starting a
-      // fresh one preserves the load instead of failing the caller.
       if (!(error instanceof CliError) || error.code !== 'SESSION_EXPIRED' || attempt === INVENTORY_DRAIN_MAX_SESSIONS - 1) {
         throw error;
       }
-      sessionId = await startShared(false);
     }
   }
   throw new CliError('SESSION_EXPIRED', 'This discovery session expired. Starting a fresh inventory load.');

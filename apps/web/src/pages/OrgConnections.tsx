@@ -370,7 +370,8 @@ export function OrgConnections({
   };
   const focusButtonByLabel = (label: string) => {
     requestAnimationFrame(() => {
-      const buttons = document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      const escaped = label.replace(/["\\]/g, '\\$&');
+      const buttons = document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${escaped}"]`);
       const visible = [...buttons].find((button) => button.getClientRects().length > 0) ?? buttons[0];
       visible?.focus({ preventScroll: true });
     });

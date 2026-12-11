@@ -12,7 +12,9 @@ const app = new Hono<{ Bindings: Env }>();
  * attributes (React Flow transforms) require 'unsafe-inline' for styles.
  */
 export const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
+  // blob: covers same-origin export downloads (blob:) across browsers;
+  // blob URLs can only be minted by script already running in this origin.
+  "default-src 'self' blob:",
   "base-uri 'self'",
   "frame-ancestors 'none'",
   "form-action 'self'",

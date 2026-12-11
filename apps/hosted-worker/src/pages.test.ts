@@ -107,6 +107,17 @@ describe('Cloudflare Pages advanced-mode entry', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
+  it('still serves the shell at the exact /index.html path', async () => {
+    const response = await pages.fetch(
+      new Request('https://dcat.example/index.html'),
+      env,
+      undefined as never,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(shell);
+  });
+
   it('marks the shell no-cache so deploys are picked up immediately', async () => {
     const response = await pages.fetch(
       new Request('https://dcat.example/about'),

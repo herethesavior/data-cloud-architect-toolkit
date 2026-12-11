@@ -221,6 +221,36 @@ describe('Data 360 response normalization', () => {
     expect(dmos.items[0]).toMatchObject({ dataSpace: 'sales_space' });
   });
 
+  it('joins card and object keys through one precedence when both identifiers exist', () => {
+    // If a payload carried different apiName and developerName values, the
+    // card key and the object join key must still agree — divergent orders
+    // would silently zero the counts again.
+    const spaces = normalizeDataSpaces({
+      dataSpaces: [{ apiName: 'from_api', developerName: 'from_dev', label: 'Display' }],
+    }, context);
+    expect(spaces.items[0]).toMatchObject({ apiName: 'from_dev' });
+
+    const dmos = normalizeDmos({
+      dataModelObject: [{
+        name: 'Order_DMO__dlm',
+        dataSpaceInfo: [{ apiName: 'from_api', developerName: 'from_dev' }],
+        fields: [],
+      }],
+    }, context);
+    expect(dmos.items[0]).toMatchObject({ dataSpace: 'from_dev' });
+
+    // A label-only info object is display text, not a join key: it must not
+    // shadow the stream's real membership from its target DLO.
+    const streams = normalizeDataStreams({
+      dataStreams: [{
+        name: 'S',
+        dataSpaceInfo: [{ label: 'Sales Space' }],
+        dataLakeObjectInfo: { name: 'A__dll', dataSpaceName: 'sales_space' },
+      }],
+    }, context);
+    expect(streams.items[0]).toMatchObject({ dataSpace: 'sales_space' });
+  });
+
   it('selects only explicitly enabled or custom DMOs for mapping lookups', () => {
     const dmos = normalizeDmos({
       dataModelObject: [

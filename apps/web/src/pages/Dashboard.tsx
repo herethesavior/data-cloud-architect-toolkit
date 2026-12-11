@@ -70,7 +70,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
           title="Dashboard"
           description="A single view of your discovered Data 360 inventory."
         />
-        <NoOrgState />
+        <NoOrgState headingLevel={2} />
       </>
     );
   }

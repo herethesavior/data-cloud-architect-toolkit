@@ -72,10 +72,11 @@ async function serveShell(request: Request, env: PagesEnv): Promise<Response> {
   // The SPA fallback answers unknown paths with the shell — including paths
   // that look like files (a cached shell asking for a removed hashed asset).
   // Serving HTML there gives the browser a MIME error instead of a 404.
-  if (/\.[^/]+$/.test(pathname)) {
+  // The one dotted path that IS the shell stays served.
+  if (pathname !== '/index.html' && /\.[^/]+$/.test(pathname)) {
     return new Response('Not found', {
       status: 404,
-      headers: { 'content-type': 'text/plain; charset=utf-8' },
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
     });
   }
 

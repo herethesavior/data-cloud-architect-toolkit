@@ -80,17 +80,18 @@ async function acquireBridgeLock(): Promise<() => Promise<void>> {
     }
     // A concurrent starter creates the file before its pid lands in it. An
     // empty read in that window is a live starter, not a stale lock: give
-    // the writer a moment, then refuse rather than unlink it from under them.
-    for (let wait = 0; holderText.trim() === '' && wait < 10; wait += 1) {
+    // the writer a moment to land its pid. A starter killed inside the
+    // open->write window instead leaves an empty file forever — after a
+    // generous wait it is indistinguishable from abandoned, so fall through
+    // to the stale-holder unlink below (re-read confirmed) rather than
+    // bricking every later start until manual deletion.
+    for (let wait = 0; holderText.trim() === '' && wait < 20; wait += 1) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       try {
         holderText = await readFile(lockPath, 'utf8');
       } catch {
         break;
       }
-    }
-    if (holderText.trim() === '') {
-      throw new CliError('COMMAND_FAILED', BRIDGE_ALREADY_RUNNING());
     }
     const holderPid = Number.parseInt(holderText, 10);
     // Update handoff: the spawning predecessor names itself via

@@ -30,15 +30,18 @@ interface EmptyStateProps {
   description: string;
   icon?: IconName;
   action?: ReactNode;
+  /** Render the title as a real heading when this state is the whole page. */
+  titleLevel?: 1 | 2;
 }
 
-export function EmptyState({ title, description, icon = 'database', action }: EmptyStateProps) {
+export function EmptyState({ title, description, icon = 'database', action, titleLevel }: EmptyStateProps) {
+  const TitleTag = titleLevel === 1 ? 'h1' : titleLevel === 2 ? 'h2' : 'p';
   return (
     <div className="panel flex flex-col items-center gap-2 border-dashed px-6 py-12 text-center">
       <span className="grid size-10 place-items-center rounded-full bg-surface-alt text-ink-faint">
         <Icon name={icon} size={20} />
       </span>
-      <p className="font-semibold text-ink">{title}</p>
+      <TitleTag className="font-semibold text-ink">{title}</TitleTag>
       <p className="max-w-md text-sm text-ink-soft">{description}</p>
       {action ? (
         <div
@@ -68,6 +71,8 @@ interface ErrorStateProps {
   title?: string;
   retryLabel?: string;
   secondary?: ReactNode;
+  /** Render the title as a real heading when this state is the whole page. */
+  titleLevel?: 1 | 2;
 }
 
 export function ErrorState({
@@ -77,13 +82,15 @@ export function ErrorState({
   title = 'Something went wrong',
   retryLabel = 'Try again',
   secondary,
+  titleLevel,
 }: ErrorStateProps) {
+  const TitleTag = titleLevel === 1 ? 'h1' : titleLevel === 2 ? 'h2' : 'p';
   return (
     <div className="rounded-xl border border-danger/20 bg-danger-soft p-5" role="alert">
       <div className="flex items-start gap-3">
         <Icon name="warning" className="mt-0.5 text-danger" />
         <div>
-          <p className="font-semibold text-danger">{title}</p>
+          <TitleTag className="font-semibold text-danger">{title}</TitleTag>
           <p className="mt-1 text-sm text-danger">{message}</p>
           {hint ? <p className="mt-1 text-sm text-danger">{hint}</p> : null}
           {onRetry || secondary ? (

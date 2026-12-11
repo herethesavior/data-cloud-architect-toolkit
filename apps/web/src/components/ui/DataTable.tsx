@@ -237,7 +237,7 @@ export function ColumnSortControls<T>({ columns, sort, onSortChange, label = 'So
         className="btn-quiet px-2.5 text-xs disabled:opacity-40"
         disabled={!sort}
         aria-pressed={descending}
-        aria-label={descending ? 'Sort descending' : 'Sort ascending'}
+        aria-label="Reverse sort direction"
         onClick={() => {
           if (sort) onSortChange({ key: sort.key, direction: descending ? 'asc' : 'desc' });
         }}

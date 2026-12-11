@@ -142,9 +142,19 @@ function nestedString(record: JsonRecord, path: readonly string[]): string | nul
 }
 
 /**
+ * The one precedence both sides of the Data Space join use — the Data Space
+ * card key and each object's membership value MUST resolve through the same
+ * field order or assigned objects count as belonging to no space. Developer
+ * names first: `name` can carry the display label ("Sales Space") while the
+ * join key is the developer name ("sales_space"). `label` is never a key:
+ * a label-only info object must not shadow a real membership read from
+ * another shape (e.g. a stream's target DLO).
+ */
+const DATA_SPACE_KEY_FIELDS = ['developerName', 'apiName', 'spaceName', 'name', 'Name', 'id'] as const;
+
+/**
  * Salesforce Data 360 returns data spaces as `dataSpaceInfo`, sometimes as a
- * single object and sometimes as a one-item array. Read the developer name
- * first so it matches the Data Space card join key.
+ * single object and sometimes as a one-item array.
  */
 function dataSpaceName(value: unknown): string | null {
   if (Array.isArray(value)) {
@@ -155,11 +165,7 @@ function dataSpaceName(value: unknown): string | null {
     return null;
   }
   if (isRecord(value)) {
-    // Developer-name fields first: `name`/`label` can carry the display label
-    // ("Sales Space") while the join key on the Data Space card is the
-    // developer name ("sales_space"). Reading the label here makes every
-    // assigned object count as belonging to no space.
-    return firstString(value, ['developerName', 'apiName', 'spaceName', 'name', 'label', 'id']);
+    return firstString(value, DATA_SPACE_KEY_FIELDS);
   }
   return asString(value);
 }
@@ -311,10 +317,9 @@ export function normalizeDataSpaces(raw: unknown, context: NormalizeContext): No
       skipped += 1;
       continue;
     }
-    // Developer name before `name`: when both are present, `name` is the
-    // display label and the objects joining to this card carry the developer
-    // name (see entryDataSpace).
-    const apiName = firstString(entry, ['apiName', 'developerName', 'name', 'spaceName', 'Name', 'id']);
+    // Same precedence as the object-side join key (DATA_SPACE_KEY_FIELDS):
+    // divergent orders would zero every count when both identifiers exist.
+    const apiName = firstString(entry, DATA_SPACE_KEY_FIELDS);
     if (!apiName) {
       skipped += 1;
       continue;

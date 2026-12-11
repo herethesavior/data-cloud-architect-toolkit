@@ -778,6 +778,9 @@ describe('local connector API', () => {
 
     const started = await pending;
     expect(started.status).not.toBe(200);
+    // SESSION_EXPIRED (not a hard cancellation) so the web client's
+    // fresh-session recovery restarts the load under the saved selection.
+    expect(await started.json()).toMatchObject({ error: { code: 'SESSION_EXPIRED' } });
     const compatibility = await (await fetch(`${address}/api/compatibility`, { headers: localHeaders })).json() as { selection: unknown };
     expect(compatibility.selection).toEqual({ mode: 'specific', version: '68.0' });
     await app.close();
@@ -816,6 +819,7 @@ describe('local connector API', () => {
 
     const started = await pending;
     expect(started.status).not.toBe(200);
+    expect(await started.json()).toMatchObject({ error: { code: 'SESSION_EXPIRED' } });
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(restPaths.some((path) => path.includes('/ssot/'))).toBe(false);
     await app.close();

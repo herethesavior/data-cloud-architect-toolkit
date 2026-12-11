@@ -294,6 +294,13 @@ function mergeProgress(
       ? family.total
       : null));
   const allComplete = families.every((family) => family.status === 'complete' && !family.hasMore);
+  // A scoped refresh runs a new server generation; unscopped entries still
+  // marked running in the previous snapshot then belong to a superseded run
+  // that will never update them again, so they must not resurrect a running
+  // state (perpetual spinner). Within the same generation they are genuinely
+  // still in flight and running stays truthful.
+  const sameGeneration = incoming.generation != null && incoming.generation === previous.generation;
+  const anyActive = families.some((family) => family.hasMore || family.status === 'running');
   return {
     ...incoming,
     families,
@@ -301,11 +308,11 @@ function mergeProgress(
     total: totals.every((total): total is number => total !== null)
       ? totals.reduce((sum, total) => sum + total, 0)
       : null,
-    state: incoming.state === 'running'
+    state: incoming.state === 'running' || (sameGeneration && anyActive)
       ? 'running'
       : allComplete
         ? 'complete'
-        : previous.state === 'complete' ? 'partial' : previous.state,
+        : previous.state === 'failed' ? 'failed' : 'partial',
   };
 }
 

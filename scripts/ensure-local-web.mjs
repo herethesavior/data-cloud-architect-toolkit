@@ -169,7 +169,14 @@ export function acquireBuildLock(lockDir, { timeoutMs = 150_000 } = {}) {
       sleepSync(250);
     }
   }
-  writeFileSync(join(lockDir, 'owner.json'), `${process.pid}\n`);
+  try {
+    writeFileSync(join(lockDir, 'owner.json'), `${process.pid}\n`);
+  } catch (error) {
+    // Never leak an ownerless lock dir we just created: later runs can only
+    // steal it via the 10s age rule, delaying the next start.
+    rmSync(lockDir, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 /** Release only our own lock; a process that stole a dead lock keeps its ownership. */

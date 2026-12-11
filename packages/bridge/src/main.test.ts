@@ -147,6 +147,32 @@ describe('@dcat-toolkit/bridge CLI', () => {
     }
   });
 
+  it('reclaims a lock file left empty by a starter killed mid-create', async () => {
+    // A starter killed between wx-create and pid-write leaves an empty file
+    // forever. Waiting must not become a permanent brick: after the grace
+    // window the empty lock is treated as abandoned and reclaimed.
+    fs.readFile.mockImplementation(async (path: unknown) => {
+      if (String(path).includes('bridge.lock')) return '';
+      return JSON.stringify({
+        relayUrl: 'https://dcat.example',
+        token: 'agent-token-1234567890',
+        version: '0.1.0',
+      });
+    });
+    let lockAttempts = 0;
+    fs.writeFile.mockImplementation(async (path: unknown, _data: unknown, options: unknown) => {
+      if (String(path).includes('bridge.lock') && (options as { flag?: string })?.flag === 'wx') {
+        lockAttempts += 1;
+        if (lockAttempts === 1) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+      }
+    });
+
+    await main(['start']);
+
+    expect(runBridge).toHaveBeenCalled();
+    expect(fs.unlink).toHaveBeenCalledWith(expect.stringContaining('bridge.lock'));
+  }, 15_000);
+
   it('takes over the lock from its named predecessor during an update handoff', async () => {
     const { spawn } = await import('node:child_process');
     const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });

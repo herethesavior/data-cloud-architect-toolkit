@@ -80,7 +80,8 @@ export function NamePatternFilterControl({
         />
       </label>
       {/* Clear, the status line, and the below-status row stay mounted at a
-          fixed reserved height in every state. Mounting them on the first
+          fixed reserved height in every state (two lines on phones, where
+          the status sentence can wrap). Mounting them on the first
           keystroke is what made the toolbar and guard panel jump; while
           inactive they are invisible and non-interactive instead. */}
       <button
@@ -102,7 +103,7 @@ export function NamePatternFilterControl({
           without contributing its text width to the container's intrinsic
           size, which otherwise widens the toolbar control on activation and
           re-wraps its neighbours. */}
-      <p className={`min-h-4 w-0 min-w-full text-xs text-ink-soft${active ? '' : ' invisible'}`} role="status">
+      <p className={`min-h-8 w-0 min-w-full text-xs text-ink-soft sm:min-h-4${active ? '' : ' invisible'}`} role="status">
         {active ? (
           <>
             {describeNamePatternFilter(filter)} — <span className="tabular-nums">{matchCount}</span> of{' '}
@@ -111,7 +112,7 @@ export function NamePatternFilterControl({
           </>
         ) : null}
       </p>
-      <div className="flex min-h-4 w-0 min-w-full flex-wrap items-center gap-2">
+      <div className="flex min-h-8 w-0 min-w-full flex-wrap items-center gap-2 sm:min-h-4">
         {active ? belowStatus : null}
       </div>
       {suggestions.length > 0 ? (

@@ -1525,6 +1525,61 @@ test('ERD guard layout does not jump when the API name pattern becomes active', 
   expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
 });
 
+test('ERD guard layout does not jump at phone width with a long API name pattern', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 180 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Guard_DLO_With_A_Very_Long_Common_Prefix_${String(index).padStart(3, '0')}__dll`,
+    label: `Guard DLO ${index}`,
+    dataSpace: 'default',
+  }));
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.goto('/erd');
+  await page.getByRole('button', { name: 'DLO only' }).click();
+  await expect(page.getByText(/180 objects is too many to draw at once/)).toBeVisible();
+
+  const drawAll = page.getByRole('button', { name: /Draw all .* anyway/ });
+  await expect(drawAll).toBeVisible();
+  // Document-relative, settled reads (same technique as the desktop proof):
+  // viewport-relative boxes would measure focus scroll, not layout.
+  const docBox = () => page.evaluate(() => {
+    const button = Array.from(document.querySelectorAll('button'))
+      .find((b) => /Draw all .* anyway/.test(b.textContent ?? ''));
+    if (!button) return null;
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x + window.scrollX, y: rect.y + window.scrollY };
+  });
+  const stableBox = async () => {
+    let previous: { x: number; y: number } | null = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const box = await docBox();
+      if (box && previous && Math.abs(box.y - previous.y) < 0.5 && Math.abs(box.x - previous.x) < 0.5) return box;
+      previous = box;
+      await page.waitForTimeout(200);
+    }
+    throw new Error('Draw-all button position never stabilized');
+  };
+  const before = await stableBox();
+
+  // A long pattern matching everything keeps the guard up while making the
+  // status sentence wrap at phone width. The reserved status row must
+  // absorb that without moving the panel (bounded display text + reserved
+  // two-line height).
+  await page.locator('#erd-guard-name-pattern').fill('Guard_DLO_With_A_Very_Long_Common_Prefix_');
+  await expect(page.getByText(/API name starts with/).first()).toBeVisible();
+
+  const after = await stableBox();
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+});
+
 test('pagination keeps keyboard focus when Next disables itself at the last page', async ({ page }) => {
   const state = createConnectorState();
   state.mode = 'live';

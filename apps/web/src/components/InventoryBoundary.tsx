@@ -278,6 +278,7 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
     return (
       <ErrorState
         title="Couldn't load the inventory"
+        titleLevel={1}
         message={described.message}
         hint={described.hint}
         retryLabel={canContinue ? 'Continue loading' : canResume ? 'Resume loading' : 'Try again'}
@@ -297,6 +298,7 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
     return (
       <EmptyState
         title="No inventory available"
+        titleLevel={1}
         description="This org returned no Data 360 metadata. Check the discovery details on the Dashboard."
       />
     );

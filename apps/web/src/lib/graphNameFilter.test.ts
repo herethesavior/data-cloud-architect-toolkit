@@ -39,6 +39,16 @@ describe('name pattern filter', () => {
     expect(isNamePatternActive({ operator: 'starts-with', value: 'EDP_' })).toBe(true);
   });
 
+  it('bounds the described pattern so long values cannot wrap status lines grow', () => {
+    const long = 'Guard_DLO_001_Extra_Long_Pattern_That_Wraps_A_Lot';
+    const described = describeNamePatternFilter({ operator: 'starts-with', value: long });
+    expect(described.length).toBeLessThan(long.length);
+    expect(described).toContain('…');
+    // Short patterns describe verbatim.
+    expect(describeNamePatternFilter({ operator: 'starts-with', value: 'EDP_' }))
+      .toBe('API name starts with “EDP_”');
+  });
+
   it('describes the active pattern in plain language for summaries', () => {
     expect(describeNamePatternFilter({ operator: 'starts-with', value: ' EDP_ ' }))
       .toBe('API name starts with “EDP_”');

@@ -60,9 +60,16 @@ export function matchesNamePattern(apiName: string, filter: NamePatternFilter): 
   }
 }
 
-/** Sentence form used in active-filter summaries, e.g. `API name starts with “EDP_”`. */
+/**
+ * Sentence form used in active-filter summaries, e.g. `API name starts with “EDP_”`.
+ * The echoed value is bounded: status rows reserve a fixed height, and an
+ * arbitrarily long typed pattern would otherwise wrap and grow them
+ * mid-typing. The input field itself always shows the full value.
+ */
 export function describeNamePatternFilter(filter: NamePatternFilter): string {
-  return `${OPERATOR_VERBS[filter.operator]} “${filter.value.trim()}”`;
+  const value = filter.value.trim();
+  const shown = value.length > 24 ? `${value.slice(0, 24)}…` : value;
+  return `${OPERATOR_VERBS[filter.operator]} “${shown}”`;
 }
 
 export interface NamePrefixSuggestion {

@@ -322,7 +322,12 @@ function DrawerShell({ title, subtitle, onClose, children }: {
   );
 }
 
-/** One generic tab body: search + space/status filters + sortable table + drawer. */
+/**
+ * One generic tab body: search + space/status filters + sortable table + drawer.
+ * Contract: columns[0] is the title button that opens the drawer — the phone
+ * card reuses its render verbatim, so a tab that reorders columns must keep
+ * the title button first.
+ */
 function FamilyTab<T>(props: {
   inventory: InventorySnapshot;
   family: Parameters<typeof findCapability>[1];
@@ -461,6 +466,7 @@ function FamilyTab<T>(props: {
             <PaginatedList
               items={sortRowsByColumn(visible, columns, sort)}
               pageSize={100}
+              resetSignal={sort ? `${sort.key}:${sort.direction}` : undefined}
               getKey={props.getKey}
               container={(children) => <div className="grid gap-2">{children}</div>}
               render={(item) => (

@@ -249,15 +249,18 @@ describe('DataTable', () => {
     // Only sortable columns are offered; the plain column never appears.
     const select = screen.getByLabelText('Sort by');
     expect(within(select).queryByRole('option', { name: 'Plain' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Sort ascending' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reverse sort direction' })).toBeDisabled();
 
     await userEvent.selectOptions(select, 'name');
     expect(rowNames()).toEqual(['Alpha', 'Zulu']);
     expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
+    // Stable accessible name; direction is carried by aria-pressed alone.
+    expect(screen.getByRole('button', { name: 'Reverse sort direction' })).toHaveAttribute('aria-pressed', 'false');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Sort ascending' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Reverse sort direction' }));
     expect(rowNames()).toEqual(['Zulu', 'Alpha']);
     expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'descending');
+    expect(screen.getByRole('button', { name: 'Reverse sort direction' })).toHaveAttribute('aria-pressed', 'true');
 
     // Desktop header buttons drive the same controlled state.
     await userEvent.click(within(screen.getByRole('columnheader', { name: 'Count' })).getByRole('button'));

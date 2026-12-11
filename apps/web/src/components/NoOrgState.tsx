@@ -2,8 +2,14 @@ import { useInventoryActions } from '../lib/inventoryActions.tsx';
 import { EmptyState, ErrorState, LoadingState } from './DataStates.tsx';
 import { Button } from './ui/index.ts';
 
-/** One recovery path for every view that needs an org before it can render. */
-export function NoOrgState() {
+/**
+ * One recovery path for every view that needs an org before it can render.
+ * It replaces the whole page content, so it carries the page heading by
+ * default; Dashboard passes headingLevel 2 because its PageIntro already
+ * rendered the h1 above it.
+ */
+export function NoOrgState({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
+  const HeadingTag = headingLevel === 1 ? 'h1' : 'h2';
   const actions = useInventoryActions();
   const orgRecovery = actions ? (
     <div className="flex flex-wrap justify-center gap-2">
@@ -17,7 +23,12 @@ export function NoOrgState() {
   ) : undefined;
 
   if (actions?.orgList.status === 'checking') {
-    return <LoadingState label="Checking for Salesforce orgs..." />;
+    return (
+      <>
+        <HeadingTag className="sr-only">No org selected</HeadingTag>
+        <LoadingState label="Checking for Salesforce orgs..." />
+      </>
+    );
   }
   if (actions?.orgList.status === 'error') {
     const needsConnection = actions.orgList.recovery === 'connect';
@@ -42,6 +53,7 @@ export function NoOrgState() {
         onRetry={needsConnection ? undefined : actions.orgList.retry}
         retryLabel="Retry org check"
         secondary={errorActions}
+        titleLevel={headingLevel}
       />
     );
   }
@@ -52,6 +64,7 @@ export function NoOrgState() {
       title="No org selected"
       description="Choose an authenticated Salesforce org to load its inventory, or use demo mode to explore sample metadata."
       action={orgRecovery}
+      titleLevel={headingLevel}
     />
   );
 }

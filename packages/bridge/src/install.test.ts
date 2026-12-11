@@ -128,6 +128,27 @@ describe('createNodeCommandRunner', () => {
     }
   });
 
+  it('keeps the timeout reason when the killed child then emits an error', async () => {
+    vi.useFakeTimers();
+    try {
+      const child = fakeChild();
+      const spawnFn = (() => child) as unknown as Parameters<typeof createNodeCommandRunner>[1];
+      const runner = createNodeCommandRunner(1_000, spawnFn);
+      const pending = runner.run('npm', ['install'], {});
+      const rejection = expect(pending).rejects.toMatchObject({
+        code: 'COMMAND_FAILED',
+        message: expect.stringContaining('did not finish'),
+      });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(child.kill).toHaveBeenCalledTimes(1);
+      child.emit('error', new Error('kill failed'));
+      await rejection;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('kills the installer child when the caller signal fires', async () => {
     vi.useFakeTimers();
     try {
