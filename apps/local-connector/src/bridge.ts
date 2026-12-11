@@ -113,6 +113,8 @@ export interface BridgeOptions {
   signal?: AbortSignal;
   logger?: (message: string) => void;
   logLevel?: BridgeLogLevel;
+  /** Colorize log lines; the CLI resolves this from argv/env/TTY. Plain by default. */
+  color?: boolean;
   onPaired?: (token: string) => void | Promise<void>;
   /** Supplied by the bridge CLI: installs the latest npm package and restarts the agent. */
   onUpdate?: () => Promise<BridgeUpdateHandoff>;
@@ -393,7 +395,13 @@ async function runBridgeLoop(options: BridgeOptions): Promise<void> {
       // The update handoff times out and keeps serving with this process.
     }
   };
-  const logger = createBridgeLogger(options.logger ?? (() => {}), options.logLevel ?? 'info');
+  const logger = createBridgeLogger(
+    options.logger ?? (() => {}),
+    options.logLevel ?? 'info',
+    'bridge',
+    undefined,
+    { color: options.color },
+  );
   const failures = createFailureReporter(logger);
   const http = options.http ?? new FetchRelayHttp(options.relayUrl);
   const state = options.state;

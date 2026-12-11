@@ -18,6 +18,11 @@ by release train rather than by individual unpublished versions.
 
 - Lineage large-graph guard and a shared API-name pattern filter for ERD +
   Lineage (#102).
+- Colorized bridge and local-connector terminal logs for scanning: dimmed
+  timestamp and context labels, cyan source, and a colored level
+  (green INFO, bold yellow WARN, bold red ERROR) on any OS terminal, with the
+  exact plain text unchanged when output is piped or redirected. `--color` /
+  `--no-color`, `FORCE_COLOR`, and `NO_COLOR` control it (#112).
 
 ### Fixed
 

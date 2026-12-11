@@ -1100,6 +1100,29 @@ describe('runBridge', () => {
     expect(messages.some((message) => message.includes('polling the relay for work'))).toBe(false);
   });
 
+  it('colorizes request lines when the caller opts in', async () => {
+    const controller = new AbortController();
+    const http = new FakeRelayHttp([task({ operation: 'cli.status' })], controller);
+    const logger = vi.fn();
+
+    await runBridge({
+      relayUrl: 'https://dcat.example',
+      token: 'agent-token',
+      state: createState(),
+      http,
+      signal: controller.signal,
+      pollIntervalMs: 1,
+      logger,
+      color: true,
+    });
+
+    const messages = logger.mock.calls.map(([message]) => String(message));
+    expect(messages).toEqual(expect.arrayContaining([
+      expect.stringContaining('\u001b[32mINFO \u001b[0m \u001b[36mbridge   \u001b[0m ready; press Ctrl+C to stop'),
+      expect.stringContaining('cli.status finished \u001b[2mrequest\u001b[0m=task-1'),
+    ]));
+  });
+
   it('reports org list work as a complete action', async () => {
     const controller = new AbortController();
     const logger = vi.fn();

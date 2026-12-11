@@ -54,12 +54,16 @@ Levels are `DEBUG`, `INFO`, `WARN`, and `ERROR`. Sources are `bridge`, `installe
 - Repeated failures are summarized at most every five minutes. A quiet gap starts a new failure episode, and recovery is announced once from the next successful request.
 - Cancelled requests and updates are reported at normal verbosity with their request id or next step; `--quiet` hides these INFO lines.
 
+In an interactive terminal — Windows Terminal, PowerShell, Command Prompt, VS Code, macOS Terminal, or a Linux shell — each line is colorized so it can be scanned at a glance: the timestamp and the `key` labels in the context are dimmed, the source is cyan, and the level is colored — green `INFO`, bold yellow `WARN`, bold red `ERROR`, dimmed `DEBUG`. Only `WARN` and `ERROR` are bold, so normal lines recede during a long run and a failure stands out by weight as well as hue; `DEBUG` lines (with `--verbose`) dim their message too. The message and the context values keep your terminal's default text color, so they stay readable on light and dark themes, and the level word is always printed — color is never the only signal. When output is piped or redirected to a file (a service manager, `nohup`, `tee`, a log collector), the bridge writes the exact plain text shown above with no color codes, so files stay clean and greppable.
+
 ```bash
 npx -y @dcat-toolkit/bridge@latest start --verbose   # include polls and progress detail
 npx -y @dcat-toolkit/bridge@latest start --quiet     # warnings and errors only
+npx -y @dcat-toolkit/bridge@latest start --color     # force color, even when piped to a file
+npx -y @dcat-toolkit/bridge@latest start --no-color  # never colorize
 ```
 
-`DCAT_BRIDGE_LOG_LEVEL=debug` and `DCAT_BRIDGE_LOG_LEVEL=quiet` do the same for long-running service installs. `--quiet` wins over `--verbose` when both are present. Logs never contain the agent token or credential-shaped values.
+Color follows the same conventions as Node.js itself: an explicit `--color`/`--no-color` flag wins over `FORCE_COLOR` (set to `1` to force color, `0` to disable), then `NO_COLOR`, `NODE_DISABLE_COLORS`, and `TERM=dumb` disable, and otherwise color applies only to an interactive terminal. `DCAT_BRIDGE_LOG_LEVEL=debug` and `DCAT_BRIDGE_LOG_LEVEL=quiet` do the same for log level on long-running service installs. `--quiet` wins over `--verbose` when both are present, and `--no-color` wins over `--color`. Logs never contain the agent token or credential-shaped values.
 
 `dcat-bridge --help` prints the same options.
 

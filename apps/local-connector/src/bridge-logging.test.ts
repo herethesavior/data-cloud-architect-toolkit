@@ -4,6 +4,7 @@ import {
   createFailureReporter,
   formatBridgeLine,
   formatDuration,
+  resolveBridgeColor,
   resolveBridgeLogLevel,
   type BridgeLogger,
   type FailureReport,
@@ -27,6 +28,61 @@ describe('bridge logging', () => {
       { request: 'task-1', retryIn: '2s', skipped: undefined },
       new Date('2026-11-27T15:04:05.123Z'),
     )).toBe('2026-11-27T15:04:05.123Z WARN  bridge    relay failed again request=task-1 retryIn=2s');
+  });
+
+  it('paints only the metadata when color is on, leaving the message and values plain', () => {
+    const esc = '\u001b';
+    const at = new Date('2026-11-27T15:04:05.123Z');
+    expect(formatBridgeLine('warn', 'bridge', 'relay failed again', { request: 'task-1', retryIn: '2s' }, at, { color: true }))
+      .toBe(`${esc}[2m2026-11-27T15:04:05.123Z${esc}[0m ${esc}[1;33mWARN ${esc}[0m ${esc}[36mbridge   ${esc}[0m relay failed again ${esc}[2mrequest${esc}[0m=task-1 ${esc}[2mretryIn${esc}[0m=2s`);
+    expect(formatBridgeLine('debug', 'bridge', 'poll', {}, at, { color: true }))
+      .toBe(`${esc}[2m2026-11-27T15:04:05.123Z${esc}[0m ${esc}[2mDEBUG${esc}[0m ${esc}[36mbridge   ${esc}[0m ${esc}[2mpoll${esc}[0m`);
+    expect(formatBridgeLine('error', 'bridge', 'stopping', {}, at, { color: true }))
+      .toContain(`${esc}[1;31mERROR${esc}[0m`);
+    // INFO is deliberately not bold: only WARN/ERROR shout, so a normal line recedes.
+    expect(formatBridgeLine('info', 'bridge', 'ready', {}, at, { color: true }))
+      .toContain(`${esc}[32mINFO ${esc}[0m`);
+  });
+
+  it('strips control characters from quoted output so a message cannot inject color', () => {
+    const at = new Date('2026-11-27T15:04:05.123Z');
+    const plain = formatBridgeLine('info', 'bridge', 'saw \u001b[31mred', { note: 'a\u0007b', 'bad\u001bkey': 'v' }, at);
+    expect(plain).not.toContain('\u001b');
+    expect(plain).toContain('saw [31mred');
+    expect(plain).toContain('bad key=v');
+    const colored = formatBridgeLine('info', 'bridge', 'saw \u001b[31mred', { note: 'x' }, at, { color: true });
+    // timestamp + level + source + one key: four painted segments, two escapes each.
+    expect(colored.match(/\u001b/g)).toHaveLength(8);
+  });
+
+  it('resolves color from flags, environment, and the terminal like Node does', () => {
+    const tty = { isTTY: true };
+    const pipe = { isTTY: false };
+    expect(resolveBridgeColor([], {}, tty)).toBe(true);
+    expect(resolveBridgeColor([], {}, pipe)).toBe(false);
+    expect(resolveBridgeColor([], {})).toBe(false);
+
+    expect(resolveBridgeColor([], { NO_COLOR: '1' }, tty)).toBe(false);
+    expect(resolveBridgeColor([], { NO_COLOR: '' }, tty)).toBe(true);
+    expect(resolveBridgeColor([], { NODE_DISABLE_COLORS: '1' }, tty)).toBe(false);
+    expect(resolveBridgeColor([], { TERM: 'dumb' }, tty)).toBe(false);
+
+    expect(resolveBridgeColor([], { FORCE_COLOR: '1' }, pipe)).toBe(true);
+    expect(resolveBridgeColor([], { FORCE_COLOR: '2' }, pipe)).toBe(true);
+    expect(resolveBridgeColor([], { FORCE_COLOR: '' }, pipe)).toBe(true);
+    expect(resolveBridgeColor([], { FORCE_COLOR: '0' }, tty)).toBe(false);
+    expect(resolveBridgeColor([], { FORCE_COLOR: 'false' }, tty)).toBe(false);
+    // Node lets FORCE_COLOR win over NO_COLOR.
+    expect(resolveBridgeColor([], { FORCE_COLOR: '1', NO_COLOR: '1' }, pipe)).toBe(true);
+
+    expect(resolveBridgeColor(['--no-color'], {}, tty)).toBe(false);
+    expect(resolveBridgeColor(['--color=never'], {}, tty)).toBe(false);
+    expect(resolveBridgeColor(['--color'], {}, pipe)).toBe(true);
+    expect(resolveBridgeColor(['--color=always'], {}, pipe)).toBe(true);
+    expect(resolveBridgeColor(['--color', '--no-color'], {}, tty)).toBe(false);
+    // An explicit flag wins over the environment for this run.
+    expect(resolveBridgeColor(['--color'], { NO_COLOR: '1' }, pipe)).toBe(true);
+    expect(resolveBridgeColor(['--no-color'], { FORCE_COLOR: '1' }, tty)).toBe(false);
   });
 
   it('formats durations in the unit a reader can act on', () => {
@@ -72,6 +128,19 @@ describe('bridge logging', () => {
       '2026-11-27T15:04:05.123Z WARN  test      retrying',
       '2026-11-27T15:04:05.123Z ERROR test      stopping',
     ]);
+  });
+
+  it('passes the color option through the logger and defaults to plain', () => {
+    const at = new Date('2026-11-27T15:04:05.123Z');
+    const sink = vi.fn();
+    const logger = createBridgeLogger(sink, 'info', 'test', () => at, { color: true });
+    logger.info('ready', { version: '1.2.3' });
+    expect(sink.mock.calls[0][0]).toContain('\u001b[32mINFO \u001b[0m');
+    expect(sink.mock.calls[0][0]).toContain('\u001b[2mversion\u001b[0m=1.2.3');
+
+    const plainSink = vi.fn();
+    createBridgeLogger(plainSink, 'info', 'test', () => at).info('ready');
+    expect(plainSink.mock.calls[0][0]).not.toContain('\u001b');
   });
 
   it('resolves the level from CLI flags and the environment', () => {

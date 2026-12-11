@@ -177,6 +177,7 @@ describe('@dcat-toolkit/bridge CLI', () => {
   });
 
   it('prints formatted startup lines and shares the console sink with the bridge', async () => {
+    vi.stubEnv('NO_COLOR', '1');
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     fs.readFile.mockResolvedValue(JSON.stringify({
       relayUrl: 'https://dcat.example',
@@ -195,6 +196,37 @@ describe('@dcat-toolkit/bridge CLI', () => {
     }));
   });
 
+  it('forces colored startup lines and forwards color to the bridge when requested', async () => {
+    vi.stubEnv('FORCE_COLOR', '1');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fs.readFile.mockResolvedValue(JSON.stringify({
+      relayUrl: 'https://dcat.example',
+      token: 'agent-token-1234567890',
+      version: '0.1.9',
+    }));
+
+    await main(['start', '--color']);
+
+    const lines = log.mock.calls.map(([line]) => String(line));
+    expect(lines).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^\u001b\[2m\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\u001b\[0m \u001b\[32mINFO \u001b\[0m \u001b\[36mbridge   \u001b\[0m reconnecting with saved pairing \u001b\[2mrelay\u001b\[0m=https:\/\/dcat\.example$/),
+    ]));
+    expect(runBridge).toHaveBeenCalledWith(expect.objectContaining({ color: true }));
+  });
+
+  it('honors --no-color over a forced-color environment for the bridge', async () => {
+    vi.stubEnv('FORCE_COLOR', '1');
+    fs.readFile.mockResolvedValue(JSON.stringify({
+      relayUrl: 'https://dcat.example',
+      token: 'agent-token-1234567890',
+      version: '0.1.9',
+    }));
+
+    await main(['start', '--no-color']);
+
+    expect(runBridge).toHaveBeenCalledWith(expect.objectContaining({ color: false }));
+  });
+
   it('documents the logging controls in help', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -204,5 +236,9 @@ describe('@dcat-toolkit/bridge CLI', () => {
       .toContain('--verbose');
     expect(log.mock.calls.map(([line]) => String(line)).join('\n'))
       .toContain('DCAT_BRIDGE_LOG_LEVEL=quiet');
+    expect(log.mock.calls.map(([line]) => String(line)).join('\n'))
+      .toContain('--no-color');
+    expect(log.mock.calls.map(([line]) => String(line)).join('\n'))
+      .toContain('FORCE_COLOR=1');
   });
 });

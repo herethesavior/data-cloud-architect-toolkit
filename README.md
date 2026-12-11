@@ -196,7 +196,7 @@ Copy `.env.example` to `.env` only if you need to change a local setting. It hol
 | `DCAT_API_COMPATIBILITY_PATH` | `~/.dcat/api-compatibility.json` | Optional bridge-local path for the saved Salesforce API version setting. |
 | `SESSION_TTL_SECONDS` | `2592000` | Optional Worker session lifetime; set in `.dev.vars` for local Worker development. |
 
-On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and progress checks; `quiet` keeps warnings and errors. Each line is one event with an ISO timestamp, level (`DEBUG`, `INFO`, `WARN`, `ERROR`), source (`bridge`, `installer`, `updater`), and short `key=value` context such as the operation, request id, duration, or retry delay. Repeated failures are summarized, so a multi-day run stays readable. See `packages/bridge/README.md` for the published bridge's full logging, update, and troubleshooting guide.
+On the bridge machine, `DCAT_BRIDGE_LOG_LEVEL=debug` includes relay polls and progress checks; `quiet` keeps warnings and errors. Each line is one event with an ISO timestamp, level (`DEBUG`, `INFO`, `WARN`, `ERROR`), source (`bridge`, `installer`, `updater`), and short `key=value` context such as the operation, request id, duration, or retry delay. Repeated failures are summarized, so a multi-day run stays readable. In an interactive terminal the timestamp, level, source, and context labels are colorized for scanning (on by default in Windows, macOS, and Linux terminals); when output is piped or redirected to a file it stays plain text. `--color`/`--no-color`, `FORCE_COLOR`, and `NO_COLOR` override the automatic choice. See `packages/bridge/README.md` for the published bridge's full logging, update, and troubleshooting guide.
 
 ## Scripts
 
