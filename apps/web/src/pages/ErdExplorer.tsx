@@ -915,6 +915,22 @@ function ErdExplorerView({
             ))}
           </select>
         </div>
+
+        <div className="graph-segmented inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace mode">
+          {traceOptions.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => handleTraceMode(option.value)}
+              aria-pressed={traceMode === option.value}
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                traceMode === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="graph-controls-row mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
@@ -924,22 +940,6 @@ function ErdExplorerView({
             checked={connectedOnly}
             onChange={handleConnectedOnlyChange}
           />
-          <div className="graph-segmented inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace path">
-            <span className="px-2 text-xs font-medium text-ink-soft">Trace:</span>
-            {traceOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => handleTraceMode(option.value)}
-                aria-pressed={traceMode === option.value}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  traceMode === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
           {/* Certainty/cardinality filters describe relationships only; in
               DLO-only mode every edge is flow, so both groups are hidden. */}
           {objectType !== 'dlo' ? (
