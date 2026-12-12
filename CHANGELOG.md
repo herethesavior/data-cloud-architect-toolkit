@@ -26,6 +26,28 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- ERD and Data Lineage filter bars rebuilt as one grouped panel each. The
+  API-name pattern control previously sat in the same wrapping toolbar row
+  as every neighbouring control, with its Clear button, status sentence, and
+  secondary toggles as reserved-height phantom rows: the control stood
+  ~84px tall on desktop and ~210px on a phone around a single 36px input,
+  neighbours floated against the dead space, the pattern input orphaned onto
+  its own line at phone width, and activating the filter could re-wrap the
+  whole bar. Now the pattern is one joined field (fixed-width operator
+  segment, flexible mono input, fixed Clear slot) under a field label; its
+  status is a single truncated line on a full-width strip below the field
+  row (idle hint when inactive, danger tone at zero matches) that can never
+  re-wrap the fields above it; search, Data Space, and the pattern share one
+  labelled row at a uniform 36px control height; and certainty/objects/
+  cardinality (ERD) or grounding/trace/step-types (Lineage), Connected only,
+  arrange/sort, and the canvas view buttons share a divided second row. The
+  large-graph guard reuses the same field stacked at fixed heights, and the
+  Lineage auto-hidden-kinds summary is now a reserved single line (the first
+  manual step-type toggle previously unmounted it and shifted the canvas by
+  a measured 44px). Verified by browser measurement: canvas and
+  neighbouring-control positions are identical before/after typing a pattern
+  on both explorers at desktop and phone widths, with no horizontal overflow
+  at 375px.
 - Transform visual definitions no longer overlap: Salesforce places step
   cards ~140px apart while the rendered cards are 208px wide, so connectors
   hid under the next card (and generated layouts could arrow backwards).

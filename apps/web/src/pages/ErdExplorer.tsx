@@ -762,58 +762,6 @@ function ErdExplorerView({
         description="Explore the Data 360 model as an interactive graph. Drag objects, zoom and pan, auto-arrange the view, or focus one object's relationships."
         actions={
           <>
-            {/* Certainty/cardinality filters describe relationships only; in
-                DLO-only mode every edge is flow, so both groups are hidden. */}
-            {objectType !== 'dlo' ? (
-            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
-              {filters.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => handleFilter(option.value)}
-                  aria-pressed={filter === option.value}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    filter === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            ) : null}
-            <div className="inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
-              <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
-              {objectTypeOptions.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => handleObjectType(option.value)}
-                  aria-pressed={objectType === option.value}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    objectType === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            {objectType !== 'dlo' ? (
-            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
-              {cardinalityFilters.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => handleCardinalityFilter(option.value)}
-                  aria-pressed={cardinalityFilter === option.value}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    cardinalityFilter === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
-                  }`}
-                >
-                  {option.label} ({cardinalityCounts[option.value]})
-                </button>
-              ))}
-            </div>
-            ) : null}
             {freshness}
             <ExportMenu items={exportItems} />
           </>
@@ -829,11 +777,15 @@ function ErdExplorerView({
       <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
       <div ref={canvasRef} className="erd-fullscreen-shell">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+      <Panel padded={false} aria-label="ERD filters and view controls" className="mb-3 p-3 sm:p-4">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
+        <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
+          <label htmlFor="erd-search" className="label-xs mb-1.5 block">Find an object</label>
+          <div className="relative">
           <input
+            id="erd-search"
             aria-label="Find an object or field"
-            className="input pr-16"
+            className="input h-9 py-0 pr-16 text-xs"
             list="erd-object-list"
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={handleSearchKeyDown}
@@ -852,9 +804,11 @@ function ErdExplorerView({
               {searchMatches} match{searchMatches === 1 ? '' : 'es'}
             </span>
           ) : null}
+          </div>
         </div>
 
         <NamePatternFilterControl
+          liveRegion={!showGuardPanel}
           idPrefix="erd-toolbar"
           filter={nameFilter}
           onChange={handleNameFilterChange}
@@ -867,17 +821,74 @@ function ErdExplorerView({
             </span>
           ) : undefined}
         />
-        <ConnectedOnlyToggle
-          id="erd-connected-only"
-          checked={connectedOnly}
-          onChange={handleConnectedOnlyChange}
-        />
+      </div>
 
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <ConnectedOnlyToggle
+            id="erd-connected-only"
+            checked={connectedOnly}
+            onChange={handleConnectedOnlyChange}
+          />
+          {/* Certainty/cardinality filters describe relationships only; in
+              DLO-only mode every edge is flow, so both groups are hidden. */}
+          {objectType !== 'dlo' ? (
+            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
+              {filters.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => handleFilter(option.value)}
+                  aria-pressed={filter === option.value}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    filter === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
+            <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
+            {objectTypeOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => handleObjectType(option.value)}
+                aria-pressed={objectType === option.value}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  objectType === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {objectType !== 'dlo' ? (
+            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
+              {cardinalityFilters.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => handleCardinalityFilter(option.value)}
+                  aria-pressed={cardinalityFilter === option.value}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium tabular-nums transition-colors ${
+                    cardinalityFilter === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+                  }`}
+                >
+                  {option.label} ({cardinalityCounts[option.value]})
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:ml-auto">
         <label className="flex items-center gap-2 text-xs text-ink-soft">
           <span>Arrange</span>
           <select
             aria-label="Auto-layout direction"
-            className="input w-auto py-1.5 text-xs"
+            className="input h-9 w-auto py-0 text-xs"
             onChange={(event) => handleDirection(event.target.value as ErdLayoutDirection)}
             value={direction}
           >
@@ -890,7 +901,7 @@ function ErdExplorerView({
           <span>Sort</span>
           <select
             aria-label="Auto-sort objects"
-            className="input w-auto py-1.5 text-xs"
+            className="input h-9 w-auto py-0 text-xs"
             onChange={(event) => handleSortMode(event.target.value as ErdSortMode)}
             value={sortMode}
           >
@@ -940,19 +951,21 @@ function ErdExplorerView({
             {isFullscreen ? 'Exit full screen' : 'Full screen'}
           </button>
         </div>
+        </div>
       </div>
+      </Panel>
 
-      {search ? (
-        <p className="mb-2 text-xs text-ink-soft" role="status">
-          {showGuardPanel
+      <p className={`mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+        {search
+          ? showGuardPanel
             ? (searchMatches === 0
               ? `No objects or fields match “${search}”.`
               : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space or API name pattern.`)
             : searchMatches === 0
               ? `No objects or fields match “${search}”.`
-              : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`}
-        </p>
-      ) : null}
+              : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`
+          : null}
+      </p>
 
       {guardDataSpace !== 'all' && !showGuardPanel ? (
         <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
@@ -1025,17 +1038,18 @@ function ErdExplorerView({
               />
             </div>
           ) : showGuardPanel ? (
-            <div className="grid h-full place-items-center px-6 text-center">
-              <div className="max-w-xl space-y-3">
+            <div className="flex h-full items-center justify-center px-6 text-center">
+              <div className="w-full max-w-xl space-y-4">
                 <p className="text-sm font-medium text-ink">
                   {narrowed.narrowedCount} objects is too many to draw at once. Narrow the view by
                   choosing a Data Space, an API name pattern, or searching for an object.
                 </p>
-                <label className="flex items-center justify-center gap-2 text-xs text-ink-soft">
-                  <span>Data Space</span>
+                <div className="mx-auto w-full max-w-md text-left">
+                  <label htmlFor="erd-guard-data-space" className="label-xs mb-1.5 block">Data Space</label>
                   <select
+                    id="erd-guard-data-space"
                     aria-label="Data Space"
-                    className="input w-auto py-1.5 text-xs"
+                    className="input h-9 w-full py-0 text-xs"
                     onChange={(event) => setGuardDataSpace(event.target.value)}
                     value={guardDataSpace}
                   >
@@ -1046,8 +1060,9 @@ function ErdExplorerView({
                       </option>
                     ))}
                   </select>
-                </label>
+                </div>
                 <NamePatternFilterControl
+                  layout="stacked"
                   idPrefix="erd-guard"
                   filter={nameFilter}
                   onChange={handleNameFilterChange}

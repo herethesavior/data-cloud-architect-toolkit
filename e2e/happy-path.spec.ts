@@ -1582,6 +1582,171 @@ test('ERD guard layout does not jump at phone width with a long API name pattern
   expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
 });
 
+test('ERD and Lineage toolbar layout does not jump when the API name pattern becomes active', async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockConnector(page, createConnectorState());
+  // Document-relative, settled reads (same technique as the guard proofs):
+  // typing in the pattern field must not move the canvas or the controls
+  // beside it, at desktop or phone width, on either explorer. Vertical
+  // positions are measured relative to the filter panel's top edge: the
+  // whole page above the panel can settle by a few px between reads (seen
+  // in browser probes), and the invariant under test is that the panel's
+  // own layout — canvas offset from the panel, Arrange offset within it —
+  // does not change.
+  const stablePositions = async () => {
+    const read = () => page.evaluate(() => {
+      const box = (el: Element | null) => {
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return { x: rect.x + window.scrollX, y: rect.y + window.scrollY };
+      };
+      const panel = document.querySelector('section[aria-label$="filters and view controls"]');
+      return {
+        panel: box(panel),
+        canvas: box(document.querySelector('.erd-canvas-shell, .lineage-canvas-shell')),
+        arrange: box(document.querySelector('[aria-label="Auto-layout direction"]')),
+        // First input in the panel is the Find field (row-1 neighbour).
+        search: box(panel?.querySelector('input')),
+        dataspace: box(document.querySelector('select[aria-label="Filter lineage by Data Space"]')),
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    let previous: Awaited<ReturnType<typeof read>> | null = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const current = await read();
+      if (current.panel && current.canvas && current.arrange && current.search && previous?.panel && previous?.canvas && previous?.arrange && previous?.search
+        && Math.abs(current.canvas.y - previous.canvas.y) < 0.5
+        && Math.abs(current.canvas.x - previous.canvas.x) < 0.5
+        && Math.abs(current.arrange.y - previous.arrange.y) < 0.5
+        && Math.abs(current.arrange.x - previous.arrange.x) < 0.5
+        && Math.abs(current.search.y - previous.search.y) < 0.5
+        && Math.abs(current.search.x - previous.search.x) < 0.5) return current;
+      previous = current;
+      await page.waitForTimeout(200);
+    }
+    throw new Error('Toolbar positions never stabilized');
+  };
+
+  for (const path of ['/erd', '/lineage']) {
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await page.goto(path);
+      const input = page.getByLabel('API name pattern').first();
+      await input.waitFor({ state: 'visible', timeout: 20000 });
+      const before = await stablePositions();
+      const rel = (p: Awaited<ReturnType<typeof stablePositions>>) => ({
+        canvasDy: p.canvas!.y - p.panel!.y,
+        arrangeDy: p.arrange!.y - p.panel!.y,
+        arrangeDx: p.arrange!.x - p.panel!.x,
+        searchDy: p.search!.y - p.panel!.y,
+        searchDx: p.search!.x - p.panel!.x,
+        dataspaceDy: p.dataspace ? p.dataspace.y - p.panel!.y : null,
+        dataspaceDx: p.dataspace ? p.dataspace.x - p.panel!.x : null,
+      });
+      const expectStable = async (label: string) => {
+        const now = await stablePositions();
+        const [a, b] = [rel(before), rel(now)];
+        expect(Math.abs(b.canvasDy - a.canvasDy), `${path} @${width} ${label} canvas offset`).toBeLessThanOrEqual(1);
+        expect(Math.abs(b.arrangeDy - a.arrangeDy), `${path} @${width} ${label} arrange offset`).toBeLessThanOrEqual(1);
+        expect(Math.abs(b.arrangeDx - a.arrangeDx), `${path} @${width} ${label} arrange x offset`).toBeLessThanOrEqual(1);
+        expect(Math.abs(b.searchDy - a.searchDy), `${path} @${width} ${label} find offset`).toBeLessThanOrEqual(1);
+        expect(Math.abs(b.searchDx - a.searchDx), `${path} @${width} ${label} find x offset`).toBeLessThanOrEqual(1);
+        if (a.dataspaceDy !== null && b.dataspaceDy !== null) {
+          expect(Math.abs(b.dataspaceDy - a.dataspaceDy), `${path} @${width} ${label} data space offset`).toBeLessThanOrEqual(1);
+          expect(Math.abs(b.dataspaceDx! - a.dataspaceDx!), `${path} @${width} ${label} data space x offset`).toBeLessThanOrEqual(1);
+        }
+        expect(now.overflowX, `${path} @${width} ${label} horizontal overflow`).toBe(0);
+      };
+      expect(before.overflowX, `${path} @${width} initial horizontal overflow`).toBe(0);
+
+      await input.fill('EDP_');
+      await expect(page.getByText(/API name starts with “EDP_”/).first()).toBeVisible();
+      await expectStable('pattern active');
+
+      // Switching to the widest operator label must not resize the field
+      // or shift anything beside it.
+      await page.getByLabel('Name match').first().selectOption('does-not-contain');
+      await expectStable('widest operator');
+
+      if (path === '/lineage') {
+        // The status strip's right-edge toggles (Keep paths plus its
+        // "+N path steps kept" companion) appear on activation at phone
+        // width and must not grow the strip or shift anything below it.
+        await page.getByLabel('Name match').first().selectOption('starts-with');
+        await input.fill('Account');
+        await expectStable('account pattern');
+        await page.getByLabel('Keep paths between matches').check();
+        await expect(page.getByText(/path steps kept/)).toBeVisible();
+        await expectStable('keep paths checked');
+      }
+    }
+  }
+});
+
+test('Data Lineage canvas does not jump when the auto-hidden kinds summary appears or clears', async ({ page }) => {
+  const state = createConnectorState();
+  state.mode = 'live';
+  const synthetic = structuredClone(demoInventory);
+  synthetic.org = state.orgs[0]!;
+  synthetic.dlos = Array.from({ length: 220 }, (_, index) => ({
+    ...structuredClone(demoInventory.dlos[0]!),
+    apiName: `Bulk_DLO_${index}__dll`,
+    label: `Bulk ${index}`,
+    dataSpace: 'default',
+  }));
+  synthetic.segments = Array.from({ length: 10 }, (_, index) => ({
+    ...structuredClone(demoInventory.segments[0]!),
+    apiName: `Bulk_Segment_${index}`,
+    segmentOnApiName: null,
+  }));
+  synthetic.dmos = [];
+  synthetic.mappings = [];
+  synthetic.relationships = [];
+  synthetic.dataStreams = [];
+  synthetic.dataTransforms = [];
+  synthetic.calculatedInsights = [];
+  synthetic.activations = [];
+  synthetic.activationTargets = [];
+  synthetic.identityResolutions = [];
+  synthetic.dataGraphs = [];
+  synthetic.dataActions = [];
+  synthetic.dataActionTargets = [];
+  state.inventories['prod-org'] = synthetic;
+  await seedLiveMode(page);
+  await mockConnector(page, state);
+
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await page.goto('/lineage');
+  await expect(page.getByText(/220 steps is too many to draw at once/)).toBeVisible();
+  await expect(page.getByText(/Showing 220 of 230 steps\. Hidden:/)).toBeVisible();
+
+  // Canvas offset from the filter panel (panel-relative, settled reads):
+  // the summary line clears on the first manual kind toggle (auto → custom
+  // mode), and that must not move the canvas — previously measured as a
+  // 44px jump when the two-line summary unmounted.
+  const stableOffset = async () => {
+    const read = () => page.evaluate(() => {
+      const panel = document.querySelector('section[aria-label="Lineage filters and view controls"]')?.getBoundingClientRect();
+      const canvas = document.querySelector('.lineage-canvas-shell')?.getBoundingClientRect();
+      return panel && canvas ? canvas.y - panel.y : null;
+    });
+    let previous: number | null = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const current = await read();
+      if (current !== null && previous !== null && Math.abs(current - previous) < 0.5) return current;
+      previous = current;
+      await page.waitForTimeout(200);
+    }
+    throw new Error('Canvas offset never stabilized');
+  };
+
+  const before = await stableOffset();
+  await page.getByRole('button', { name: 'Streams', exact: true }).click();
+  await expect(page.getByText(/Showing 220 of 230 steps\. Hidden:/)).toHaveCount(0);
+  const after = await stableOffset();
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+});
+
 test('pagination keeps keyboard focus when Next disables itself at the last page', async ({ page }) => {
   const state = createConnectorState();
   state.mode = 'live';
@@ -1796,7 +1961,7 @@ test('ERD name pattern filter isolates one API-name family and clears from its s
   await page.getByLabel('Name match').selectOption('starts-with');
   await page.getByLabel('API name pattern').fill('Account');
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(1);
-  await expect(page.getByText(/API name starts with “Account” — 1 of 8 match/)).toBeVisible();
+  await expect(page.getByText(/1 of 8 match — API name starts with “Account”/).first()).toBeVisible();
 
   // A pattern with no matches is a filter miss, not an empty org, and the
   // empty state offers the one-click way back.
@@ -1841,7 +2006,7 @@ test('ERD guard name pattern narrows two naming families under the draw limit', 
   await canvas.getByLabel('API name pattern').fill('EDP_');
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(120);
   await expect(page.getByText(/240 objects is too many to draw at once/)).toHaveCount(0);
-  await expect(page.getByText(/API name starts with “EDP_” — 120 of 240 matches/)).toBeVisible();
+  await expect(page.getByText(/120 of 240 matches — API name starts with “EDP_”/).first()).toBeVisible();
 });
 
 test('ERD guard connected-only over all-isolated objects shows its own empty state', async ({ page }) => {

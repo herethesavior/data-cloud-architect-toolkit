@@ -7,7 +7,7 @@ interface ConnectedOnlyToggleProps {
 /** "Connected only" filter shared by the ERD and Lineage explorers. */
 export function ConnectedOnlyToggle({ id, checked, onChange }: ConnectedOnlyToggleProps) {
   return (
-    <label htmlFor={id} className="flex items-center gap-2 text-xs text-ink-soft">
+    <label htmlFor={id} className="flex h-9 items-center gap-2 text-xs whitespace-nowrap text-ink-soft">
       <input
         id={id}
         type="checkbox"
