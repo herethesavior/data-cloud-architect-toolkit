@@ -8,6 +8,8 @@ import { api } from '../lib/api.ts';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
+import { loadDataSpacePreference, saveDataSpacePreference } from '../lib/dataSpaceFilter.ts';
+import { streamDataSpace } from '../lib/streamDetail.ts';
 import { DataStreamExplorer } from './DataStreamExplorer.tsx';
 
 const context = createWorkspaceContext('live', {
@@ -48,6 +50,7 @@ describe('Data Stream Explorer', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    localStorage.clear();
   });
 
   it('lists streams and filters them by search text and status', async () => {
@@ -189,5 +192,22 @@ describe('Data Stream Explorer', () => {
     renderExplorer(inventory);
     expect(await screen.findByText('This org returned no data streams.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear search and filters' })).not.toBeInTheDocument();
+  });
+
+  it('applies the shared Data Space choice (direct or joined) and persists changes', async () => {
+    const inventory = structuredClone(demoInventory);
+    const salesStream = inventory.dataStreams.find((stream) => streamDataSpace(inventory, stream) === 'sales_space')!;
+    const defaultStream = inventory.dataStreams.find((stream) => streamDataSpace(inventory, stream) === 'default')!;
+    saveDataSpacePreference(context.contextId, 'sales_space');
+    renderExplorer(inventory);
+
+    const table = await screen.findByRole('table', { name: 'Data Stream Explorer results' });
+    expect(screen.getByLabelText('Filter by data space')).toHaveValue('sales_space');
+    expect(within(table).getByText(salesStream.apiName)).toBeInTheDocument();
+    expect(within(table).queryByText(defaultStream.apiName)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter by data space'), { target: { value: 'all' } });
+    expect(loadDataSpacePreference(context.contextId)).toBeNull();
+    expect(within(table).getByText(defaultStream.apiName)).toBeInTheDocument();
   });
 });

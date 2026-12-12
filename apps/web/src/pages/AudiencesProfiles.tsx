@@ -34,6 +34,13 @@ import {
 } from '../lib/focusLink.ts';
 import type { FocusKind, FocusObject } from '../lib/objectDetail.ts';
 import { filterByQuery, sameName } from '../lib/inventory.ts';
+import {
+  buildDataActionTargetSpaceMap,
+  canonicalDataSpace,
+  dataSpaceOptions,
+  useDataSpacePreference,
+} from '../lib/dataSpaceFilter.ts';
+import { DataSpaceFilter } from '../components/DataSpaceFilter.tsx';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
 import { statusTone } from '../lib/statusTone.ts';
 import { useInventory } from '../lib/useInventory.ts';
@@ -77,7 +84,7 @@ const TAB_INTROS: Record<AudiencesTabId, string> = {
   graphs: 'A data graph connects related objects around a primary object. DCAT reads the participating object names — never graph data or field lists.',
   insights: 'A calculated insight is a computed metric over one or more Data Model Objects. DCAT reads its name, status, and sources — never the SQL expression.',
   actions: 'A data action reacts when records in a source object or data graph change, then sends something to a target. DCAT reads the names only — never trigger conditions.',
-  'action-targets': 'A data action target is a destination a data action sends to. DCAT reads its name, type, and status only — never its endpoint settings.',
+  'action-targets': 'A data action target is a destination a data action sends to. DCAT reads its name, type, and status only — never its endpoint settings. Targets carry no Data Space of their own, so this list derives each one from the data actions that use it.',
 };
 
 const TAB_FOCUS_KIND: Record<AudiencesTabId, FocusKind> = {
@@ -337,6 +344,11 @@ function FamilyTab<T>(props: {
   getLabel: (item: T) => string;
   getIdentity: (item: T) => string;
   getDataSpace: (item: T) => string | null | undefined;
+  /** Multi-space attribution where one row can belong to several spaces (defaults to the single getDataSpace). */
+  getDataSpaces?: (item: T) => Array<string | null | undefined>;
+  /** The shared per-workspace Data Space choice, owned by the page so every tab filters alike. */
+  dataSpaceValue: string | null;
+  onDataSpaceChange: (value: string | null) => void;
   getStatus: (item: T) => string | null | undefined;
   searchValues: (item: T) => Array<string | null | undefined>;
   columns: (onOpen: (item: T) => void) => DataTableColumn<T>[];
@@ -350,21 +362,33 @@ function FamilyTab<T>(props: {
 }) {
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
-  const [spaceFilter, setSpaceFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [exportMessage, setExportMessage] = useState('');
   // Lifted so the phone sort controls and desktop headers share one sort.
   const [sort, setSort] = useState<DataTableSortState | null>(null);
 
-  const spaceOptions = useMemo(() => uniqueSorted(props.items.map(props.getDataSpace)), [props.items, props.getDataSpace]);
+  const spacesOf = (item: T): Array<string | null | undefined> =>
+    props.getDataSpaces ? props.getDataSpaces(item) : [props.getDataSpace(item)];
+  const spacesText = (item: T): string =>
+    spacesOf(item).filter((value): value is string => Boolean(value?.trim())).join(', ');
+  const itemSpaces = useMemo(
+    () => props.items.flatMap((item) => spacesOf(item)),
+    // Inline getters recreate per render; the items identity is the real input.
+    [props.items, props.getDataSpace, props.getDataSpaces],
+  );
+  const spaceOptions = useMemo(
+    () => dataSpaceOptions(props.inventory, itemSpaces),
+    [props.inventory, itemSpaces],
+  );
+  const familySpaces = useMemo(() => dataSpaceOptions(undefined, itemSpaces), [itemSpaces]);
   const statusOptions = useMemo(() => uniqueSorted(props.items.map(props.getStatus)), [props.items, props.getStatus]);
-  const activeSpace = spaceOptions.includes(spaceFilter) ? spaceFilter : 'all';
+  const activeSpace = canonicalDataSpace(spaceOptions, props.dataSpaceValue);
   const activeStatus = statusOptions.includes(statusFilter) ? statusFilter : 'all';
-  const hasFilters = deferredSearch.trim() !== '' || activeSpace !== 'all' || activeStatus !== 'all';
+  const hasFilters = deferredSearch.trim() !== '' || activeSpace !== null || activeStatus !== 'all';
 
   const visible = filterByQuery(props.items, deferredSearch, (item) =>
     props.searchValues(item).filter((value): value is string => Boolean(value)))
-    .filter((item) => activeSpace === 'all' || (props.getDataSpace(item) ?? '') === activeSpace)
+    .filter((item) => activeSpace === null || spacesOf(item).some((space) => sameName(space, activeSpace)))
     .filter((item) => activeStatus === 'all' || (props.getStatus(item) ?? '') === activeStatus);
 
   const selected = props.selectedKey
@@ -413,7 +437,7 @@ function FamilyTab<T>(props: {
           <SearchField value={search} onChange={setSearch} placeholder={`Search ${props.label.toLowerCase()}`} label={`Search ${props.label.toLowerCase()}`} />
         </div>
         {spaceOptions.length > 0 ? (
-          <FilterSelect label="Filter by data space" value={activeSpace} onChange={setSpaceFilter} options={spaceOptions} />
+          <DataSpaceFilter options={spaceOptions} value={activeSpace} onChange={props.onDataSpaceChange} className="w-full sm:w-44" />
         ) : null}
         {statusOptions.length > 0 ? (
           <FilterSelect label="Filter by status" value={activeStatus} onChange={setStatusFilter} options={statusOptions} />
@@ -425,7 +449,7 @@ function FamilyTab<T>(props: {
       <FamilyNotice inventory={props.inventory} family={props.family} label={props.label} />
       <SummaryStrip
         items={props.items.length}
-        spaces={spaceOptions}
+        spaces={familySpaces}
         statuses={statusOptions}
       />
       {visible.length === 0 ? (
@@ -452,7 +476,7 @@ function FamilyTab<T>(props: {
           action={hasFilters ? (
             <Button
               variant="secondary"
-              onClick={() => { setSearch(''); setSpaceFilter('all'); setStatusFilter('all'); }}
+              onClick={() => { setSearch(''); props.onDataSpaceChange(null); setStatusFilter('all'); }}
             >
               Clear search and filters
             </Button>
@@ -475,7 +499,7 @@ function FamilyTab<T>(props: {
                   {columns[0]?.render(item)}
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
                     <Badge tone={statusTone(props.getStatus(item))}>{text(props.getStatus(item), 'Status unknown')}</Badge>
-                    {props.getDataSpace(item) ? <span className="mono">{props.getDataSpace(item)}</span> : null}
+                    {spacesText(item) ? <span className="mono">{spacesText(item)}</span> : null}
                   </div>
                   <dl className="mt-3 space-y-1.5 text-xs text-ink-soft">
                     {columns.slice(1)
@@ -511,6 +535,12 @@ function FamilyTab<T>(props: {
 
 export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocusObject }: AudiencesProfilesProps) {
   const query = useInventory(context);
+  const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
+  // Derived once per snapshot, not per render of every tab's content.
+  const targetSpaces = useMemo(
+    () => buildDataActionTargetSpaceMap({ dataActions: query.data?.dataActions ?? [] }),
+    [query.data?.dataActions],
+  );
   const [activeTab, setActiveTab] = useState<AudiencesTabId>(() => tabFromUrl());
   const [selectedByTab, setSelectedByTab] = useState<Partial<Record<AudiencesTabId, string>>>({});
   const [focusMessage, setFocusMessage] = useState('');
@@ -579,6 +609,9 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
     const key = keyFor(tab, focusObject.apiName);
     if (key) {
       handledFocusRef.current = focusObject;
+      // A focus link names one record: clear the shared space choice so
+      // the record's row is visible in the remounted tab below.
+      setStoredSpace(null);
       setActiveTab(tab);
       // A focus link selects exactly this record. Keeping other tabs'
       // selections would resurrect their drawers on a later tab visit.
@@ -601,7 +634,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
       setFocusMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, query.isSuccess, query.data]);
+  }, [focusObject, query.isSuccess, query.data, setStoredSpace]);
 
   return (
     <InventoryBoundary query={query} context={context}>
@@ -623,7 +656,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
                     delete next[tab];
                     return next;
                   }),
-                onFocusObject)}
+                onFocusObject, storedSpace, setStoredSpace, targetSpaces)}
               </div>
             ),
           })),
@@ -679,7 +712,10 @@ function renderTab(
   selectedKey: string | null,
   onSelect: (key: string) => void,
   onClose: () => void,
-  onFocusObject?: (target: FocusObject) => void,
+  onFocusObject: ((target: FocusObject) => void) | undefined,
+  dataSpaceValue: string | null,
+  onDataSpaceChange: (value: string | null) => void,
+  targetSpaces: ReadonlyMap<string, string[]>,
 ): React.ReactNode {
   switch (tab) {
     case 'segments':
@@ -693,6 +729,8 @@ function renderTab(
           getLabel={(segment) => text(segment.displayName, segment.apiName)}
           getIdentity={(segment) => segment.apiName}
           getDataSpace={(segment) => segment.dataSpace}
+          dataSpaceValue={dataSpaceValue}
+          onDataSpaceChange={onDataSpaceChange}
           getStatus={(segment) => segment.segmentStatus}
           searchValues={(segment) => [segment.apiName, segment.displayName, segment.description, segment.segmentOnApiName, segment.dataSpace]}
           columns={(_onOpen) => [
@@ -755,6 +793,8 @@ function renderTab(
           getLabel={(a) => text(a.name, a.developerName ?? a.id ?? 'Activation')}
           getIdentity={(a) => a.developerName ?? a.id ?? a.name ?? 'activation'}
           getDataSpace={(a) => a.dataSpaceName}
+          dataSpaceValue={dataSpaceValue}
+          onDataSpaceChange={onDataSpaceChange}
           getStatus={(a) => a.status}
           searchValues={(a) => [a.name, a.developerName, a.segmentApiName, a.activationTargetName, a.dataSpaceName]}
           columns={(_onOpen) => [
@@ -821,6 +861,8 @@ function renderTab(
           getLabel={(t) => text(t.name, t.id ?? 'Target')}
           getIdentity={(t) => t.id ?? t.name ?? 'target'}
           getDataSpace={(t) => t.dataSpaceName}
+          dataSpaceValue={dataSpaceValue}
+          onDataSpaceChange={onDataSpaceChange}
           getStatus={(t) => t.status}
           searchValues={(t) => [t.name, t.platformName, t.platformType, t.description]}
           columns={(_onOpen) => [
@@ -883,6 +925,8 @@ function renderTab(
           getLabel={(r) => text(r.label, r.rulesetId ?? r.id ?? 'Identity Resolution')}
           getIdentity={(r) => r.rulesetId ?? r.id ?? r.label ?? 'identity-resolution'}
           getDataSpace={(r) => r.dataSpaceName}
+          dataSpaceValue={dataSpaceValue}
+          onDataSpaceChange={onDataSpaceChange}
           getStatus={(r) => r.rulesetStatus}
           searchValues={(r) => [
             r.label, r.objectApiName, r.secondaryDmo,
@@ -969,6 +1013,8 @@ function renderTab(
           getLabel={(g) => g.developerName}
           getIdentity={(g) => g.developerName}
           getDataSpace={(g) => g.dataspaceName}
+          dataSpaceValue={dataSpaceValue}
+          onDataSpaceChange={onDataSpaceChange}
           getStatus={(g) => g.status}
           searchValues={(g) => [g.developerName, g.description, g.primaryObjectName, g.memberDmoName, ...(g.relatedObjectNames ?? [])]}
           columns={(_onOpen) => [
@@ -1031,6 +1077,8 @@ function renderTab(
           getLabel={(i) => text(i.label, i.apiName)}
           getIdentity={(i) => i.apiName}
           getDataSpace={(i) => i.dataSpace}
+          dataSpaceValue={dataSpaceValue}
+          onDataSpaceChange={onDataSpaceChange}
           getStatus={(i) => i.calculatedInsightStatus}
           searchValues={(i) => [i.apiName, i.label, ...(i.sources ?? [])]}
           columns={(_onOpen) => [
@@ -1089,6 +1137,8 @@ function renderTab(
           getLabel={(a) => text(a.label, a.developerName)}
           getIdentity={(a) => a.developerName}
           getDataSpace={(a) => a.dataSpace}
+          dataSpaceValue={dataSpaceValue}
+          onDataSpaceChange={onDataSpaceChange}
           getStatus={(a) => a.dataActionStatus}
           searchValues={(a) => [a.developerName, a.label, ...(a.sources ?? []).map((s) => s.objectName), ...(a.dataGraphNames ?? []), ...(a.targetNames ?? [])]}
           columns={(_onOpen) => [
@@ -1142,7 +1192,7 @@ function renderTab(
           onClose={onClose}
         />
       );
-    case 'action-targets':
+    case 'action-targets': {
       return (
         <FamilyTab<DataActionTarget>
           inventory={inventory}
@@ -1153,6 +1203,9 @@ function renderTab(
           getLabel={(t) => text(t.label, t.apiName)}
           getIdentity={(t) => t.apiName}
           getDataSpace={() => null}
+          getDataSpaces={(t) => targetSpaces.get(t.apiName.trim().toLowerCase()) ?? []}
+          dataSpaceValue={dataSpaceValue}
+          onDataSpaceChange={onDataSpaceChange}
           getStatus={(t) => t.status}
           searchValues={(t) => [t.apiName, t.label, t.type]}
           columns={(_onOpen) => [
@@ -1169,13 +1222,16 @@ function renderTab(
             { key: 'type', header: 'Type', sortValue: (t) => t.type ?? null, render: (t) => <span className="text-sm text-ink-soft">{text(t.type)}</span> },
             { key: 'status', header: 'Status', sortValue: (t) => t.status ?? null, render: (t) => <Badge tone={statusTone(t.status)}>{text(t.status, 'Status unknown')}</Badge> },
           ]}
-          renderDrawer={(target, close) => (
+          renderDrawer={(target, close) => {
+            const spaces = targetSpaces.get(target.apiName.trim().toLowerCase()) ?? [];
+            return (
             <DrawerShell title={text(target.label, target.apiName)} subtitle={target.apiName} onClose={close}>
               <div>
                 <SectionHeading title="Overview" />
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <OverviewField label="Status" value={text(target.status, 'Status unknown')} />
                   <OverviewField label="Type" value={text(target.type)} />
+                  <OverviewField label="Data space" value={spaces.join(', ') || 'Not recorded'} hint="Derived from the data actions that use this target" />
                   <OverviewField label="API name" value={target.apiName} mono />
                 </div>
                 <p className="mt-3 text-xs text-ink-faint">
@@ -1190,14 +1246,16 @@ function renderTab(
               </div>
               <TechnicalDetails provenance={target.provenance} />
             </DrawerShell>
-          )}
-          csvHeaders={['API name', 'Label', 'Type', 'Status', 'Source endpoint']}
-          csvRow={(t) => [t.apiName, t.label, t.type, t.status, t.provenance.sourceEndpoint]}
+            );
+          }}
+          csvHeaders={['API name', 'Label', 'Data spaces', 'Type', 'Status', 'Source endpoint']}
+          csvRow={(t) => [t.apiName, t.label, (targetSpaces.get(t.apiName.trim().toLowerCase()) ?? []).join(', '), t.type, t.status, t.provenance.sourceEndpoint]}
           csvName="data-action-targets"
           selectedKey={selectedKey}
           onSelect={(t) => onSelect(t.apiName)}
           onClose={onClose}
         />
       );
+    }
   }
 }

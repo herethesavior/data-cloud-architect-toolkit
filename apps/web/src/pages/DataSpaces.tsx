@@ -146,7 +146,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                 items={spaces}
                 pageSize={24}
                 getKey={(space) => space.apiName}
-                container={(children) => <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 [grid-template-rows:auto_auto_auto]">{children}</div>}
+                container={(children) => <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 [grid-auto-rows:1fr]">{children}</div>}
                 render={(space) => {
                   const counts = countsFor(space.apiName);
                   const linkedObjects = [
@@ -158,24 +158,27 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                       .map((object) => ({ kind: 'dmo' as const, apiName: object.apiName, label: object.label ?? object.apiName })),
                   ];
 
+                  // Fixed internal heights (clamped header, fixed chip viewport,
+                  // reserved controls slot) keep every card the same height, so
+                  // paging the linked-objects chips never shifts the grid.
                   return (
-                    <Panel key={space.apiName} padded={false} className={`h-full overflow-hidden [grid-row:span_3] [display:grid] [grid-template-rows:subgrid] ${highlighted === space.apiName ? 'ring-2 ring-brand' : ''}`}>
-                      <div className="p-5 sm:p-6">
+                    <Panel key={space.apiName} padded={false} className={`flex h-full flex-col overflow-hidden ${highlighted === space.apiName ? 'ring-2 ring-brand' : ''}`}>
+                      <div className="px-5 pt-5 pb-4 sm:px-6 sm:pt-6 sm:pb-5">
                         <div className="flex items-start justify-between gap-3">
                           <Badge tone={space.isDefault ? 'brand' : 'neutral'} dot>
                             {space.isDefault ? 'Default space' : 'Data space'}
                           </Badge>
-                          <Icon name="layers" size={18} className="text-brand" />
+                          <Icon name="layers" size={18} className="shrink-0 text-brand" />
                         </div>
-                        <h2 className="mt-4 text-base font-semibold tracking-tight text-ink">
+                        <h2 className="mt-4 truncate text-base font-semibold tracking-tight text-ink" title={space.label ?? space.apiName}>
                           {space.label ?? space.apiName}
                         </h2>
-                        <p className="mono mt-1 text-ink-soft">{space.apiName}</p>
-                        <p className="mt-3 min-h-10 text-sm text-ink-soft">
+                        <p className="mono mt-1 truncate text-ink-soft" title={space.apiName}>{space.apiName}</p>
+                        <p className="mt-3 line-clamp-2 min-h-10 text-sm text-ink-soft" title={space.description ?? undefined}>
                           {space.description ?? 'No description was provided by the source metadata.'}
                         </p>
                       </div>
-                      <div className="grid grid-cols-3 divide-x divide-line border-y border-line bg-surface-alt">
+                      <div className="grid shrink-0 grid-cols-3 divide-x divide-line border-y border-line bg-surface-alt">
                         {[
                           { label: 'DLOs', value: isFamilyLoading(inventory, 'dlos') ? '…' : counts.dlo },
                           { label: 'DMOs', value: isFamilyLoading(inventory, 'dmos') ? '…' : counts.dmo },
@@ -187,21 +190,31 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                           </div>
                         ))}
                       </div>
-                      <div className="p-5 sm:p-6">
+                      <div className="flex flex-1 flex-col px-5 py-4 sm:px-6 sm:py-5">
                         <SectionHeading title="Linked objects" as="h4" />
                         {linkedObjects.length === 0 ? (
-                          <p className="text-sm text-ink-soft">
-                            {isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
-                              ? 'Objects are still loading for this space.'
-                              : 'No objects are assigned to this space.'}
-                          </p>
+                          <>
+                            <div className="mt-3 flex h-[7.625rem] items-center">
+                              <p className="text-sm text-ink-soft">
+                                {isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
+                                  ? 'Objects are still loading for this space.'
+                                  : 'No objects are assigned to this space.'}
+                              </p>
+                            </div>
+                            <div aria-hidden="true" className="mt-3 h-[4.0625rem]" />
+                          </>
                         ) : (
+                          <>
                           <PaginatedList
                             items={linkedObjects}
-                            pageSize={8}
+                            pageSize={6}
                             getKey={(object) => `${object.kind}:${object.apiName}`}
                             controlsClassName="mt-3 rounded-lg border"
-                            container={(children) => <div className="flex flex-wrap gap-1.5">{children}</div>}
+                            container={(children) => (
+                              <div className="mt-3 flex h-[7.625rem] flex-wrap content-start gap-1.5 overflow-y-auto pr-1 [scrollbar-gutter:stable]">
+                                {children}
+                              </div>
+                            )}
                             render={(object) => onFocusObject ? (
                               <a
                                 href={focusHref(pageForFocus({ kind: object.kind, apiName: object.apiName }), { kind: object.kind, apiName: object.apiName })}
@@ -210,17 +223,24 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                                   event.preventDefault();
                                   onFocusObject({ kind: object.kind, apiName: object.apiName });
                                 }}
-                                className="rounded-md border border-line bg-surface-alt px-2 py-1 text-xs text-ink-soft transition-colors hover:border-brand hover:text-brand"
+                                className="inline-flex max-w-44 items-center gap-1.5 rounded-md border border-line bg-surface-alt px-2 py-1 text-xs text-ink-soft transition-colors hover:border-brand hover:text-brand"
                                 title={`Open ${object.apiName}`}
                               >
-                                <span className="font-semibold text-ink-faint">{object.kind.toUpperCase()}</span> {object.label}
+                                <span className="shrink-0 font-semibold text-ink-faint">{object.kind.toUpperCase()}</span>
+                                <span className="truncate">{object.label}</span>
                               </a>
                             ) : (
-                              <span className="rounded-md border border-line bg-surface-alt px-2 py-1 text-xs text-ink-soft">
-                                <span className="font-semibold text-ink-faint">{object.kind.toUpperCase()}</span> {object.label}
+                              <span
+                                className="inline-flex max-w-44 items-center gap-1.5 rounded-md border border-line bg-surface-alt px-2 py-1 text-xs text-ink-soft"
+                                title={object.label}
+                              >
+                                <span className="shrink-0 font-semibold text-ink-faint">{object.kind.toUpperCase()}</span>
+                                <span className="truncate">{object.label}</span>
                               </span>
                             )}
                           />
+                          {linkedObjects.length <= 6 ? <div aria-hidden="true" className="mt-3 h-[4.0625rem]" /> : null}
+                          </>
                         )}
                       </div>
                     </Panel>

@@ -17,6 +17,8 @@ import {
 } from '../lib/focusLink.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
+import { canonicalDataSpace, dataSpaceOptions, matchesDataSpace, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
+import { DataSpaceFilter } from './DataSpaceFilter.tsx';
 import { objectCategory, objectLinks, objectMarkdown } from '../lib/objectDetail.ts';
 import type { ExplorerObject, FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
@@ -87,7 +89,7 @@ function objectSummary(object: ExplorerObject): string {
 export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onNavigate, onFocusObject }: ObjectExplorerProps) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
-  const [space, setSpace] = useState('all');
+  const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
   // Store the selection key, not the object: deriving from the live snapshot
   // keeps the drawer current as progressive batches and refreshes arrive.
   const [selectedApiName, setSelectedApiName] = useState<string | null>(null);
@@ -114,13 +116,16 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
     if (object) {
       setSelectedApiName(object.apiName);
       setSearch('');
-      setSpace('all');
+      // Following a link to a specific object clears the shared space
+      // choice (as it cleared this page's filter before sharing), so the
+      // object is never hidden behind another space's filter.
+      setStoredSpace(null);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
       setMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, kind, query.isSuccess, query.data]);
+  }, [focusObject, kind, query.isSuccess, query.data, setStoredSpace]);
 
   const isDlo = kind === 'dlo';
   // Deferred filtering: typing stays responsive while the (potentially
@@ -169,23 +174,17 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           : null;
         const linksFor = (object: ExplorerObject) => objectLinks(inventory, object);
         const useMemoized = inventory === query.data && explorerData !== null;
-        // One option per space, deduped case-insensitively: the same space
-        // stamped 'DEFAULT' and 'default' is one filter, not two halves.
-        const spaces = useMemoized ? explorerData.spaces : (() => {
-          const spacesByLowercase = new Map<string, string>();
-          for (const object of objects) {
-            const value = object.dataSpace?.trim();
-            if (value && !spacesByLowercase.has(value.toLowerCase())) spacesByLowercase.set(value.toLowerCase(), value);
-          }
-          return [...spacesByLowercase.values()].sort();
-        })();
-        const activeSpace = spaces.some((option) => sameName(option, space)) ? space : 'all';
-        const hasFilters = deferredSearch.trim() !== '' || activeSpace !== 'all';
+        // One option per space, deduped case-insensitively over the org's
+        // Data Spaces plus this family's own stamps: the same space stamped
+        // 'DEFAULT' and 'default' is one filter, not two halves.
+        const spaces = dataSpaceOptions(inventory, useMemoized ? explorerData.spaces : objects.map((object) => object.dataSpace));
+        const activeSpace = canonicalDataSpace(spaces, storedSpace);
+        const hasFilters = deferredSearch.trim() !== '' || activeSpace !== null;
         const filtered = (useMemoized
           ? filterByQuery(objects, deferredSearch, (object) => [explorerData.haystacks.get(object) ?? objectSummary(object).toLowerCase()])
           : filterByQuery(objects, deferredSearch, (object) => [objectSummary(object)])
         ).filter(
-          (object) => activeSpace === 'all' || sameName(object.dataSpace, activeSpace),
+          (object) => matchesDataSpace(object.dataSpace, activeSpace),
         );
         // Counts come from the snapshot, not per-row link filtering, so a large
         // inventory stays linear. Either side counts as mapped, matching
@@ -619,15 +618,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                       label={`Search ${title}`}
                     />
                   </div>
-                  <label className="w-full sm:w-48">
-                    <span className="sr-only">Filter by data space</span>
-                    <select value={activeSpace} onChange={(event) => setSpace(event.target.value)} className="input h-9 py-1.5">
-                      <option value="all">All data spaces</option>
-                      {spaces.map((value) => (
-                        <option key={value} value={value}>{value}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <DataSpaceFilter options={spaces} value={activeSpace} onChange={setStoredSpace} />
                   {freshness}
                   <ExportMenu items={exportItems} />
                 </>
@@ -678,7 +669,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                         variant="secondary"
                         onClick={() => {
                           setSearch('');
-                          setSpace('all');
+                          setStoredSpace(null);
                         }}
                       >
                         Clear search and filters

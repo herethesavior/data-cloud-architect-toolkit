@@ -18,6 +18,8 @@ import {
   narrowErdGraphByNamePattern,
   nodeMatchesSearch,
   perspectiveCardinality,
+  erdTraceHighlight,
+  transformFlowPairs,
 } from './erdGraph.ts';
 
 describe('ERD graph model', () => {
@@ -91,6 +93,8 @@ describe('ERD graph model', () => {
   });
 
   it('treats unknown certainty as inferred when filtering', () => {
+    // The synthetic edge uses its own pair/join field: a clone of an
+    // existing relationship would now be deduped against the original.
     const inventory = {
       ...demoInventory,
       relationships: [
@@ -98,6 +102,9 @@ describe('ERD graph model', () => {
         {
           ...demoInventory.relationships[0]!,
           id: 'unknown-relationship',
+          target: 'Campaign_DMO__dlm',
+          label: 'SyntheticId',
+          targetField: null,
           cardinality: null,
           certainty: 'unknown' as const,
         },
@@ -239,9 +246,23 @@ describe('ERD graph model', () => {
     expect(hasFlow('dlo:Account_DLO__dll', 'dlo:Account_Clean_DLO__dll', 'Legacy Account Sync')).toBe(true);
     expect(hasFlow('dlo:Account_Clean_DLO__dll', 'Contact_DMO__dlm', 'Normalize Contacts')).toBe(true);
     expect(hasFlow('dlo:Account_Clean_DLO__dll', 'Account_DMO__dlm', 'Account_Clean_Map')).toBe(true);
-    // 10 relationships + 8 mapping flows + 13 transform flows (3+1+1+6+2) = 31.
-    expect(graph.edges).toHaveLength(31);
-    expect(flows).toHaveLength(21);
+    // 10 relationships + 12 aggregated flow edges. The 8 mappings and the
+    // transform pairs (Normalize 3 into its single output, Stream Clicks 1,
+    // Legacy Sync 1, Route Cases 2) collapse to one connector per pair:
+    // Case_DLO→Case_DMO (mapping+transform), WebClick→ClickEvent_DMO
+    // (mapping+transform), and Contact_DLO→Contact_DMO (mapping+transform)
+    // each aggregate two flows into one edge. Enrich_Order_Items (3 inputs,
+    // 2 outputs, no visual definition) invents no pairs and counts once
+    // as ambiguous instead of contributing 6 cartesian edges.
+    expect(graph.edges).toHaveLength(22);
+    expect(flows).toHaveLength(12);
+    expect(graph.ambiguousFlowReferences).toBe(1);
+    expect(flows.some((edge) => edge.source === 'dlo:Order_DLO__dll' && edge.target === 'Product_DMO__dlm')).toBe(false);
+    const caseFlow = flows.find((edge) => edge.source === 'dlo:Case_DLO__dll' && edge.target === 'Case_DMO__dlm')!;
+    expect(caseFlow.data?.flows?.map((flow) => flow.flowKind)).toEqual(['mapping', 'transform']);
+    expect(caseFlow.data?.flowKind).toBeUndefined();
+    expect(caseFlow.data?.certainty).toBe('inferred');
+    expect(caseFlow.label).toContain('+1 more');
     for (const flow of flows) {
       expect(flow.data?.cardinality).toBe('');
       expect(flow.data?.cardinalityCanonical).toBeNull();
@@ -249,7 +270,7 @@ describe('ERD graph model', () => {
     }
     // Any specific cardinality filter hides flow edges entirely.
     expect(filterErdEdges(graph.edges, 'all', 'N:1')).toHaveLength(3);
-    expect(filterErdEdges(graph.edges, 'all', 'all')).toHaveLength(31);
+    expect(filterErdEdges(graph.edges, 'all', 'all')).toHaveLength(22);
     expect(countErdCardinalities(graph.edges).all).toBe(10);
   });
 
@@ -463,5 +484,81 @@ describe('ERD graph model', () => {
     expect(graph.nodes).toHaveLength(count);
     expect(graph.nodes.every((node) => Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
     expect(new Set(graph.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBe(count);
+  });
+
+  it('draws one relationship when a confirmed edge duplicates an inferred one', () => {
+    const inferred = demoInventory.relationships[0]!;
+    const inventory = {
+      ...demoInventory,
+      relationships: [
+        ...demoInventory.relationships,
+        { ...inferred, id: 'confirmed-duplicate', certainty: 'confirmed' as const, cardinality: 'ManyToOne' },
+      ],
+    };
+    const graph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected' });
+    const pair = graph.edges.filter((edge) => edge.source === inferred.source && edge.target === inferred.target);
+    expect(pair).toHaveLength(1);
+    expect(pair[0]).toMatchObject({ id: 'confirmed-duplicate' });
+    expect(pair[0]?.data?.certainty).toBe('confirmed');
+    expect(pair[0]?.data?.cardinalityCanonical).toBe('N:1');
+    expect(graph.edges).toHaveLength(demoInventory.relationships.length);
+  });
+
+  it('pairs transform inputs to outputs only where the metadata is unambiguous', () => {
+    const base = { inputs: ['A__dll'], outputs: ['B__dll'], visualDefinition: null };
+    expect(transformFlowPairs(base)).toEqual({ pairs: [['A__dll', 'B__dll']], ambiguous: false });
+    expect(transformFlowPairs({ inputs: ['A__dll', 'B__dll'], outputs: ['C__dlm'], visualDefinition: null }))
+      .toEqual({ pairs: [['A__dll', 'C__dlm'], ['B__dll', 'C__dlm']], ambiguous: false });
+    expect(transformFlowPairs({ inputs: ['A__dll', 'B__dll'], outputs: ['C__dlm', 'D__dlm'], visualDefinition: null }))
+      .toEqual({ pairs: [], ambiguous: true });
+
+    const visual = {
+      name: 'T', label: 'T', version: '1', layout: 'source' as const, truncated: false,
+      nodes: [
+        { id: 'L1', label: 'A__dll', type: 'LOAD_DATASET', action: 'load', top: 0, left: 0, fieldCount: 1, sourceCount: 0, summary: [] },
+        { id: 'L2', label: 'B__dll', type: 'LOAD_DATASET', action: 'load', top: 0, left: 0, fieldCount: 1, sourceCount: 0, summary: [] },
+        { id: 'X', label: 'Join', type: 'TRANSFORM', action: 'transform', top: 0, left: 0, fieldCount: 1, sourceCount: 2, summary: [] },
+        { id: 'O1', label: 'C__dlm', type: 'OUTPUT', action: 'output', top: 0, left: 0, fieldCount: 1, sourceCount: 1, summary: [] },
+        { id: 'O2', label: 'D__dlm', type: 'OUTPUT', action: 'output', top: 0, left: 0, fieldCount: 1, sourceCount: 1, summary: [] },
+      ],
+      edges: [
+        { id: 'e1', source: 'L1', target: 'X', label: null },
+        { id: 'e2', source: 'X', target: 'O1', label: null },
+        { id: 'e3', source: 'L2', target: 'O2', label: null },
+      ],
+    };
+    expect(transformFlowPairs({
+      inputs: ['A__dll', 'B__dll'], outputs: ['C__dlm', 'D__dlm'], visualDefinition: visual,
+    })).toEqual({ pairs: [['A__dll', 'C__dlm'], ['B__dll', 'D__dlm']], ambiguous: false });
+  });
+
+  it('traces upstream, downstream, and full paths over drawn edges', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    // Medallion chain: Account_DLO --Legacy--> Account_Clean_DLO --Normalize--> Contact_DMO.
+    const anchor = 'dlo:Account_Clean_DLO__dll';
+    const downstream = erdTraceHighlight(graph.edges, 'downstream', anchor, null);
+    expect(downstream.nodeIds.has('dlo:Account_DLO__dll')).toBe(false);
+    expect(downstream.nodeIds.has('Contact_DMO__dlm')).toBe(true);
+    expect(downstream.nodeIds.has('Account_DMO__dlm')).toBe(true);
+
+    const upstream = erdTraceHighlight(graph.edges, 'upstream', anchor, null);
+    expect(upstream.nodeIds.has('dlo:Account_DLO__dll')).toBe(true);
+    expect(upstream.nodeIds.has('Contact_DMO__dlm')).toBe(false);
+
+    const full = erdTraceHighlight(graph.edges, 'full', anchor, null);
+    expect(full.nodeIds.has('dlo:Account_DLO__dll')).toBe(true);
+    expect(full.nodeIds.has('Contact_DMO__dlm')).toBe(true);
+    expect(full.edgeIds.size).toBeGreaterThan(upstream.edgeIds.size);
+
+    expect(erdTraceHighlight(graph.edges, 'off', anchor, null).nodeIds.size).toBe(0);
+    expect(erdTraceHighlight(graph.edges, 'full', null, null).nodeIds.size).toBe(0);
+
+    // Display dimming follows the trace set and stays identity-preserving.
+    const dimmed = erdDisplayNodes(graph.nodes, new Set(), '', downstream.nodeIds);
+    const cleanNode = dimmed.find((node) => node.id === 'dlo:Account_DLO__dll')!;
+    const tracedNode = dimmed.find((node) => node.id === 'Contact_DMO__dlm')!;
+    expect(cleanNode.data.dimmed).toBe(true);
+    expect(tracedNode.data.dimmed).toBe(false);
+    expect(tracedNode.data.related).toBe(true);
   });
 });

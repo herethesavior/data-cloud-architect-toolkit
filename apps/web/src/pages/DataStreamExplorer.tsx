@@ -19,6 +19,8 @@ import {
   mappingFocusKey,
 } from '../lib/focusLink.ts';
 import { filterByQuery, sameName } from '../lib/inventory.ts';
+import { canonicalDataSpace, dataSpaceOptions, matchesDataSpace, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
+import { DataSpaceFilter } from '../components/DataSpaceFilter.tsx';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
 import {
@@ -303,16 +305,12 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
       statusOptions: [...new Set(
         snapshot.dataStreams.map((stream) => streamValue(stream.status, 'Status unknown')),
       )].sort((left, right) => left.localeCompare(right)),
-      spaceOptions: [...new Set(
-        snapshot.dataStreams
-          .map((stream) => spaceOf(stream))
-          .filter((value): value is string => Boolean(value)),
-      )].sort((left, right) => left.localeCompare(right)),
+      spaceOptions: dataSpaceOptions(snapshot, snapshot.dataStreams.map((stream) => spaceOf(stream))),
     };
   // Keyed on the consumed family arrays (see ObjectExplorer).
-  }, [query.data?.dlos, query.data?.dataStreams]);
+  }, [query.data?.dlos, query.data?.dataStreams, query.data?.dataSpaces]);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [spaceFilter, setSpaceFilter] = useState('all');
+  const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState('');
   const focusHandledRef = useRef(onFocusHandled);
@@ -325,13 +323,13 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
       setSelectedKey(streamRowKey(stream));
       setSearch('');
       setStatusFilter('all');
-      setSpaceFilter('all');
+      setStoredSpace(null);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
       setExportMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, query.isSuccess, query.data]);
+  }, [focusObject, query.isSuccess, query.data, setStoredSpace]);
 
   return (
     <InventoryBoundary query={query} context={context}>
@@ -341,11 +339,10 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
         const statusOptions = useMemoized ? streamData.statusOptions : [...new Set(
           inventory.dataStreams.map((stream) => streamValue(stream.status, 'Status unknown')),
         )].sort((left, right) => left.localeCompare(right));
-        const spaceOptions = useMemoized ? streamData.spaceOptions : [...new Set(
-          inventory.dataStreams
-            .map((stream) => streamDataSpace(inventory, stream))
-            .filter((value): value is string => Boolean(value)),
-        )].sort((left, right) => left.localeCompare(right));
+        const spaceOptions = useMemoized ? streamData.spaceOptions : dataSpaceOptions(
+          inventory,
+          inventory.dataStreams.map((stream) => streamDataSpace(inventory, stream)),
+        );
         const spaceOfStream = (stream: DataStream) =>
           (useMemoized ? streamData.spaceOf(stream) : streamDataSpace(inventory, stream));
         const targetKnown = (stream: DataStream) => (useMemoized
@@ -353,17 +350,17 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
           : streamTargetKnown(inventory, stream));
         // A refresh can remove the selected value; fall back instead of showing a blank select.
         const activeStatusFilter = statusOptions.includes(statusFilter) ? statusFilter : 'all';
-        const activeSpaceFilter = spaceOptions.includes(spaceFilter) ? spaceFilter : 'all';
+        const activeSpaceFilter = canonicalDataSpace(spaceOptions, storedSpace);
         const hasFilters = deferredSearch.trim() !== ''
           || activeStatusFilter !== 'all'
-          || activeSpaceFilter !== 'all';
+          || activeSpaceFilter !== null;
         const streams = filterByQuery(inventory.dataStreams, deferredSearch, (stream) =>
           useMemoized
             ? [streamData.haystacks.get(stream) ?? streamSearchValues(inventory, stream).join(' ').toLowerCase()]
             : streamSearchValues(inventory, stream),
         )
           .filter((stream) => activeStatusFilter === 'all' || streamValue(stream.status, 'Status unknown') === activeStatusFilter)
-          .filter((stream) => activeSpaceFilter === 'all' || spaceOfStream(stream) === activeSpaceFilter);
+          .filter((stream) => matchesDataSpace(spaceOfStream(stream), activeSpaceFilter));
         const selected = inventory.dataStreams.find((stream) => streamRowKey(stream) === selectedKey) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
@@ -518,13 +515,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
                       {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
                     </select>
                   </label>
-                  <label className="w-full sm:w-44">
-                    <span className="sr-only">Filter by data space</span>
-                    <select value={activeSpaceFilter} onChange={(event) => setSpaceFilter(event.target.value)} className="input h-9 py-1.5">
-                      <option value="all">All data spaces</option>
-                      {spaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
-                    </select>
-                  </label>
+                  <DataSpaceFilter options={spaceOptions} value={activeSpaceFilter} onChange={setStoredSpace} className="w-full sm:w-44" />
                   {freshness}
                   <ExportMenu items={exportItems} />
                 </>
@@ -567,7 +558,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
                         onClick={() => {
                           setSearch('');
                           setStatusFilter('all');
-                          setSpaceFilter('all');
+                          setStoredSpace(null);
                         }}
                       >
                         Clear search and filters
@@ -600,6 +591,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
                         <Badge tone={statusTone(stream.status)}>{streamValue(stream.status, 'Status unknown')}</Badge>
                         <span className="min-w-0 break-words">{streamValue(stream.sourceConnector)}</span>
                         <span className="min-w-0 break-all">{streamValue(stream.targetDlo, 'No target')}</span>
+                        {spaceOfStream(stream) ? <span className="mono">{spaceOfStream(stream)}</span> : null}
                       </div>
                     </button>
                   )}

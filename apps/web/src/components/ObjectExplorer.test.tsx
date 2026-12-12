@@ -9,6 +9,7 @@ import { api } from '../lib/api.ts';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
+import { loadDataSpacePreference, saveDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import { DloExplorer } from './ObjectExplorer.tsx';
 
 const context = createWorkspaceContext('live', {
@@ -107,5 +108,40 @@ describe('DLO drawer Streams tab', () => {
       kind: 'stream',
       apiName: expect.stringContaining('ConnectorB'),
     }));
+  });
+});
+
+describe('DLO Explorer shared Data Space choice', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('applies the stored choice on mount and persists changes to it', async () => {
+    saveDataSpacePreference(context.contextId, 'sales_space');
+    const inventory = structuredClone(demoInventory);
+    renderDloExplorer(inventory, vi.fn());
+    const table = await screen.findByRole('table');
+    const salesDlo = inventory.dlos.find((dlo) => dlo.dataSpace === 'sales_space')!;
+    const defaultDlo = inventory.dlos.find((dlo) => dlo.dataSpace === 'default')!;
+    expect(screen.getByLabelText('Filter by data space')).toHaveValue('sales_space');
+    expect(within(table).getByText(salesDlo.label ?? salesDlo.apiName)).toBeInTheDocument();
+    expect(within(table).queryByText(defaultDlo.label ?? defaultDlo.apiName)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter by data space'), { target: { value: 'default' } });
+    expect(loadDataSpacePreference(context.contextId)).toBe('default');
+    expect(within(table).getByText(defaultDlo.label ?? defaultDlo.apiName)).toBeInTheDocument();
+    expect(within(table).queryByText(salesDlo.label ?? salesDlo.apiName)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter by data space'), { target: { value: 'all' } });
+    expect(loadDataSpacePreference(context.contextId)).toBeNull();
+  });
+
+  it('matches a stored choice stamped with different casing', async () => {
+    saveDataSpacePreference(context.contextId, 'SALES_SPACE');
+    renderDloExplorer(structuredClone(demoInventory), vi.fn());
+    await screen.findByRole('table');
+    expect(screen.getByLabelText('Filter by data space')).toHaveValue('sales_space');
   });
 });

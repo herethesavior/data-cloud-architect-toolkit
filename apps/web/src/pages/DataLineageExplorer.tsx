@@ -90,6 +90,7 @@ import { mergeSavedPositions } from '../lib/preferences.ts';
 import { PAGE_TITLES, pageHref } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 import { getThemePalette } from '../lib/theme.ts';
+import { canonicalDataSpace, dataSpaceOptions, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 
@@ -187,7 +188,11 @@ function DataLineageExplorerView({
   const [kinds, setKinds] = useState<LineageNodeKind[]>(initial.kinds);
   const [kindsMode, setKindsMode] = useState<LineageViewState['kindsMode']>(initial.kindsMode);
   const [confidences, setConfidences] = useState<LineageConfidence[]>(initial.confidences);
-  const [dataSpace, setDataSpace] = useState<string | null>(initial.dataSpace);
+  // The Data Space choice is shared with every other explorer. The older
+  // per-page lineage preference is no longer consulted for it (see
+  // useDataSpacePreference for why seeding from it would resurrect
+  // cleared choices); the legacy record is cleared on the next save.
+  const [storedDataSpace, setStoredDataSpace] = useDataSpacePreference(context);
   const [direction, setDirection] = useState<LineageLayoutDirection>(initial.direction);
   const [traceMode, setTraceMode] = useState<LineageTraceMode>(initial.traceMode);
   const [grid, setGrid] = useState(initial.grid);
@@ -226,14 +231,27 @@ function DataLineageExplorerView({
   // A persisted space that no longer exists in a settled snapshot must not
   // blank the select or shrink the graph to unassigned nodes. While still
   // running, its batch may simply not have arrived yet: keep it selected.
+  // The stored choice may carry another family's casing, so resolve it to
+  // the graph's own spelling before validating (matching is insensitive).
   const discoveryRunning = inventory.progress?.state === 'running';
-  const activeDataSpace = dataSpace && (discoveryRunning || fullGraph.dataSpaces.includes(dataSpace)) ? dataSpace : null;
+  // Validate against the org's space list as well as the graph's: a space
+  // that exists but currently contributes no lineage steps must not lose
+  // the shared choice for every other explorer — and the selects list the
+  // same union, so the active value is always a rendered option.
+  const lineageSpaceOptions = useMemo(
+    () => dataSpaceOptions(inventory, fullGraph.dataSpaces),
+    [inventory, fullGraph],
+  );
+  const canonicalSpace = canonicalDataSpace(lineageSpaceOptions, storedDataSpace);
+  const activeDataSpace = storedDataSpace && (discoveryRunning || canonicalSpace)
+    ? (canonicalSpace ?? storedDataSpace)
+    : null;
 
   useEffect(() => {
-    if (!discoveryRunning && dataSpace && !fullGraph.dataSpaces.includes(dataSpace)) {
-      setDataSpace(null);
+    if (!discoveryRunning && storedDataSpace && !canonicalSpace) {
+      setStoredDataSpace(null);
     }
-  }, [discoveryRunning, dataSpace, fullGraph.dataSpaces]);
+  }, [discoveryRunning, storedDataSpace, canonicalSpace, setStoredDataSpace]);
   const patternBaseGraph = useMemo(() => filterLineageGraph(fullGraph, { kinds: effectiveKinds, confidences, dataSpace: activeDataSpace }),
     [fullGraph, effectiveKinds, confidences, activeDataSpace]);
   const patternMatchCount = useMemo(
@@ -256,10 +274,13 @@ function DataLineageExplorerView({
     const perSpace = new Map<string, number>();
     for (const node of fullGraph.nodes) {
       if (!node.dataSpace) spaceless += 1;
-      else perSpace.set(node.dataSpace, (perSpace.get(node.dataSpace) ?? 0) + 1);
+      else {
+        const canonical = canonicalDataSpace(lineageSpaceOptions, node.dataSpace) ?? node.dataSpace;
+        perSpace.set(canonical, (perSpace.get(canonical) ?? 0) + 1);
+      }
     }
     return { spaceless, perSpace };
-  }, [fullGraph]);
+  }, [fullGraph, lineageSpaceOptions]);
   const spaceOptionLabel = (space: string) =>
     `${space} (${(dataSpaceCounts.perSpace.get(space) ?? 0) + dataSpaceCounts.spaceless})`;
   // Large-graph guard, mirroring the ERD: above the soft limit the canvas is
@@ -335,7 +356,7 @@ function DataLineageExplorerView({
     const initialGraph = filterLineageGraph(fullGraph, {
       kinds: initial.kindsMode === 'auto' ? defaultVisibleKinds(fullGraph) : initial.kinds,
       confidences: initial.confidences,
-      dataSpace: initial.dataSpace && (inventory.progress?.state === 'running' || fullGraph.dataSpaces.includes(initial.dataSpace)) ? initial.dataSpace : null,
+      dataSpace: activeDataSpace,
     });
     return exceedsLineageSoftLimit(initialGraph.nodes.length)
       ? { nodes: [] as LineageFlowNode[], edges: [] as LineageFlowEdge[] }
@@ -368,8 +389,11 @@ function DataLineageExplorerView({
     }
   }, [discoveryRunning, selectedNodeId, selectedEdgeId, visibleGraph]);
 
-  const preferencesRef = useRef({ kinds, kindsMode, confidences, dataSpace, direction, traceMode, grid, minimap });
-  preferencesRef.current = { kinds, kindsMode, confidences, dataSpace, direction, traceMode, grid, minimap };
+  // The legacy lineage record's dataSpace field is written null from now
+  // on: the shared preference above is the only source of truth, and the
+  // next save clears the stale per-page value.
+  const preferencesRef = useRef({ kinds, kindsMode, confidences, dataSpace: null, direction, traceMode, grid, minimap });
+  preferencesRef.current = { kinds, kindsMode, confidences, dataSpace: null, direction, traceMode, grid, minimap };
   // Last saved positions, including nodes the current filter hides: merging
   // against this keeps their dragged spots instead of wiping them on the
   // next control toggle.
@@ -502,7 +526,7 @@ function DataLineageExplorerView({
       setKinds([...ALL_LINEAGE_NODE_KINDS]);
       setKindsMode('custom');
       setConfidences([...ALL_LINEAGE_CONFIDENCES]);
-      setDataSpace(null);
+      setStoredDataSpace(null);
       setSearch('');
       setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
       setKeepPaths(false);
@@ -597,8 +621,8 @@ function DataLineageExplorerView({
 
   const handleDataSpace = (value: string) => {
     const next = value.trim() ? value : null;
-    setDataSpace(next);
-    persist({ dataSpace: next });
+    setStoredDataSpace(next);
+    persist();
   };
 
   const handleDirection = (next: LineageLayoutDirection) => {
@@ -641,7 +665,9 @@ function DataLineageExplorerView({
       : buildLineageFlow(resetGraph, 'LR');
     setKinds([...ALL_LINEAGE_NODE_KINDS]);
     setConfidences([...ALL_LINEAGE_CONFIDENCES]);
-    setDataSpace(null);
+    // Resetting the view also clears the shared Data Space choice, as it
+    // cleared this page's own filter before the choice was shared.
+    setStoredDataSpace(null);
     setDirection('LR');
     setTraceMode('off');
     setGrid(true);
@@ -833,7 +859,7 @@ function DataLineageExplorerView({
           </div>
         </div>
 
-        {fullGraph.dataSpaces.length > 0 ? (
+        {lineageSpaceOptions.length > 0 ? (
           <div className="min-w-0 flex-[1_1_13rem] sm:max-w-56">
             <label htmlFor="lineage-data-space" className="label-xs mb-1.5 block">Data Space</label>
             <select
@@ -844,7 +870,7 @@ function DataLineageExplorerView({
               value={activeDataSpace ?? ''}
             >
               <option value="">All spaces</option>
-              {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
+              {lineageSpaceOptions.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
             </select>
           </div>
         ) : null}
@@ -1035,7 +1061,7 @@ function DataLineageExplorerView({
                   {visibleGraph.nodes.length} steps is too many to draw at once. Narrow the view by
                   choosing a Data Space, step types, or an API name pattern.
                 </p>
-                {fullGraph.dataSpaces.length > 0 ? (
+                {lineageSpaceOptions.length > 0 ? (
                   <div className="mx-auto w-full max-w-md text-left">
                     <label htmlFor="lineage-guard-data-space" className="label-xs mb-1.5 block">Data Space</label>
                     <select
@@ -1046,7 +1072,7 @@ function DataLineageExplorerView({
                       value={activeDataSpace ?? ''}
                     >
                       <option value="">All spaces</option>
-                      {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
+                      {lineageSpaceOptions.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
                     </select>
                   </div>
                 ) : null}

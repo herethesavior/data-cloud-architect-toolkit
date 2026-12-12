@@ -4,7 +4,9 @@ import type {
   CanonicalCardinality,
   DataLakeObject,
   DataModelObject,
+  DataTransform,
   InventorySnapshot,
+  RelationshipEdge,
 } from '@dcat/core';
 import type { ErdCertaintyFilter, ErdLayoutDirection } from '@dcat/exporters';
 import { buildLineageGraph, matchesErdFilter } from '@dcat/exporters';
@@ -64,6 +66,8 @@ export interface ErdRelationshipEdgeData extends Record<string, unknown> {
   flowKind?: 'mapping' | 'transform';
   /** Only for flow edges: the mapping name or transform label carrying the data. */
   via?: string;
+  /** Only for flow edges: every mapping/transform aggregated into this one drawn edge. */
+  flows?: Array<{ flowKind: 'mapping' | 'transform'; via: string }>;
   certainty: 'confirmed' | 'inferred' | 'unknown';
   /** Raw cardinality exactly as the source stated it ('' when none). */
   cardinality: string;
@@ -165,6 +169,8 @@ export interface ErdGraph {
   edges: ErdRelationshipEdge[];
   /** Flow references skipped because an endpoint is not in this snapshot. */
   skippedFlowReferences: number;
+  /** Transforms whose flow edges were not drawn because the metadata does not say which input feeds which output. */
+  ambiguousFlowReferences: number;
 }
 
 interface ErdFlowDescriptor {
@@ -173,6 +179,162 @@ interface ErdFlowDescriptor {
   target: string;
   flowKind: 'mapping' | 'transform';
   via: string;
+}
+
+interface AggregatedFlowEdge {
+  id: string;
+  source: string;
+  target: string;
+  flows: ErdFlowDescriptor[];
+}
+
+function uniqueNames(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/**
+ * Exact input→output object pairs for one transform, at API-name level.
+ *
+ * Lineage draws the transform as a node (every input feeds it, it feeds
+ * every output), which is always truthful. Collapsing that node into
+ * direct ERD flow edges is only truthful in two cases:
+ * - the visual definition chains specific load nodes to specific output
+ *   nodes (used when the input/output lists alone would be ambiguous), or
+ * - there is a single input or a single output, so every listed input
+ *   really does reach every listed output through the transform.
+ * Anything else (several inputs, several outputs, no usable visual
+ * paths) is ambiguous: no pair is invented and the caller counts it.
+ */
+export function transformFlowPairs(
+  transform: Pick<DataTransform, 'inputs' | 'outputs' | 'visualDefinition'>,
+): { pairs: Array<[string, string]>; ambiguous: boolean } {
+  const inputs = uniqueNames(transform.inputs ?? []);
+  const outputs = uniqueNames(transform.outputs ?? []);
+  if (inputs.length === 0 || outputs.length === 0) return { pairs: [], ambiguous: false };
+  const cartesian = (): Array<[string, string]> =>
+    inputs.flatMap((input) => outputs.map((output): [string, string] => [input, output]));
+  if (inputs.length === 1 || outputs.length === 1) return { pairs: cartesian(), ambiguous: false };
+
+  const visual = transform.visualDefinition;
+  if (visual && visual.edges.length > 0) {
+    const known = new Map<string, string>();
+    for (const name of [...inputs, ...outputs]) known.set(name.toLowerCase(), name);
+    const inputSet = new Set(inputs.map((name) => name.toLowerCase()));
+    const resolveNode = (nodeId: string): string | null => {
+      const node = visual.nodes.find((candidate) => candidate.id === nodeId);
+      if (!node) return null;
+      const candidates = [
+        node.label,
+        ...node.summary.map((entry) => entry.replace(/^(Input|Output):\s*/, '')),
+      ];
+      for (const candidate of candidates) {
+        const hit = known.get(candidate.trim().toLowerCase());
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const adjacency = new Map<string, string[]>();
+    for (const edge of visual.edges) {
+      const list = adjacency.get(edge.source) ?? [];
+      list.push(edge.target);
+      adjacency.set(edge.source, list);
+    }
+    const pairs: Array<[string, string]> = [];
+    const seenPairs = new Set<string>();
+    for (const node of visual.nodes) {
+      const inputName = resolveNode(node.id);
+      if (!inputName || !inputSet.has(inputName.toLowerCase())) continue;
+      const visited = new Set<string>([node.id]);
+      const queue = [node.id];
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        for (const next of adjacency.get(current) ?? []) {
+          if (visited.has(next)) continue;
+          visited.add(next);
+          queue.push(next);
+          const outputName = resolveNode(next);
+          if (!outputName) continue;
+          const key = `${inputName.toLowerCase()}\u0000${outputName.toLowerCase()}`;
+          if (seenPairs.has(key)) continue;
+          seenPairs.add(key);
+          pairs.push([inputName, outputName]);
+        }
+      }
+    }
+    if (pairs.length > 0) return { pairs, ambiguous: false };
+  }
+  return { pairs: [], ambiguous: true };
+}
+
+/**
+ * One drawn relationship per (source, target, join field, target field).
+ * Source-confirmed edges duplicate DCAT-inferred ones for the same field
+ * (same pair, solid + dashed lines drawn on top of each other); the
+ * confirmed edge wins, then the one carrying a stated cardinality.
+ */
+function dedupeRelationships(relationships: RelationshipEdge[]): RelationshipEdge[] {
+  const certaintyRank = (certainty: RelationshipEdge['certainty']): number =>
+    certainty === 'confirmed' ? 3 : certainty === 'inferred' ? 2 : 1;
+  const byKey = new Map<string, RelationshipEdge>();
+  for (const relationship of relationships) {
+    const key = [
+      relationship.source,
+      relationship.target,
+      (relationship.label ?? '').trim().toLowerCase(),
+      (relationship.targetField ?? '').trim().toLowerCase(),
+    ].join('\u0000');
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, relationship);
+      continue;
+    }
+    const score = (edge: RelationshipEdge): number =>
+      certaintyRank(edge.certainty) * 10 + (normalizeCardinality(edge.cardinality).canonical ? 1 : 0);
+    if (score(relationship) > score(existing)) byKey.set(key, relationship);
+  }
+  return [...byKey.values()];
+}
+
+/**
+ * One drawn flow edge per (source, target) pair. A medallion hop reached
+ * by both a mapping and a transform (or two transforms) is one connector
+ * whose detail lists every carrying flow, not coincident duplicates.
+ */
+function aggregateFlows(descriptors: ErdFlowDescriptor[]): AggregatedFlowEdge[] {
+  const seen = new Set<string>();
+  const groups = new Map<string, ErdFlowDescriptor[]>();
+  for (const flow of descriptors) {
+    const identity = [flow.source, flow.target, flow.flowKind, flow.via.trim().toLowerCase()].join('\u0000');
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    const key = `${flow.source}\u0000${flow.target}`;
+    const group = groups.get(key) ?? [];
+    group.push(flow);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((flows) => {
+    const sorted = [...flows].sort((left, right) =>
+      (left.flowKind === right.flowKind ? 0 : left.flowKind === 'mapping' ? -1 : 1)
+      || left.via.localeCompare(right.via)
+      || left.id.localeCompare(right.id));
+    const first = sorted[0]!;
+    return {
+      id: sorted.length === 1 ? first.id : `flow:${first.source}:${first.target}`,
+      source: first.source,
+      target: first.target,
+      flows: sorted,
+    };
+  });
 }
 
 /**
@@ -210,11 +372,11 @@ export function buildErdGraph(
   const canonicalByKey = new Map(inventory.dmos.map((object) => [object.apiName.trim().toLowerCase(), object.apiName]));
   const relationships = objectType === 'dlo'
     ? []
-    : inventory.relationships.flatMap((edge) => {
+    : dedupeRelationships(inventory.relationships.flatMap((edge) => {
       const source = canonicalByKey.get(edge.source.trim().toLowerCase());
       const target = canonicalByKey.get(edge.target.trim().toLowerCase());
       return source && target ? [{ ...edge, source, target }] : [];
-    });
+    }));
 
   // Flow edges (mappings and transform hops) come from the grounded lineage
   // graph. Anything touching a missing reference is skipped and counted;
@@ -222,6 +384,7 @@ export function buildErdGraph(
   // simply not drawn in this mode.
   const flowDescriptors: ErdFlowDescriptor[] = [];
   let skippedFlowReferences = 0;
+  let ambiguousFlowReferences = 0;
   if (objectType !== 'dmo') {
     const lineage = buildLineageGraph(inventory);
     const lineageById = new Map(lineage.nodes.map((node) => [node.id, node]));
@@ -267,33 +430,70 @@ export function buildErdGraph(
         transformOutputs.set(edge.source, list);
       }
     }
-    for (const [transformId, inputs] of transformInputs) {
+    // Collapsing the transform node into a direct edge is only drawn
+    // where the pairing is known (see transformFlowPairs); a cartesian
+    // inputs×outputs pairing would invent medallion hops that the
+    // metadata never stated.
+    const transformRecords = new Map(
+      inventory.dataTransforms.map((transform) => [transform.apiName.trim().toLowerCase(), transform]),
+    );
+    for (const [transformId, rawInputs] of transformInputs) {
       const outputs = transformOutputs.get(transformId) ?? [];
+      if (outputs.length === 0) continue;
+      const inputs = [...new Set(rawInputs)];
+      const uniqueOutputs = [...new Set(outputs)];
       const transformNode = lineageById.get(transformId);
-      for (const input of inputs) {
-        for (const output of outputs) {
-          const source = toErdId(input);
-          const target = toErdId(output);
-          if (source && target && selectedIds.has(source) && selectedIds.has(target)) {
-            flowDescriptors.push({
-              id: `flow:${transformNode?.apiName ?? transformId}:${source}:${target}`,
-              source,
-              target,
-              flowKind: 'transform',
-              via: transformNode?.label ?? transformId,
-            });
-          }
+      const record = transformNode
+        ? transformRecords.get(transformNode.apiName.trim().toLowerCase())
+        : undefined;
+      const inputNameById = new Map(inputs.map((id) => [id, lineageById.get(id)?.apiName ?? id]));
+      const outputNameById = new Map(uniqueOutputs.map((id) => [id, lineageById.get(id)?.apiName ?? id]));
+      // Pair from the lineage-resolved lists (external references already
+      // filtered and counted), taking only the visual definition from the
+      // record: pairing from the raw record lists would misjudge ambiguity
+      // whenever a listed input/output is missing from the snapshot.
+      const { pairs, ambiguous } = transformFlowPairs({
+        inputs: [...inputNameById.values()],
+        outputs: [...outputNameById.values()],
+        visualDefinition: record?.visualDefinition ?? null,
+      });
+      if (ambiguous) {
+        ambiguousFlowReferences += 1;
+        continue;
+      }
+      const inputIdByName = new Map(
+        [...inputNameById].map(([id, name]) => [name.trim().toLowerCase(), id]),
+      );
+      const outputIdByName = new Map(
+        [...outputNameById].map(([id, name]) => [name.trim().toLowerCase(), id]),
+      );
+      for (const [inputName, outputName] of pairs) {
+        const inputId = inputIdByName.get(inputName.trim().toLowerCase());
+        const outputId = outputIdByName.get(outputName.trim().toLowerCase());
+        if (!inputId || !outputId) continue;
+        const source = toErdId(inputId);
+        const target = toErdId(outputId);
+        if (source && target && selectedIds.has(source) && selectedIds.has(target)) {
+          flowDescriptors.push({
+            id: `flow:${transformNode?.apiName ?? transformId}:${source}:${target}`,
+            source,
+            target,
+            flowKind: 'transform',
+            via: transformNode?.label ?? transformId,
+          });
         }
       }
     }
   }
+
+  const aggregatedFlows = aggregateFlows(flowDescriptors);
 
   const connectionCounts = new Map<string, number>();
   for (const relationship of relationships) {
     connectionCounts.set(relationship.source, (connectionCounts.get(relationship.source) ?? 0) + 1);
     connectionCounts.set(relationship.target, (connectionCounts.get(relationship.target) ?? 0) + 1);
   }
-  for (const flow of flowDescriptors) {
+  for (const flow of aggregatedFlows) {
     connectionCounts.set(flow.source, (connectionCounts.get(flow.source) ?? 0) + 1);
     connectionCounts.set(flow.target, (connectionCounts.get(flow.target) ?? 0) + 1);
   }
@@ -336,7 +536,7 @@ export function buildErdGraph(
   for (const relationship of relationships) {
     graph.setEdge(relationship.source, relationship.target, {}, relationship.id);
   }
-  for (const flow of flowDescriptors) {
+  for (const flow of aggregatedFlows) {
     graph.setEdge(flow.source, flow.target, {}, flow.id);
   }
   try {
@@ -428,12 +628,18 @@ export function buildErdGraph(
   });
 
   // Flow edges carry no cardinality (they show data moving, not object
-  // relationships): neutral dotted style, certainty data reads 'confirmed'
-  // only so the certainty filter treats them as grounded, never as inferred.
-  const flowEdges: ErdRelationshipEdge[] = flowDescriptors.map((flow) => {
+  // relationships): neutral dotted style. Several flows between the same
+  // pair (a mapping plus a transform, two transforms) aggregate into one
+  // connector; certainty reads 'confirmed' only when every carrying flow
+  // is a mapping naming its exact pair, otherwise the pairing is derived
+  // through a transform and reads 'inferred'.
+  const flowEdges: ErdRelationshipEdge[] = aggregatedFlows.map((flow) => {
     const source = byErdId.get(flow.source)!;
     const target = byErdId.get(flow.target)!;
     const tone = 'var(--color-ink-soft)';
+    const vias = flow.flows.map((entry) => entry.via);
+    const allMapping = flow.flows.every((entry) => entry.flowKind === 'mapping');
+    const allTransform = flow.flows.every((entry) => entry.flowKind === 'transform');
     return {
       id: flow.id,
       source: flow.source,
@@ -443,21 +649,20 @@ export function buildErdGraph(
       type: 'smoothstep',
       sourcePosition: erdHandlePosition(options.direction, 'source'),
       targetPosition: erdHandlePosition(options.direction, 'target'),
-      label: flow.via,
+      label: flow.flows.length === 1 ? vias[0] : `${vias[0]} +${flow.flows.length - 1} more`,
       labelStyle: { fill: 'var(--color-ink-soft)', fontSize: 11, fontWeight: 500 },
       labelBgStyle: { fill: 'var(--color-surface)', stroke: 'var(--color-line)' },
       labelBgPadding: [6, 3],
       labelBgBorderRadius: 4,
       style: { stroke: tone, strokeWidth: 1.8, strokeDasharray: '2 4' },
       markerEnd: { type: MarkerType.ArrowClosed, color: tone, width: 16, height: 16 },
-      ariaLabel: `${source.label ?? source.apiName} to ${target.label ?? target.apiName} via ${flow.via}, data flow`,
+      ariaLabel: `${source.label ?? source.apiName} to ${target.label ?? target.apiName} via ${vias.join(', ')}, data flow`,
       data: {
         kind: 'flow',
-        flowKind: flow.flowKind,
-        via: flow.via,
-        // A mapping names its exact pair; a transform only names input and
-        // output sets, so each drawn input-to-output pairing is derived.
-        certainty: flow.flowKind === 'mapping' ? 'confirmed' : 'inferred',
+        flowKind: allMapping ? 'mapping' : allTransform ? 'transform' : undefined,
+        via: vias.join(' + '),
+        flows: flow.flows.map((entry) => ({ flowKind: entry.flowKind, via: entry.via })),
+        certainty: allMapping ? 'confirmed' : 'inferred',
         cardinality: '',
         cardinalityCanonical: null,
         status: null,
@@ -471,7 +676,7 @@ export function buildErdGraph(
     };
   });
 
-  return { nodes, edges: [...relationshipEdges, ...flowEdges], skippedFlowReferences };
+  return { nodes, edges: [...relationshipEdges, ...flowEdges], skippedFlowReferences, ambiguousFlowReferences };
 }
 
 /** Cardinality filter values; `none` matches edges with no canonical cardinality. */
@@ -506,6 +711,7 @@ export function narrowErdGraphByDataSpace(graph: ErdGraph, dataSpace: string): E
     nodes: graph.nodes.filter((node) => keep.has(node.id)),
     edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
     skippedFlowReferences: graph.skippedFlowReferences,
+    ambiguousFlowReferences: graph.ambiguousFlowReferences,
   };
 }
 
@@ -524,6 +730,7 @@ export function narrowErdGraphByNamePattern(graph: ErdGraph, filter: NamePattern
     nodes: graph.nodes.filter((node) => keep.has(node.id)),
     edges: graph.edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
     skippedFlowReferences: graph.skippedFlowReferences,
+    ambiguousFlowReferences: graph.ambiguousFlowReferences,
   };
 }
 
@@ -557,11 +764,11 @@ export function erdConnectedApiNames(
     addPair(mapping.sourceObject, mapping.targetObject);
   }
   for (const transform of inventory.dataTransforms) {
-    const inputs = (transform.inputs ?? []).filter((name) => !withinApiNames || withinApiNames.has(key(name)));
-    const outputs = (transform.outputs ?? []).filter((name) => !withinApiNames || withinApiNames.has(key(name)));
-    if (inputs.length === 0 || outputs.length === 0) continue;
-    for (const input of inputs) connected.add(key(input));
-    for (const output of outputs) connected.add(key(output));
+    // Same pairing rule as the drawn graph: an ambiguous transform draws
+    // no edge, so it cannot make its inputs/outputs "connected" here.
+    for (const [input, output] of transformFlowPairs(transform).pairs) {
+      addPair(input, output);
+    }
   }
   return connected;
 }
@@ -622,11 +829,16 @@ export function erdDisplayNodes(
   nodes: ErdObjectNode[],
   related: ReadonlySet<string>,
   search: string,
+  traceNodeIds?: ReadonlySet<string> | null,
 ): ErdObjectNode[] {
-  return nodes.map((node) => {
-    const dimmed = search.trim().length > 0 && !nodeMatchesSearch(node, search);
-    const relatedFlag = related.has(node.id);
+  const traceActive = traceNodeIds != null;
+  let changed = false;
+  const mapped = nodes.map((node) => {
+    const searchDimmed = search.trim().length > 0 && !nodeMatchesSearch(node, search);
+    const dimmed = searchDimmed || (traceActive && !traceNodeIds.has(node.id));
+    const relatedFlag = related.has(node.id) || (traceActive && traceNodeIds.has(node.id));
     if (node.data.dimmed === dimmed && node.data.related === relatedFlag) return node;
+    changed = true;
     return {
       ...node,
       data: {
@@ -636,28 +848,42 @@ export function erdDisplayNodes(
       },
     };
   });
+  // Array identity matters as much as element identity: returning the
+  // input array lets React Flow skip its store sync entirely when only
+  // page chrome (the detail panel) re-rendered.
+  return changed ? mapped : nodes;
 }
 
 export function erdDisplayEdges(
   edges: ErdRelationshipEdge[],
   nodeById: ReadonlyMap<string, ErdObjectNode>,
-  options: { selectedNodeId: string | null; selectedEdgeId: string | null; search: string },
+  options: {
+    selectedNodeId: string | null;
+    selectedEdgeId: string | null;
+    search: string;
+    traceEdgeIds?: ReadonlySet<string> | null;
+  },
 ): ErdRelationshipEdge[] {
-  const { selectedNodeId, selectedEdgeId, search } = options;
-  return edges.map((edge) => {
+  const { selectedNodeId, selectedEdgeId, search, traceEdgeIds } = options;
+  const traceActive = traceEdgeIds != null;
+  let changed = false;
+  const mapped = edges.map((edge) => {
     const highlighted = selectedEdgeId === edge.id
-      || Boolean(selectedNodeId && (edge.source === selectedNodeId || edge.target === selectedNodeId));
+      || Boolean(selectedNodeId && (edge.source === selectedNodeId || edge.target === selectedNodeId))
+      || (traceActive && traceEdgeIds.has(edge.id));
     const sourceNode = nodeById.get(edge.source);
     const targetNode = nodeById.get(edge.target);
-    const dimmed = search.trim().length > 0
+    const searchDimmed = search.trim().length > 0
       && (!sourceNode || !nodeMatchesSearch(sourceNode, search))
       && (!targetNode || !nodeMatchesSearch(targetNode, search));
+    const dimmed = searchDimmed || (traceActive && !traceEdgeIds.has(edge.id));
     const zIndex = highlighted ? 10 : 0;
     const opacity = dimmed ? 0.16 : 1;
     const strokeWidth = highlighted ? 2.4 : 1.8;
     if (edge.zIndex === zIndex && edge.style?.opacity === opacity && edge.style?.strokeWidth === strokeWidth) {
       return edge;
     }
+    changed = true;
     return {
       ...edge,
       zIndex,
@@ -668,6 +894,7 @@ export function erdDisplayEdges(
       },
     };
   });
+  return changed ? mapped : edges;
 }
 
 export function nodeMatchesSearch(node: ErdObjectNode, query: string): boolean {
@@ -692,4 +919,73 @@ export function relatedNodeIds(edge: ErdRelationshipEdge | undefined, selectedNo
   if (edge.source === selectedNodeId) return new Set([edge.target]);
   if (edge.target === selectedNodeId) return new Set([edge.source]);
   return new Set<string>();
+}
+
+export type ErdTraceMode = 'off' | 'full' | 'upstream' | 'downstream';
+
+export interface ErdTraceHighlight {
+  nodeIds: ReadonlySet<string>;
+  edgeIds: ReadonlySet<string>;
+}
+
+const EMPTY_TRACE: ErdTraceHighlight = { nodeIds: new Set<string>(), edgeIds: new Set<string>() };
+
+/**
+ * Path highlight over the drawn edges, mirroring the Lineage trace modes:
+ * downstream follows edge direction from the anchor, upstream reverses
+ * it, full takes the anchor's whole connected component. The anchor is
+ * the selected edge's ends or the selected node; with no anchor (or mode
+ * off) there is no highlight and nothing is dimmed.
+ */
+export function erdTraceHighlight(
+  edges: readonly ErdRelationshipEdge[],
+  mode: ErdTraceMode,
+  selectedNodeId: string | null,
+  selectedEdgeId: string | null,
+): ErdTraceHighlight {
+  if (mode === 'off') return EMPTY_TRACE;
+  const anchorEdge = selectedEdgeId ? edges.find((edge) => edge.id === selectedEdgeId) : undefined;
+  const anchors = anchorEdge
+    ? [anchorEdge.source, anchorEdge.target]
+    : selectedNodeId
+      ? [selectedNodeId]
+      : [];
+  if (anchors.length === 0) return EMPTY_TRACE;
+
+  const forward = new Map<string, ErdRelationshipEdge[]>();
+  const reverse = new Map<string, ErdRelationshipEdge[]>();
+  for (const edge of edges) {
+    const outList = forward.get(edge.source) ?? [];
+    outList.push(edge);
+    forward.set(edge.source, outList);
+    const inList = reverse.get(edge.target) ?? [];
+    inList.push(edge);
+    reverse.set(edge.target, inList);
+  }
+
+  const nodeIds = new Set<string>(anchors);
+  const edgeIds = new Set<string>();
+  const visit = (adjacency: Map<string, ErdRelationshipEdge[]>, nextOf: (edge: ErdRelationshipEdge) => string) => {
+    const queue = [...anchors];
+    for (let index = 0; index < queue.length; index += 1) {
+      const current = queue[index]!;
+      for (const edge of adjacency.get(current) ?? []) {
+        edgeIds.add(edge.id);
+        const next = nextOf(edge);
+        if (!nodeIds.has(next)) {
+          nodeIds.add(next);
+          queue.push(next);
+        }
+      }
+    }
+  };
+  if (mode === 'downstream' || mode === 'full') visit(forward, (edge) => edge.target);
+  if (mode === 'upstream' || mode === 'full') visit(reverse, (edge) => edge.source);
+  if (mode === 'full') {
+    // Every edge inside the component is part of the full path view.
+    for (const edge of edges) {
+      if (nodeIds.has(edge.source) && nodeIds.has(edge.target)) edgeIds.add(edge.id);
+    }
+  }
+  return { nodeIds, edgeIds };
 }

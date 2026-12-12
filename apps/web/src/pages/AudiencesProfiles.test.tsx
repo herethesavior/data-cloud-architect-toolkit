@@ -8,6 +8,7 @@ import { api } from '../lib/api.ts';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
+import { loadDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import { AudiencesProfiles } from './AudiencesProfiles.tsx';
 
 const context = createWorkspaceContext('live', {
@@ -55,6 +56,7 @@ describe('Audiences & Profiles page', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    localStorage.clear();
     window.history.replaceState(null, '', '/');
   });
 
@@ -150,5 +152,45 @@ describe('Audiences & Profiles page', () => {
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByText('Order Alert Action')).toBeInTheDocument();
     expect(onFocusHandled).toHaveBeenCalled();
+  });
+
+  it('carries one Data Space choice across tabs', async () => {
+    renderPage();
+    const segments = await screen.findByRole('table', { name: 'Segments results' });
+    const salesSegment = demoInventory.segments.find((segment) => segment.dataSpace === 'sales_space')!;
+    const defaultSegment = demoInventory.segments.find((segment) => segment.dataSpace === 'default')!;
+
+    fireEvent.change(screen.getByLabelText('Filter by data space'), { target: { value: 'sales_space' } });
+    expect(loadDataSpacePreference(context.contextId)).toBe('sales_space');
+    expect(within(segments).getByText(salesSegment.displayName ?? salesSegment.apiName)).toBeInTheDocument();
+    expect(within(segments).queryByText(defaultSegment.displayName ?? defaultSegment.apiName)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Activations' }));
+    const activations = await screen.findByRole('table', { name: 'Activations results' });
+    const salesActivation = demoInventory.activations.find((activation) => activation.dataSpaceName === 'sales_space')!;
+    const defaultActivation = demoInventory.activations.find((activation) => activation.dataSpaceName === 'default')!;
+    expect(screen.getByLabelText('Filter by data space')).toHaveValue('sales_space');
+    expect(within(activations).getByText(salesActivation.name ?? salesActivation.developerName!)).toBeInTheDocument();
+    expect(within(activations).queryByText(defaultActivation.name ?? defaultActivation.developerName!)).not.toBeInTheDocument();
+  });
+
+  it('filters Data Action Targets by the spaces of the actions that use them', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Segments results' });
+    fireEvent.click(screen.getByRole('button', { name: 'Data actions' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Action Targets' }));
+    const table = await screen.findByRole('table', { name: 'Data Action Targets results' });
+
+    // Email_Send_Target is named by the default-space demo action;
+    // Webhook_Target is named by none, so any chosen space hides it.
+    fireEvent.change(screen.getByLabelText('Filter by data space'), { target: { value: 'default' } });
+    expect(within(table).getByText('Email Send Target')).toBeInTheDocument();
+    expect(within(table).queryByText('Webhook Relay')).not.toBeInTheDocument();
+
+    fireEvent.click(within(table).getByText('Email Send Target'));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Data space')).toBeInTheDocument();
+    expect(within(drawer).getByText('default')).toBeInTheDocument();
+    expect(within(drawer).getByText('Derived from the data actions that use this target')).toBeInTheDocument();
   });
 });

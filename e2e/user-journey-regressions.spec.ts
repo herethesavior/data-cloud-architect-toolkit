@@ -105,6 +105,124 @@ test('dictionary CSV exports the visible fields, not the whole inventory', async
   fs.unlinkSync(file);
 });
 
+test('one Data Space choice carries across explorers and survives reload', async ({ page }) => {
+  await mockDemo(page);
+  await page.goto('/dlos');
+  await expect(page.locator('h1')).toHaveText('DLO Explorer');
+  await expect(page.getByLabel('Filter by data space')).toHaveValue('all');
+  await page.getByLabel('Filter by data space').selectOption('sales_space');
+  // Only sales_space DLOs remain: the default-space Account DLO is gone.
+  // (Scoped to the desktop table: the hidden mobile cards duplicate names.)
+  await expect(page.locator('main').getByText('Account_DLO__dll')).toHaveCount(0);
+  await expect(page.getByRole('table').getByText('Order_DLO__dll')).toBeVisible();
+
+  // The same choice, untouched, filters pages that never had the control.
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Mapping Explorer' }).click();
+  await expect(page.locator('h1')).toHaveText('Mapping Explorer');
+  await expect(page.getByLabel('Filter by data space')).toHaveValue('sales_space');
+  // Only mappings whose target DMO (or source DLO) is in sales_space remain.
+  const dmoSpace = new Map(demoInventory.dmos.map((dmo) => [dmo.apiName.toLowerCase(), dmo.dataSpace]));
+  const dloSpace = new Map(demoInventory.dlos.map((dlo) => [dlo.apiName.toLowerCase(), dlo.dataSpace]));
+  const spaceOf = (mapping: (typeof demoInventory.mappings)[number]) =>
+    dmoSpace.get(mapping.targetObject.toLowerCase()) ?? dloSpace.get(mapping.sourceObject.toLowerCase()) ?? null;
+  const salesMappings = demoInventory.mappings.filter((mapping) => spaceOf(mapping) === 'sales_space');
+  const defaultMapping = demoInventory.mappings.find((mapping) => spaceOf(mapping) === 'default')!;
+  await expect(page.getByText(`${salesMappings.length} of ${demoInventory.mappings.length} mappings`)).toBeVisible();
+  await expect(page.locator('main').getByText(defaultMapping.apiName!)).toHaveCount(0);
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Dictionary' }).click();
+  await expect(page.locator('h1')).toHaveText('Data Dictionary');
+  await expect(page.getByLabel('Filter by data space')).toHaveValue('sales_space');
+  await expect(page.locator('main').getByText('Account_DLO__dll')).toHaveCount(0);
+
+  // Persisted for this workspace: a reload keeps it, All data spaces clears it.
+  await page.reload();
+  await expect(page.locator('h1')).toHaveText('Data Dictionary');
+  await expect(page.getByLabel('Filter by data space')).toHaveValue('sales_space');
+  await page.getByLabel('Filter by data space').selectOption('all');
+  await expect(page.getByRole('table').getByText('Account_DLO__dll').first()).toBeVisible();
+});
+
+test('data space cards keep one height and chip paging does not shift the grid', async ({ page }) => {
+  // Nine spaces with deliberately uneven linked-object counts, one long
+  // label, and one long description: every card must render the same
+  // height, and paging one card's linked-object chips must not move any
+  // other card or change the document height.
+  const counts = [12, 3, 7, 0, 9, 1, 5, 2, 11];
+  const inventory = structuredClone(demoInventory);
+  inventory.dataSpaces = counts.map((_, index) => ({
+    ...demoInventory.dataSpaces[0]!,
+    id: `space-${index}`,
+    apiName: `space_${index}`,
+    label: index === 4 ? 'A considerably longer data space label for the finance domain' : `Space ${index}`,
+    description: index === 4
+      ? 'A very long description that keeps going well past two lines so the card header grows taller than its neighbours.'
+      : `Description for space ${index} with a normal amount of text.`,
+    isDefault: index === 0,
+  }));
+  inventory.dlos = counts.flatMap((count, space) =>
+    Array.from({ length: count }, (_, j) => ({
+      ...structuredClone(demoInventory.dlos[0]!),
+      apiName: `Space${space}_DLO_${j}__dll`,
+      label: `Space ${space} DLO ${j} with a fairly long label`,
+      dataSpace: `space_${space}`,
+    })));
+  inventory.dmos = counts.flatMap((count, space) =>
+    Array.from({ length: Math.ceil(count / 2) }, (_, j) => ({
+      ...structuredClone(demoInventory.dmos[0]!),
+      apiName: `Space${space}_DMO_${j}__dlm`,
+      label: `Space ${space} DMO ${j}`,
+      dataSpace: `space_${space}`,
+    })));
+  await page.route('**/api/session', (route: Route) =>
+    route.fulfill({ json: { token: 'e2e-token', mode: 'demo' } }));
+  await page.route('**/api/mode', (route: Route) =>
+    route.fulfill({ json: { mode: 'demo' } }));
+  await page.route('**/api/health', (route: Route) =>
+    route.fulfill({
+      json: {
+        status: 'ok', mode: 'demo', version: '0.1.0', time: '2026-01-01T00:00:00.000Z',
+        cli: { installed: true, version: '2.116.6' }, compatibility: createApiVersionStatus(),
+      },
+    }));
+  await page.route('**/api/orgs**', (route: Route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/orgs')) return route.fulfill({ json: demoOrgs });
+    return route.fulfill({ json: { sessionId: 'spaces-session', snapshot: inventory } });
+  });
+
+  const geometry = () => page.evaluate(() => {
+    const cards = [...document.querySelectorAll('main section.panel')];
+    const base = cards[0]!.getBoundingClientRect().top;
+    return {
+      heights: cards.map((card) => Math.round(card.getBoundingClientRect().height)),
+      relTops: cards.map((card) => Math.round(card.getBoundingClientRect().top - base)),
+      docHeight: document.documentElement.scrollHeight,
+    };
+  });
+
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.goto('/data-spaces');
+  await expect(page.locator('main section.panel')).toHaveCount(9);
+  const before = await geometry();
+  expect(Math.max(...before.heights) - Math.min(...before.heights)).toBeLessThanOrEqual(2);
+
+  const firstCard = page.locator('main section.panel').first();
+  await firstCard.getByRole('button', { name: 'Next page' }).click();
+  await firstCard.getByRole('button', { name: 'Next page' }).click();
+  await page.waitForTimeout(300);
+  const after = await geometry();
+  expect(Math.max(...after.heights) - Math.min(...after.heights)).toBeLessThanOrEqual(2);
+  expect(after.relTops).toEqual(before.relTops);
+  expect(after.docHeight).toBe(before.docHeight);
+
+  // The same uniform height holds stacked at phone width.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.waitForTimeout(300);
+  const mobile = await geometry();
+  expect(Math.max(...mobile.heights) - Math.min(...mobile.heights)).toBeLessThanOrEqual(2);
+});
+
 test('palette data-space result lands on its Data Spaces card', async ({ page }) => {
   await mockDemo(page);
   await page.goto('/');

@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { DataMapping } from '@dcat/core';
 import {
   downloadTextFile,
@@ -8,6 +8,15 @@ import {
 } from '@dcat/exporters';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, sameName } from '../lib/inventory.ts';
+import {
+  canonicalDataSpace,
+  dataSpaceOptions,
+  mappingDataSpace,
+  matchesDataSpace,
+  spaceByObjectApiName,
+  useDataSpacePreference,
+} from '../lib/dataSpaceFilter.ts';
+import { DataSpaceFilter } from '../components/DataSpaceFilter.tsx';
 import {
   familiesForFocusKind,
   focusFamilyPending,
@@ -63,8 +72,25 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
   onFocusObject?: (target: FocusObject) => void;
 }) {
   const query = useInventory(context);
+  const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
+  // Per-snapshot endpoint space maps: a mapping's Data Space is derived
+  // from its target DMO (fetched per DMO), falling back to its source DLO.
+  const mappingData = useMemo(() => {
+    if (!query.data) return null;
+    const snapshot = query.data;
+    const dmoSpaces = spaceByObjectApiName(snapshot.dmos);
+    const dloSpaces = spaceByObjectApiName(snapshot.dlos);
+    const spaceOf = (mapping: DataMapping) => mappingDataSpace(mapping, dmoSpaces, dloSpaces);
+    return {
+      dmoSpaces,
+      dloSpaces,
+      spaceOf,
+      options: dataSpaceOptions(snapshot, snapshot.mappings.map(spaceOf)),
+    };
+  // Keyed on the consumed family arrays (see ObjectExplorer).
+  }, [query.data?.dlos, query.data?.dmos, query.data?.mappings, query.data?.dataSpaces]);
   const [message, setMessage] = useState('');
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -83,13 +109,14 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
       setFocusedKey(key);
       setExpanded((current) => new Set(current).add(key));
       setSearch('');
+      setStoredSpace(null);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
       // Settled snapshot without the mapping: say so instead of landing silently.
       setMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, query.isSuccess, query.data]);
+  }, [focusObject, query.isSuccess, query.data, setStoredSpace]);
 
   // Retry until the focused row actually renders: the focus effect above
   // clears the search urgently, but the list filters with the deferred
@@ -106,12 +133,23 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
   return (
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => {
+        const useMemoized = inventory === query.data && mappingData !== null;
+        const dmoSpaces = useMemoized ? mappingData.dmoSpaces : spaceByObjectApiName(inventory.dmos);
+        const dloSpaces = useMemoized ? mappingData.dloSpaces : spaceByObjectApiName(inventory.dlos);
+        const spaceOfMapping = (mapping: DataMapping) =>
+          (useMemoized ? mappingData.spaceOf(mapping) : mappingDataSpace(mapping, dmoSpaces, dloSpaces));
+        const spaceOptions = useMemoized
+          ? mappingData.options
+          : dataSpaceOptions(inventory, inventory.mappings.map((mapping) => mappingDataSpace(mapping, dmoSpaces, dloSpaces)));
+        const activeSpace = canonicalDataSpace(spaceOptions, storedSpace);
+        const hasFilters = deferredSearch.trim() !== '' || activeSpace !== null;
         const mappings = filterByQuery(inventory.mappings, deferredSearch, (mapping) => [
           mapping.apiName ?? '',
           mapping.sourceObject,
           mapping.targetObject,
+          spaceOfMapping(mapping) ?? '',
           ...mapping.fieldMappings.flatMap((field) => [field.sourceField, field.targetField, field.transformation ?? '']),
-        ]);
+        ]).filter((mapping) => matchesDataSpace(spaceOfMapping(mapping), activeSpace));
 
         const download = (format: keyof typeof formatLabels, contents: string, extension: string, mimeType: string) => {
           downloadTextFile(`dcat-mappings-${inventory.org.alias}.${extension}`, contents, mimeType);
@@ -125,13 +163,14 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
             description: 'Visible mappings and field mappings',
             icon: 'route',
             onSelect: () => download('csv', exportCsvTable(
-              ['Mapping', 'Source object', 'Target object', 'Source field', 'Target field', 'Transformation'],
+              ['Mapping', 'Source object', 'Target object', 'Data space', 'Source field', 'Target field', 'Transformation'],
               mappings.flatMap((mapping) => {
                 const fields = mapping.fieldMappings.length > 0 ? mapping.fieldMappings : [null];
                 return fields.map((field) => [
                   mapping.apiName,
                   mapping.sourceObject,
                   mapping.targetObject,
+                  spaceOfMapping(mapping),
                   field?.sourceField,
                   field?.targetField,
                   field?.transformation,
@@ -190,6 +229,7 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
                   <div className="w-full sm:w-72">
                     <SearchField value={search} onChange={setSearch} placeholder="Search mappings or fields" label="Search mappings" />
                   </div>
+                  <DataSpaceFilter options={spaceOptions} value={activeSpace} onChange={setStoredSpace} className="w-full sm:w-44" />
                   {freshness}
                   <ExportMenu items={exportItems} />
                 </>
@@ -203,12 +243,19 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
                 title={isFamilyLoading(inventory, 'mappings') ? 'Mappings are still loading' : 'No mappings found'}
                 description={isFamilyLoading(inventory, 'mappings')
                   ? 'Matching results will appear here as batches arrive.'
-                  : deferredSearch.trim() !== ''
-                    ? 'No mappings match that search.'
+                  : hasFilters
+                    ? 'No mappings match the current search and filters.'
                     : 'This org returned no mappings.'}
                 icon="route"
-                action={deferredSearch.trim() !== '' && !isFamilyLoading(inventory, 'mappings')
-                  ? <Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>
+                action={hasFilters && !isFamilyLoading(inventory, 'mappings')
+                  ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => { setSearch(''); setStoredSpace(null); }}
+                    >
+                      Clear search and filters
+                    </Button>
+                  )
                   : undefined}
               />
             ) : (
@@ -233,7 +280,10 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
                             <Badge tone="neutral">Mapping</Badge>
                             {isFocused ? <Badge tone="brand">Opened from link</Badge> : null}
                           </div>
-                          <span className="mono truncate text-ink-faint">{mapping.apiName ?? 'unnamed mapping'}</span>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="mono truncate text-ink-faint">{mapping.apiName ?? 'unnamed mapping'}</span>
+                            {spaceOfMapping(mapping) ? <span className="mono shrink-0 text-xs text-ink-soft">{spaceOfMapping(mapping)}</span> : null}
+                          </span>
                         </div>
 
                         <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">

@@ -16,6 +16,36 @@ by release train rather than by individual unpublished versions.
 
 ### Added
 
+- ERD Explorer fixes: duplicate connectors collapsed (confirmed
+  relationships win over inferred duplicates of the same pair and join
+  field; mapping/transform flows aggregate into one connector per pair
+  listing every carrying flow in its detail), transform flow pairs drawn
+  only where known (visual-definition paths or single-input/single-output
+  hops — ambiguous multi-input/multi-output transforms are counted under
+  the canvas instead of inventing cartesian edges, so medallion chains
+  read as one arrow per hop), object-type switches re-run the layout
+  instead of mixing two dagre coordinate systems (the overlapping-nodes
+  bug), display arrays keep identity across drags and selections and the
+  minimap rests while dragging, and Trace modes (Off / Full path /
+  Upstream / Downstream, persisted) highlight paths from the selection
+  like Lineage (#124).
+- Shared Data Space filter: one per-org Data Space choice (persisted in
+  this browser per workspace) now filters every inventory explorer — DLO,
+  DMO, Mapping (space derived from the target DMO, falling back to the
+  source DLO), Data Stream, Data Transform, all Audiences & Profiles tabs
+  (Data Action Targets, which carry no space in the API, derive theirs
+  from the data actions that use them and say so in their drawer), Data
+  Dictionary, the ERD toolbar, and Data Lineage (its older per-page
+  preference is retired rather than migrated, so a cleared choice can
+  never resurrect). Lists hide rows with no
+  recorded space while a space is chosen; the graphs keep them visible.
+  Following a link to a specific item clears the choice so the item is
+  never hidden, the Dashboard stays org-wide, and the Data Spaces
+  catalogue itself is unfiltered by design (#124).
+- Data Spaces cards now render at one uniform height: clamped titles and
+  descriptions, a fixed-height linked-objects viewport with reserved
+  pagination space, and equal grid rows, so paging linked objects (or
+  changing pages) never shifts the layout (#124).
 - ERD and Lineage draw-all graphs are measurably smoother: dagre layout
   uses the fast tight-tree ranker above the existing soft limits (measured
   ~6.5x faster on wide synthetic graphs with a near-identical bounding

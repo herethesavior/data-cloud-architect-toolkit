@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { InventorySnapshot } from '@dcat/core';
 import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
@@ -8,6 +8,7 @@ import { api } from '../lib/api.ts';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import { useTransformDetailPrefetch } from '../lib/useTransforms.ts';
 import { createWorkspaceContext } from '../lib/workspace.ts';
+import { loadDataSpacePreference, saveDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import { DataTransformExplorer } from './DataTransformExplorer.tsx';
 
 const context = createWorkspaceContext('live', {
@@ -52,6 +53,7 @@ describe('Data Transform Explorer detail warming', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    localStorage.clear();
   });
 
   it('shows Data Transform Details progress beside the transform count while warming', async () => {
@@ -63,5 +65,23 @@ describe('Data Transform Explorer detail warming', () => {
     expect(screen.getByText(
       new RegExp(`Data Transform Details 0/${inventory.dataTransforms.length} loaded`),
     )).toBeInTheDocument();
+  });
+
+  it('filters transforms by the shared Data Space choice and persists changes', async () => {
+    const inventory = structuredClone(demoInventory);
+    const salesTransform = inventory.dataTransforms.find((transform) => transform.dataSpace === 'sales_space')!;
+    const defaultTransform = inventory.dataTransforms.find((transform) => transform.dataSpace === 'default')!;
+    saveDataSpacePreference(context.contextId, 'sales_space');
+    renderExplorer(inventory);
+
+    const table = await screen.findByRole('table', { name: 'Data Transform Explorer results' });
+    expect(screen.getByLabelText('Filter by data space')).toHaveValue('sales_space');
+    expect(within(table).getByText(salesTransform.apiName)).toBeInTheDocument();
+    expect(within(table).getAllByText('sales_space').length).toBeGreaterThan(0);
+    expect(within(table).queryByText(defaultTransform.apiName)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter by data space'), { target: { value: 'all' } });
+    expect(loadDataSpacePreference(context.contextId)).toBeNull();
+    expect(within(table).getByText(defaultTransform.apiName)).toBeInTheDocument();
   });
 });
