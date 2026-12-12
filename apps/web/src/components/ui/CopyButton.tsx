@@ -8,10 +8,11 @@ interface CopyButtonProps {
   label: string;
   icon?: IconName;
   className?: string;
+  disabled?: boolean;
 }
 
 /** Copies metadata only; the app never has credentials or session material to copy. */
-export function CopyButton({ value, label, icon = 'copy', className = '' }: CopyButtonProps) {
+export function CopyButton({ value, label, icon = 'copy', className = '', disabled = false }: CopyButtonProps) {
   const [state, setState] = useState<'idle' | 'copied' | 'error'>('idle');
   const timerRef = useRef<number | null>(null);
 
@@ -51,6 +52,7 @@ export function CopyButton({ value, label, icon = 'copy', className = '' }: Copy
     <>
       <Button
         variant="quiet"
+        disabled={disabled}
         onClick={() => void copy()}
         aria-label={currentLabel}
         className={`px-2 py-1 text-xs ${className}`}

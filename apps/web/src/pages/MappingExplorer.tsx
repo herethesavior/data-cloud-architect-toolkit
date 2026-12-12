@@ -91,10 +91,17 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
     }
   }, [focusObject, query.isSuccess, query.data]);
 
+  // Retry until the focused row actually renders: the focus effect above
+  // clears the search urgently, but the list filters with the deferred
+  // value, so the row may only appear a render later.
+  const scrolledForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!focusedKey) return;
-    document.querySelector('[data-focused="true"]')?.scrollIntoView?.({ block: 'center' });
-  }, [focusedKey]);
+    if (!focusedKey || scrolledForRef.current === focusedKey) return;
+    const element = document.querySelector('[data-focused="true"]');
+    if (!element) return;
+    element.scrollIntoView?.({ block: 'center' });
+    scrolledForRef.current = focusedKey;
+  }, [focusedKey, deferredSearch]);
 
   return (
     <InventoryBoundary query={query} context={context}>

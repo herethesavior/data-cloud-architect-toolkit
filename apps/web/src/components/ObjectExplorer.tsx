@@ -151,7 +151,9 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         mapping.targetObject.trim().toLowerCase(),
       ])),
     };
-  }, [query.data, isDlo]);
+    // Keyed on the consumed family arrays: snapshot merges preserve array
+    // identity for untouched families, so unrelated batches don't rebuild.
+  }, [query.data?.dlos, query.data?.dmos, query.data?.mappings, isDlo]);
   const title = isDlo ? 'DLO Explorer' : 'DMO Explorer';
   const description = isDlo
     ? 'Search Data Lake Objects and inspect the fields ingested into Data 360.'
@@ -180,7 +182,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
         const activeSpace = spaces.some((option) => sameName(option, space)) ? space : 'all';
         const hasFilters = deferredSearch.trim() !== '' || activeSpace !== 'all';
         const filtered = (useMemoized
-          ? filterByQuery(objects, deferredSearch, (object) => [explorerData.haystacks.get(object) ?? ''])
+          ? filterByQuery(objects, deferredSearch, (object) => [explorerData.haystacks.get(object) ?? objectSummary(object).toLowerCase()])
           : filterByQuery(objects, deferredSearch, (object) => [objectSummary(object)])
         ).filter(
           (object) => activeSpace === 'all' || sameName(object.dataSpace, activeSpace),

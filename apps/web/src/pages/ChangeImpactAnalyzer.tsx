@@ -469,14 +469,26 @@ function AnalyzerView({
     return [...list, value];
   };
 
+  // Filter-state derivations read the deferred query (the one the analysis
+  // actually used) so counts, the empty-state branch, and exports can
+  // never disagree with each other mid-typing; while the deferred value
+  // lags the input, export/copy actions are disabled instead of acting on
+  // the previous query.
+  const searchPending = deferredResultQuery !== resultQuery;
   const hasActiveFilters = Boolean(
     confidences.length < ALL_CONFIDENCES.length
     || groupFilter.length < GROUP_ORDER.length
     || (exactOnly && selected?.kind === 'field')
     || dataSpace
     || maxHops !== null
-    || resultQuery.trim(),
+    || deferredResultQuery.trim(),
   );
+
+  const hiddenGroupLabels = analysis
+    ? GROUP_ORDER
+      .filter((group) => (scopeCounts?.byGroup[group] ?? 0) === 0 && !groupFilter.includes(group))
+      .map((group) => IMPACT_GROUP_LABELS[group])
+    : [];
 
   const clearFilters = () => {
     updateParams({
@@ -563,7 +575,7 @@ function AnalyzerView({
         actions={(
           <>
             {freshness}
-            <ExportMenu items={exportItems} disabled={!analysis} />
+            <ExportMenu items={exportItems} disabled={!analysis || searchPending} />
           </>
         )}
         meta={selected && analysis ? (
@@ -723,7 +735,7 @@ function AnalyzerView({
                     <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{analysis.directCount}</dd>
                   </div>
                   <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
-                    <dt className="text-xs text-ink-soft">{depth === 'direct' ? 'Items reviewed' : 'All reviewed paths'}</dt>
+                    <dt className="text-xs text-ink-soft">{depth === 'direct' ? 'Items reviewed' : maxHops !== null ? 'Paths within hop cap' : 'All reviewed paths'}</dt>
                     <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{analysis.totalCount}</dd>
                   </div>
                   <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
@@ -759,8 +771,8 @@ function AnalyzerView({
                     Shareable link:{' '}
                     <span className="mono break-all">{targetUrl(params)}</span>
                   </p>
-                  <CopyButton value={`${window.location.origin}${targetUrl(params)}`} label="Copy link" />
-                  <CopyButton value={copySummaryText} label="Copy summary" />
+                  <CopyButton value={`${window.location.origin}${targetUrl(params)}`} label="Copy link" disabled={searchPending} />
+                  <CopyButton value={copySummaryText} label="Copy summary" disabled={searchPending} />
                 </div>
               </Panel>
 
@@ -776,7 +788,8 @@ function AnalyzerView({
                 </ul>
               </Panel>
 
-              <Panel id="impact-filters" tabIndex={-1} className="space-y-3">
+              <Panel id="impact-filters" tabIndex={-1} aria-busy={searchPending || undefined} className="space-y-3">
+                <span id="impact-chip-hint" className="sr-only">At least one must remain selected.</span>
                 <SectionHeading
                   title="Filter and order results"
                   description={`${analysis.totalCount} item${analysis.totalCount === 1 ? '' : 's'} in view — exports use this same view.`}
@@ -842,11 +855,15 @@ function AnalyzerView({
                       <button
                         key={confidence}
                         type="button"
-                        disabled={soleActive}
+                        aria-disabled={soleActive || undefined}
+                        aria-describedby={soleActive ? 'impact-chip-hint' : undefined}
                         title={soleActive ? 'At least one grounding must remain selected' : undefined}
-                        className={`btn-quiet px-2.5 text-xs disabled:opacity-40 ${active ? 'text-brand' : ''}`}
+                        className={`btn-quiet px-2.5 text-xs ${soleActive ? 'opacity-40' : ''} ${active ? 'text-brand' : ''}`}
                         aria-pressed={active}
-                        onClick={() => updateParams({ confidences: toggleInList(confidences, confidence) })}
+                        onClick={() => {
+                          if (soleActive) return;
+                          updateParams({ confidences: toggleInList(confidences, confidence) });
+                        }}
                       >
                         {IMPACT_CONFIDENCE_LABELS[confidence]} ({scopeCounts?.byConfidence[confidence] ?? 0})
                       </button>
@@ -879,16 +896,25 @@ function AnalyzerView({
                       <button
                         key={group}
                         type="button"
-                        disabled={soleActive}
+                        aria-disabled={soleActive || undefined}
+                        aria-describedby={soleActive ? 'impact-chip-hint' : undefined}
                         title={soleActive ? 'At least one group must remain selected' : undefined}
-                        className={`btn-quiet px-2.5 text-xs disabled:opacity-40 ${active ? 'text-brand' : ''}`}
+                        className={`btn-quiet px-2.5 text-xs ${soleActive ? 'opacity-40' : ''} ${active ? 'text-brand' : ''}`}
                         aria-pressed={active}
-                        onClick={() => updateParams({ groups: toggleInList(groupFilter, group) })}
+                        onClick={() => {
+                          if (soleActive) return;
+                          updateParams({ groups: toggleInList(groupFilter, group) });
+                        }}
                       >
                         {IMPACT_GROUP_LABELS[group]} ({count})
                       </button>
                     );
                   })}
+                  {hiddenGroupLabels.length > 0 ? (
+                    <span className="sr-only">
+                      Groups with no items in this scope are hidden: {hiddenGroupLabels.join(', ')}.
+                    </span>
+                  ) : null}
                 </div>
                 <p className="text-xs text-ink-faint">
                   Data Space and path length bound the traversal; the other filters narrow this list.
