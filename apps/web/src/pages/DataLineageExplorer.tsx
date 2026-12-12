@@ -798,7 +798,7 @@ function DataLineageExplorerView({
       <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
       <div ref={canvasRef} className="lineage-fullscreen-shell">
-      <Panel padded={false} aria-label="Lineage filters and view controls" className="mb-3 p-3 sm:p-4">
+      <Panel padded={false} aria-label="Lineage filters and view controls" className="graph-control-panel mb-3 p-3">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
         <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
           <label htmlFor="lineage-search" className="label-xs mb-1.5 block">Find a step</label>
@@ -852,7 +852,7 @@ function DataLineageExplorerView({
         />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      <div className="graph-controls-row mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
         <ConnectedOnlyToggle
           id="lineage-connected-only"
           checked={connectedOnly}
@@ -941,7 +941,7 @@ function DataLineageExplorerView({
       </div>
       </Panel>
 
-      <p className={`mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+      <p className={`graph-status-line mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
         {search
           ? showLineageGuard
             ? (searchMatches === 0
@@ -958,7 +958,7 @@ function DataLineageExplorerView({
           shifted the canvas by its full height (measured 44px in the guard
           state); truncating the text (full text in the title) keeps the
           row one line at any width. */}
-      <div className={`mb-2 flex min-h-4 items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}`}>
+      <div className={`graph-status-line mb-2 flex min-h-4 items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}`}>
         <p role="status" title={hiddenKinds.length > 0 ? `${hiddenKindsSummary} Exports always contain the full graph.` : undefined} className="min-w-0 flex-1 truncate">
           {hiddenKinds.length > 0 ? hiddenKindsSummary : null}
         </p>

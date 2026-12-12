@@ -97,7 +97,7 @@ export function NamePatternFilterControl({
     : 'text-ink-faint';
 
   const field = (
-    <div className="flex h-9 w-full min-w-0 items-stretch overflow-hidden rounded-lg border border-line-strong bg-surface focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20">
+    <div className="name-pattern-field flex h-9 w-full min-w-0 items-stretch overflow-hidden rounded-lg border border-line-strong bg-surface focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20">
       <select
         aria-label="Name match"
         className="h-full w-36 shrink-0 cursor-pointer border-r border-line bg-transparent pr-7 pl-2.5 text-xs text-ink outline-none"
@@ -192,7 +192,7 @@ export function NamePatternFilterControl({
           and pattern-adjacent toggles sit at its right edge with their
           text spans truncating, so activating toggles can never grow the
           strip or move anything below it. */}
-      <div className="flex min-h-9 min-w-0 basis-full flex-nowrap items-center gap-x-3 border-t border-line pt-2.5">
+      <div className="name-pattern-status-strip flex min-h-8 min-w-0 basis-full flex-nowrap items-center gap-x-3 border-t border-line pt-2">
         <p title={statusText} className={`min-w-0 flex-1 truncate text-xs ${statusTone}`}>
           {statusText}
         </p>

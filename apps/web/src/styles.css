@@ -1127,6 +1127,79 @@ html[data-theme='dark'] .dcat-mark {
   }
 }
 
+/* Graph fullscreen density. Unlayered on purpose: these rules must beat the
+   Tailwind utilities on the same elements (utility heights/paddings), which
+   a layered rule cannot. The canvas is flex-1 inside a fixed-height shell,
+   so reclaiming chrome height here grows the diagram instead of shifting
+   page content. Structure is untouched — only spacing shrinks — and the
+   reserved invisible status lines collapse because nothing below them can
+   shift in fullscreen. Touch pointers keep the taller controls: the
+   height/padding reductions apply under pointer:fine only. */
+.erd-fullscreen-shell:fullscreen,
+.lineage-fullscreen-shell:fullscreen {
+  padding: 0.5rem;
+}
+
+.erd-fullscreen-shell:fullscreen .graph-control-panel,
+.lineage-fullscreen-shell:fullscreen .graph-control-panel {
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.erd-fullscreen-shell:fullscreen .graph-controls-row,
+.lineage-fullscreen-shell:fullscreen .graph-controls-row {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.erd-fullscreen-shell:fullscreen .graph-control-panel .label-xs,
+.lineage-fullscreen-shell:fullscreen .graph-control-panel .label-xs {
+  margin-bottom: 0.25rem;
+}
+
+.erd-fullscreen-shell:fullscreen .graph-status-line,
+.lineage-fullscreen-shell:fullscreen .graph-status-line {
+  margin-bottom: 0.375rem;
+}
+
+.erd-fullscreen-shell:fullscreen .graph-status-line.invisible,
+.lineage-fullscreen-shell:fullscreen .graph-status-line.invisible {
+  display: none;
+}
+
+.erd-fullscreen-shell:fullscreen .name-pattern-status-strip,
+.lineage-fullscreen-shell:fullscreen .name-pattern-status-strip {
+  min-height: 1.75rem;
+  padding-top: 0.375rem;
+}
+
+@media (pointer: fine) {
+  .erd-fullscreen-shell:fullscreen .graph-control-panel .input,
+  .lineage-fullscreen-shell:fullscreen .graph-control-panel .input,
+  .erd-fullscreen-shell:fullscreen .name-pattern-field,
+  .lineage-fullscreen-shell:fullscreen .name-pattern-field {
+    height: 2rem;
+  }
+
+  .erd-fullscreen-shell:fullscreen .graph-control-panel .btn-quiet,
+  .erd-fullscreen-shell:fullscreen .graph-control-panel .btn-secondary,
+  .lineage-fullscreen-shell:fullscreen .graph-control-panel .btn-quiet,
+  .lineage-fullscreen-shell:fullscreen .graph-control-panel .btn-secondary {
+    min-height: 2rem;
+    padding-block: 0.25rem;
+  }
+
+  .erd-fullscreen-shell:fullscreen .graph-controls-row [role='group'],
+  .lineage-fullscreen-shell:fullscreen .graph-controls-row [role='group'] {
+    padding: 0.125rem;
+  }
+
+  .erd-fullscreen-shell:fullscreen .graph-controls-row [role='group'] > button,
+  .lineage-fullscreen-shell:fullscreen .graph-controls-row [role='group'] > button {
+    padding-block: 0.25rem;
+  }
+}
+
 /* About page: one content model, rendered as a readable story or as slides.
    Every color comes from a theme role so both light and dark themes stay consistent. */
 @layer components {
