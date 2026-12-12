@@ -42,6 +42,10 @@ by release train rather than by individual unpublished versions.
   Following a link to a specific item clears the choice so the item is
   never hidden, the Dashboard stays org-wide, and the Data Spaces
   catalogue itself is unfiltered by design (#124).
+- Data Spaces cards now render at one uniform height: clamped titles and
+  descriptions, a fixed-height linked-objects viewport with reserved
+  pagination space, and equal grid rows, so paging linked objects (or
+  changing pages) never shifts the layout (#124).
 - ERD and Lineage draw-all graphs are measurably smoother: dagre layout
   uses the fast tight-tree ranker above the existing soft limits (measured
   ~6.5x faster on wide synthetic graphs with a near-identical bounding
