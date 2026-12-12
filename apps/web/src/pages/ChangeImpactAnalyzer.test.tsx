@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { InventorySnapshot } from '@dcat/core';
 import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
@@ -177,11 +177,27 @@ describe('ChangeImpactAnalyzer', () => {
     expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
   });
 
-  it('keeps a deep-linked target while the snapshot is still incomplete', async () => {
+  it('keeps a deep-linked target while the snapshot is still loading', async () => {
     window.history.replaceState(null, '', '/change-impact?target=object:missing:Nope');
     const incomplete = structuredClone(demoInventory);
-    const capability = incomplete.capabilities.find((entry) => entry.family === 'mappings');
-    if (capability) capability.status = 'error';
+    incomplete.progress = {
+      sessionId: 'session-1',
+      generation: 'generation-1',
+      state: 'running',
+      loaded: 4,
+      total: null,
+      families: [{
+        family: 'mappings',
+        status: 'not-started',
+        loaded: 0,
+        total: null,
+        pagesFetched: 0,
+        hasMore: true,
+        error: null,
+        errorStatus: null,
+      }],
+      message: 'Loading metadata in small batches.',
+    };
     renderAnalyzer(incomplete);
 
     expect(await screen.findByRole('heading', { name: 'Change Impact Analyzer' })).toBeInTheDocument();
@@ -196,5 +212,201 @@ describe('ChangeImpactAnalyzer', () => {
     expect(screen.getByText(/Review impact before you change it/i)).toBeInTheDocument();
     await screen.findByLabelText('Impact targets');
     expect(window.location.search).not.toContain('target=');
+  });
+
+  it('honors deep-linked grounding filters and toggles them in the URL', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dmo:Account_DMO__dlm&direction=downstream&depth=all&conf=source');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    expect(window.location.search).toContain('conf=source');
+    expect(screen.getByRole('button', { name: /Named in metadata/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /Derived by DCAT/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /Missing reference/ })).toHaveAttribute('aria-pressed', 'false');
+    // The filter actually removes derived items from the rendered list.
+    expect(screen.queryAllByText('Derived by DCAT')).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Derived by DCAT/ }));
+    expect(screen.getByRole('button', { name: /Derived by DCAT/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.location.search).toContain('conf=source%2Cderived');
+    expect(await screen.findAllByText('Derived by DCAT')).not.toHaveLength(0);
+  });
+
+  it('filters by review group and clears every filter back to defaults', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct&groups=mappings');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Mappings to review' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Objects affected' })).not.toBeInTheDocument();
+    expect(window.location.search).toContain('groups=mappings');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('heading', { name: 'Objects affected' })).toBeInTheDocument();
+    expect(window.location.search).not.toContain('groups=');
+    expect(window.location.search).not.toContain('conf=');
+
+    // Chips toggle a group out of the included set, and back on again: the
+    // chip count comes from the traversal scope, so an excluded group stays
+    // toggleable instead of disabling itself at zero.
+    fireEvent.click(screen.getByRole('button', { name: /Objects affected \(\d+\)/ }));
+    expect(screen.queryByRole('heading', { name: 'Objects affected' })).not.toBeInTheDocument();
+    expect(window.location.search).toContain('groups=');
+    expect(window.location.search).not.toContain('objects');
+    fireEvent.click(screen.getByRole('button', { name: /Objects affected \(\d+\)/ }));
+    expect(screen.getByRole('heading', { name: 'Objects affected' })).toBeInTheDocument();
+  });
+
+  it('limits a field target to exact links and keeps the chain evidence', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=field:dlo:Account_DLO__dll:Industry&direction=downstream&depth=all');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    expect(screen.getAllByText(/Object-level link; field continuity/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Update the exact field link/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exact field links only' }));
+    expect(screen.getByRole('button', { name: 'Exact field links only' })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.location.search).toContain('exact=1');
+    expect(screen.queryByText(/Object-level link; field continuity/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Industry → Industry/).length).toBeGreaterThan(0);
+  });
+
+  it('caps all-paths traversal from the path-length control', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dmo:Account_DMO__dlm&direction=downstream&depth=all');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    const longestPathStat = () => screen.getByText('Longest path').parentElement;
+    expect(longestPathStat()).toHaveTextContent('3 hops');
+
+    fireEvent.change(screen.getByLabelText('Path length'), { target: { value: '2' } });
+    expect(window.location.search).toContain('hops=2');
+    // The rendered longest path is capped, not just the URL/select state
+    // (the "Up to 2 hops" option label exists regardless of wiring).
+    expect(longestPathStat()).toHaveTextContent('2 hops');
+    expect(longestPathStat()).not.toHaveTextContent('3 hops');
+  });
+
+  it('searches within results and offers a clear-filters reset when nothing matches', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=all');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search impact results'), { target: { value: 'Legacy Account Sync' } });
+    expect(screen.getByRole('heading', { name: 'Transforms to review' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Mappings to review' })).not.toBeInTheDocument();
+    // The search is a shareable filter, synced to the URL without history spam.
+    expect(window.location.search).toContain('q=Legacy+Account+Sync');
+
+    fireEvent.change(screen.getByLabelText('Search impact results'), { target: { value: 'zzz-no-match' } });
+    expect(await screen.findByText('No items match the current filters')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all items' }));
+    expect(await screen.findByRole('heading', { name: 'Transforms to review' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Search impact results')).toHaveValue('');
+  });
+
+  it('collapses and expands a result group', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct');
+    renderAnalyzer();
+    expect(await screen.findByText('Account_MAP__dlm')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Mappings to review' }));
+    expect(screen.queryByText('Account_MAP__dlm')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Mappings to review' }));
+    expect(await screen.findByText('Account_MAP__dlm')).toBeInTheDocument();
+  });
+
+  it('filters the target picker by kind', async () => {
+    renderAnalyzer();
+    const targetList = await screen.findByLabelText('Impact targets');
+    expect(within(targetList).getByText('Account DLO')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Fields \(\d+\)/ }));
+    expect(within(targetList).queryByText('Account DLO')).not.toBeInTheDocument();
+    expect(within(targetList).getAllByRole('button').length).toBeGreaterThan(0);
+  });
+
+  it('names the incomplete families in the partial-snapshot banner', async () => {
+    const incomplete = structuredClone(demoInventory);
+    incomplete.capabilities.find((entry) => entry.family === 'segments')!.status = 'error';
+    renderAnalyzer(incomplete);
+    expect(await screen.findByText(/Unavailable or still loading:/)).toBeInTheDocument();
+    expect(screen.getByText('segments')).toBeInTheDocument();
+  });
+
+  it('disables export until a target is selected, then offers report formats', async () => {
+    renderAnalyzer();
+    expect(await screen.findByRole('heading', { name: 'Change Impact Analyzer' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Export/ })).toBeDisabled();
+
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct');
+    // Re-render through a fresh mount to pick up the deep link.
+    cleanup();
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Export/ }));
+    expect(await screen.findByRole('menuitem', { name: /Markdown report/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /CSV/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /JSON/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Plain text/ })).toBeInTheDocument();
+  });
+
+  it('copies a plain-text impact summary for a change ticket', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    window.history.replaceState(null, '', '/change-impact?target=field:dlo:Account_DLO__dll:Industry&direction=downstream&depth=direct');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy summary' }));
+    expect(await screen.findByText('Copied to clipboard')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Change impact: Industry'));
+    expect(writeText.mock.calls[0]![0]).toContain('Industry → Industry');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    const copiedLink = writeText.mock.calls[1]![0] as string;
+    expect(copiedLink).toContain('/change-impact?');
+    expect(copiedLink).toContain('target=field%3Adlo%3AAccount_DLO__dll%3AIndustry');
+    expect(copiedLink).toContain('direction=downstream');
+  });
+
+  it('restores URL filters on Back navigation', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All paths' }));
+    expect(screen.getByRole('button', { name: 'All paths' })).toHaveAttribute('aria-pressed', 'true');
+
+    window.history.back();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'All paths' })).toHaveAttribute('aria-pressed', 'false');
+    });
+    expect(screen.getByRole('button', { name: '1 hop' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('writes data-space and sort selects to the URL', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dmo:Account_DMO__dlm&direction=downstream&depth=all&space=default');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    expect(screen.getByLabelText('Data Space')).toHaveValue('default');
+
+    fireEvent.change(screen.getByLabelText('Data Space'), { target: { value: '' } });
+    expect(window.location.search).not.toContain('space=');
+
+    fireEvent.change(screen.getByLabelText('Order'), { target: { value: 'hop' } });
+    expect(window.location.search).toContain('sort=hop');
+    expect(screen.getByLabelText('Order')).toHaveValue('hop');
+  });
+
+  it('coerces invalid and duplicated URL params to canonical values on mount', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=all&hops=0&conf=source&conf=derived');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.location.search).toContain('hops=1');
+    });
+    expect(window.location.search).not.toContain('conf=source&conf=derived');
+    expect(window.location.search).toContain('conf=source');
   });
 });

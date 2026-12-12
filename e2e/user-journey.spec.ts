@@ -80,8 +80,8 @@ test('user journey: every page loads, links resolve, palette search works', asyn
 
   // Change impact on a DMO shows audience/action groups.
   await page.goto('/change-impact?target=dmo:Account_DMO__dlm&direction=downstream&depth=all');
-  await expect(page.getByText('Audiences to review')).toBeVisible();
-  await expect(page.getByText('Actions to review')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Audiences to review' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Actions to review' })).toBeVisible();
 
   // Settings opt-out toggle exists and persists.
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Settings & Diagnostics' }).click();

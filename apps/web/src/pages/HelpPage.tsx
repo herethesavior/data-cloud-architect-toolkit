@@ -410,7 +410,7 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
       },
       {
         term: 'Change Impact Analyzer',
-        definition: 'A review of upstream and downstream dependencies for one selected DLO, DMO, field, or relationship. Choose 1 hop or all paths, see hop counts, and read labels that separate Named in metadata, Derived by DCAT, inferred, and missing results.',
+        definition: 'A review of upstream and downstream dependencies for one selected DLO, DMO, field, or relationship. Choose 1 hop or all paths (optionally capped at a maximum hop count), filter by grounding, review group, data space, and exact field links, and read labels that separate Named in metadata, Derived by DCAT, inferred, and missing results. Every item shows its full step-by-step path, a Before you change checklist summarizes what to clear, and the visible result can be exported as Markdown, CSV, JSON, or plain text. Filters live in the URL, so a copied link reopens the same review.',
       },
     ],
   },

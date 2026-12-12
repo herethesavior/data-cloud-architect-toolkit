@@ -11,7 +11,7 @@ function cardinalityCell(raw: string | null | undefined): string {
   return normalized.raw ? `Unrecognised (raw: ${normalized.raw})` : 'Not provided';
 }
 
-function mdCell(value: string | number | boolean | null | undefined): string {
+export function mdCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
   // Backslash first: escaping only the pipe turns a literal `\|` into an
   // escaped backslash plus a real column delimiter. CR is a line ending too,
@@ -20,10 +20,15 @@ function mdCell(value: string | number | boolean | null | undefined): string {
     .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
     .replace(/\r\n|\r|\n/g, ' ')
-    .replace(/</g, '&lt;');
+    .replace(/</g, '&lt;')
+    // Brackets/backticks would let org-controlled labels inject Markdown
+    // links, images, or code spans into exported reports.
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/`/g, '\\`');
 }
 
-function mdTable(headers: string[], rows: (string | number | boolean | null | undefined)[][]): string {
+export function mdTable(headers: string[], rows: (string | number | boolean | null | undefined)[][]): string {
   const divider = headers.map(() => '---').join(' | ');
   return [
     `| ${headers.join(' | ')} |`,

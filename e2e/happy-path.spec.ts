@@ -2465,6 +2465,32 @@ test('Change Impact Analyzer shows grounded impact for a deep-linked target and 
   await expect(page.getByRole('button', { name: 'All paths' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(/depth=all/);
   await expect(page.getByRole('link', { name: /Open in Data Lineage Explorer/i }).first()).toBeVisible();
+
+  // Review checklist and result filters are part of the same grounded view.
+  await expect(page.getByRole('heading', { name: 'Before you change' })).toBeVisible();
+  await expect(page.getByText(/Update the exact field link/)).toBeVisible();
+  await page.getByRole('button', { name: 'Exact field links only' }).click();
+  await expect(page).toHaveURL(/exact=1/);
+  await expect(page.getByText(/Object-level link; field continuity/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Exact field links only' }).click();
+  expect(page.url()).not.toContain('exact=1');
+  await expect(page.getByText(/Object-level link; field continuity/).first()).toBeVisible();
+  await page.getByLabel('Path length').selectOption('2');
+  await expect(page).toHaveURL(/hops=2/);
+
+  // The Markdown export carries the filtered analysis to a real download.
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('menuitem', { name: /Markdown report/ }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toContain('dcat-impact-');
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk as string));
+  const contents = Buffer.concat(chunks).toString('utf8');
+  expect(contents).toContain('# Change impact');
+  expect(contents).toContain('Industry → Industry');
+  await expect(page.getByText('Markdown export downloaded.')).toBeVisible();
 });
 
 test('Change Impact cross-links open the exact item in its family', async ({ page }) => {

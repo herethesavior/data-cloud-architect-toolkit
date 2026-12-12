@@ -16,6 +16,17 @@ by release train rather than by individual unpublished versions.
 
 ### Added
 
+- Change Impact Analyzer upgrade: results can be filtered by grounding,
+  review group, data space, exact field links, and a shareable `q` search;
+  all-paths traversal can be capped at a maximum hop count; results order
+  by group, nearest first, name, or grounding; groups collapse; and the
+  visible view exports as a Markdown report, CSV, JSON, or plain text (with
+  copy-link/copy-summary for change tickets). A "Before you change"
+  checklist summarizes exact links, direct impact, inferred links, and gaps
+  to clear, and every filter lives in the URL so a copied link reopens the
+  same review. The analyzer engine (`analyzeImpact`) gained the matching
+  options plus a count summary (including pre-filter scope counts) and
+  `impactSnapshotSettled`.
 - Lineage large-graph guard and a shared API-name pattern filter for ERD +
   Lineage (#102).
 - Colorized bridge and local-connector terminal logs for scanning: dimmed
@@ -26,6 +37,19 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Change Impact items now carry their full step-by-step evidence chain
+  (previously only the final step survived, so multi-hop results could not
+  show how they were reached), gaps inherit the closest reach across both
+  directional walks instead of always reading downstream/1-hop, gap items
+  on an isolated target anchor at hop 0 instead of being dropped, exports
+  disclose the active filters instead of claiming "no dependencies" when
+  filters excluded every item, plain-text exports flatten newlines so
+  org-controlled labels cannot forge report lines, and Markdown exports
+  escape link/image syntax. Snapshot completeness now also covers the
+  insights/audiences/profile/action families the analysis depends on, the
+  partial-snapshot banner names the unavailable families, and in-flight
+  progress on the excluded data-spaces family no longer blocks
+  completeness.
 - ERD and Data Lineage filter bars rebuilt as one grouped panel each. The
   API-name pattern control previously sat in the same wrapping toolbar row
   as every neighbouring control, with its Clear button, status sentence, and
