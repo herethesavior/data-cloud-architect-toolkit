@@ -258,7 +258,7 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                 <strong>Review before sharing.</strong> Exported metadata can reveal internal architecture and naming conventions. It contains no customer records.
               </p>
             </Panel>
-            <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
+            {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {rows.length === 0 ? (
               <EmptyState

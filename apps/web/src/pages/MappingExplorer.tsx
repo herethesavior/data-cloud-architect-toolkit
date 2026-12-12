@@ -188,7 +188,7 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
               }
               meta={<Badge tone="brand">{shownFamilyCountLabel(inventory, 'mappings', mappings.length, inventory.mappings.length, 'mappings')}</Badge>}
             />
-            <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
+            {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {mappings.length === 0 ? (
               <EmptyState

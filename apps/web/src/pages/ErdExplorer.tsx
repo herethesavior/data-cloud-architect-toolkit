@@ -783,7 +783,7 @@ function ErdExplorerView({
         }
       />
 
-      <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
+      {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
       <div ref={canvasRef} className="erd-fullscreen-shell">
       <Panel padded={false} aria-label="ERD filters and view controls" className="graph-control-panel mb-3 p-3">
@@ -964,7 +964,7 @@ function ErdExplorerView({
       </div>
       </Panel>
 
-      <p className={`graph-status-line mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+      <p className={`graph-status-line mb-2 min-h-[1.34em] text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
         {searchStatusText}
       </p>
       {/* In full screen the visible line collapses (display:none), which can

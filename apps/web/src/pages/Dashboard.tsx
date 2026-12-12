@@ -196,7 +196,6 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
         return (
           <div className="space-y-6">
             <ExportNotice mode={mode} className="" />
-            <p className={`text-xs text-ink-soft min-h-4${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
             <section className="panel hero-glow overflow-hidden">
               <div className="p-5 sm:p-6 lg:p-7">
                 <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] xl:gap-10">
@@ -227,7 +226,12 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                       </Button>
                       <ExportMenu items={exportItems} />
                     </div>
-                    <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-faint">
+                    {/* Export feedback lives with the Export action it reports on,
+                        not in a reserved line above the hero: that line plus the
+                        stack gaps around it put 40px of dead space between the
+                        page top (and any live-mode notice) and the hero. */}
+                    <p className={`mt-3 min-h-[1.34em] text-xs text-ink-soft${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
+                    <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-faint">
                       <span>Read-only metadata</span>
                       <span aria-hidden="true">·</span>
                       <span>No credentials in the browser</span>

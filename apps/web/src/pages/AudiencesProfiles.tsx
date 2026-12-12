@@ -420,7 +420,7 @@ function FamilyTab<T>(props: {
         <Badge tone="brand">{shownFamilyCountLabel(props.inventory, props.family, visible.length, props.items.length, props.label.toLowerCase())}</Badge>
         <div className="ml-auto"><ExportMenu items={exportItems} /></div>
       </div>
-      <p className={`mb-3 text-xs text-ink-soft min-h-4${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
+      {exportMessage ? <p className="mb-3 text-xs text-ink-soft" role="status">{exportMessage}</p> : null}
       <FamilyNotice inventory={props.inventory} family={props.family} label={props.label} />
       <SummaryStrip
         items={props.items.length}
@@ -636,7 +636,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
               description="Audience, profile, insight, and data-action definitions in this org — definitions only, never the people or records behind them."
               actions={<>{freshness}</>}
             />
-            <p className={`mb-4 text-xs text-ink-soft min-h-4${focusMessage ? '' : ' invisible'}`} role="status">{focusMessage}</p>
+            {focusMessage ? <p className="mb-4 text-xs text-ink-soft" role="status">{focusMessage}</p> : null}
 
             <div className="mb-4 inline-flex flex-wrap gap-1 rounded-lg border border-line bg-surface-alt p-1" role="group" aria-label="Audience page group">
               {TAB_GROUPS.map((tabGroup) => (
