@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ColumnSortControls, DataTable } from './DataTable.tsx';
@@ -265,6 +265,32 @@ describe('DataTable', () => {
     // Desktop header buttons drive the same controlled state.
     await userEvent.click(within(screen.getByRole('columnheader', { name: 'Count' })).getByRole('button'));
     expect(screen.getByRole('columnheader', { name: 'Count' })).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('does not re-sort on unrelated re-renders with the same rows and sort', () => {
+    const sortValue = vi.fn((row: Row) => row.name);
+    const manyRows = Array.from({ length: 60 }, (_, index) => ({ name: `Row ${index}`, count: index }));
+    const makeColumns = () => [
+      { key: 'name', header: 'Name', render: (row: Row) => row.name, sortValue },
+    ];
+    const sort: DataTableSortState = { key: 'name', direction: 'asc' };
+    const { rerender } = render(
+      <DataTable columns={makeColumns()} rows={manyRows} getRowKey={(row) => row.name} ariaLabel="Memo rows" sort={sort} onSortChange={() => undefined} />,
+    );
+    const callsAfterMount = sortValue.mock.calls.length;
+    expect(callsAfterMount).toBeGreaterThan(0);
+
+    // Same rows identity and sort, fresh columns array: no re-sort.
+    rerender(
+      <DataTable columns={makeColumns()} rows={manyRows} getRowKey={(row) => row.name} ariaLabel="Memo rows" sort={sort} onSortChange={() => undefined} />,
+    );
+    expect(sortValue.mock.calls.length).toBe(callsAfterMount);
+
+    // A new rows array re-sorts.
+    rerender(
+      <DataTable columns={makeColumns()} rows={[...manyRows]} getRowKey={(row) => row.name} ariaLabel="Memo rows" sort={sort} onSortChange={() => undefined} />,
+    );
+    expect(sortValue.mock.calls.length).toBeGreaterThan(callsAfterMount);
   });
 
   it('leaves columns without a sort key as plain headers', () => {

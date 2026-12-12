@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PaginationControls, paginate, usePagination, useRowSetResetSignal } from './Pagination.tsx';
 
@@ -98,13 +98,21 @@ export function DataTable<T>({
   const sort = controlledSort !== undefined ? controlledSort : internalSort;
   const setSort = onSortChange ?? setInternalSort;
   const sortColumn = sort ? columns.find((column) => column.key === sort.key) : undefined;
-  const orderedRows = sort && sortColumn?.sortValue
+  const sortKey = sort?.key;
+  const sortDirection = sort?.direction;
+  const sortValueOf = sortColumn?.sortValue;
+  // Sorting tens of thousands of rows must not rerun on unrelated parent
+  // renders (search keystrokes, messages). Keyed on the rows identity and
+  // the sort identity only: callers recreate the columns array per render,
+  // but the sortValue functions are equivalent across those recreations.
+  const orderedRows = useMemo(() => (sortKey && sortDirection && sortValueOf
     ? [...rows].sort((left, right) => compareValues(
-        sortColumn.sortValue!(left),
-        sortColumn.sortValue!(right),
-        sort.direction,
+        sortValueOf(left),
+        sortValueOf(right),
+        sortDirection,
       ))
-    : rows;
+    : rows), // eslint-disable-line react-hooks/exhaustive-deps -- sortValueOf identity is intentionally excluded: callers recreate column closures per render with equivalent logic.
+    [rows, sortKey, sortDirection]);
   const defaultResetSignal = useRowSetResetSignal(rows[0] ? getRowKey(rows[0]) : '', rows.length);
   const rowsSignature = defaultResetSignal;
   const { page, totalPages, goPrevious, goNext } = usePagination(

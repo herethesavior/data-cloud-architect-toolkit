@@ -121,7 +121,10 @@ describe('ChangeImpactAnalyzer', () => {
     fireEvent.click(accountButton);
 
     expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
-    expect(screen.getByText('All reviewed paths')).toBeInTheDocument();
+    // At direct depth the total stat is labelled by what it counts; it
+    // only becomes "All reviewed paths" in all-paths mode (asserted in
+    // the deep-linked field test below).
+    expect(screen.getByText('Items reviewed')).toBeInTheDocument();
     expect(screen.getByText('Downstream / Upstream')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Downstream' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '1 hop' })).toHaveAttribute('aria-pressed', 'true');

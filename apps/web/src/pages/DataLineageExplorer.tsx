@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -52,6 +52,8 @@ import {
   exceedsLineageSoftLimit,
   filterLineageGraphToConnected,
   getLineagePositions,
+  lineageDisplayEdges,
+  lineageDisplayNodes,
   lineageMinimapNodeColor,
   lineageNodeMatchesSearch,
   narrowLineageGraphByNamePattern,
@@ -431,36 +433,15 @@ function DataLineageExplorerView({
     [selectedNodeId, traceMode, visibleGraph],
   );
 
-  const displayNodes = useMemo<LineageFlowNode[]>(() => nodes.map((node) => ({
-    ...node,
-    data: {
-      ...node.data,
-      dimmed: (search.trim().length > 0 && !lineageNodeMatchesSearch(node, search))
-        || Boolean(trace && !trace.nodes.has(node.id)),
-      onPath: Boolean(trace?.nodes.has(node.id)),
-    },
-  })), [nodes, search, trace]);
+  const displayNodes = useMemo<LineageFlowNode[]>(
+    () => lineageDisplayNodes(nodes, search, trace),
+    [nodes, search, trace],
+  );
 
-  const displayEdges = useMemo<LineageFlowEdge[]>(() => edges.map((edge) => {
-    const source = nodeById.get(edge.source);
-    const target = nodeById.get(edge.target);
-    const highlighted = selectedEdgeId === edge.id
-      || Boolean(trace?.edges.has(edge.id))
-      || Boolean(selectedNodeId && (edge.source === selectedNodeId || edge.target === selectedNodeId));
-    const dimmed = (search.trim().length > 0
-      && (!source || !lineageNodeMatchesSearch(source, search))
-      && (!target || !lineageNodeMatchesSearch(target, search)))
-      || Boolean(trace && !trace.edges.has(edge.id));
-    return {
-      ...edge,
-      zIndex: highlighted ? 10 : 0,
-      style: {
-        ...edge.style,
-        opacity: dimmed ? 0.14 : 1,
-        strokeWidth: highlighted ? 2.4 : 1.8,
-      },
-    };
-  }), [edges, nodeById, search, selectedEdgeId, selectedNodeId, trace]);
+  const displayEdges = useMemo<LineageFlowEdge[]>(
+    () => lineageDisplayEdges(edges, nodeById, { selectedNodeId, selectedEdgeId, search, trace }),
+    [edges, nodeById, search, selectedEdgeId, selectedNodeId, trace],
+  );
 
   const activeConfidence: LineageConfidence | 'all' = confidences.length === ALL_LINEAGE_CONFIDENCES.length
     ? 'all'
@@ -485,6 +466,21 @@ function DataLineageExplorerView({
     // otherwise the highlight changes somewhere off-canvas.
     void flow.fitView({ nodes: [{ id: edge.source }, { id: edge.target }], padding: 0.35, maxZoom: 1.1, duration: 300 });
   }, [edges, flow, setEdges, setNodes]);
+
+  const handleNodeClick = useCallback((_: ReactMouseEvent, node: LineageFlowNode) => {
+    setSelectedNodeId(node.id);
+    setSelectedEdgeId(null);
+  }, []);
+  const handleEdgeClick = useCallback((_: ReactMouseEvent, edge: LineageFlowEdge) => {
+    focusEdge(edge.id);
+  }, [focusEdge]);
+  const handlePaneClick = useCallback(() => {
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+  }, []);
+  const handleMinimapNodeClick = useCallback((_: ReactMouseEvent, node: LineageFlowNode) => {
+    focusNode(node.id);
+  }, [focusNode]);
 
   const pendingFocusRef = useRef<{ kind: 'lineage-node' | 'lineage-edge'; id: string } | null>(null);
   const focusHandledRef = useRef(onFocusHandled);
@@ -1108,15 +1104,9 @@ function DataLineageExplorerView({
               multiSelectionKeyCode={null}
               proOptions={{ hideAttribution: false }}
               ariaLabelConfig={ariaLabelConfig}
-              onNodeClick={(_, node) => {
-                setSelectedNodeId(node.id);
-                setSelectedEdgeId(null);
-              }}
-              onEdgeClick={(_, edge) => focusEdge(edge.id)}
-              onPaneClick={() => {
-                setSelectedNodeId(null);
-                setSelectedEdgeId(null);
-              }}
+              onNodeClick={handleNodeClick}
+              onEdgeClick={handleEdgeClick}
+              onPaneClick={handlePaneClick}
               onSelectionChange={handleSelectionChange}
               onNodeDragStop={handleNodeDragStop}
               onMoveEnd={handleMoveEnd}
@@ -1136,7 +1126,7 @@ function DataLineageExplorerView({
                   maskColor="var(--color-minimap-mask)"
                   maskStrokeColor="var(--color-line-strong)"
                   maskStrokeWidth={2}
-                  onNodeClick={(_, node) => focusNode(node.id)}
+                  onNodeClick={handleMinimapNodeClick}
                 />
               ) : null}
               <FlowPanel position="bottom-left" className="lineage-legend">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { DataTransform, InventorySnapshot, RetrievalStatus, TransformRun } from '@dcat/core';
 import { downloadTextFile, exportCsvTable, exportInventoryJson, exportInventoryMarkdown } from '@dcat/exporters';
 import { EmptyState, ErrorState, LoadingState } from '../components/DataStates.tsx';
@@ -446,6 +446,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
   const query = useInventory(context);
   const transformDetails = useTransformPrefetchProgress(context?.contextId ?? null);
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [type, setType] = useState('all');
   const [selectedApiName, setSelectedApiName] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState('');
@@ -470,7 +471,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => {
         const capability = findCapability(inventory, 'data-transforms');
-        const transforms = filterByQuery(inventory.dataTransforms, search, (transform) => [
+        const transforms = filterByQuery(inventory.dataTransforms, deferredSearch, (transform) => [
           transform.label ?? '',
           transform.apiName,
           transform.status ?? '',
@@ -479,7 +480,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
           transform.description ?? '',
           transform.dataSpace ?? '',
         ]).filter((transform) => type === 'all' || transform.type?.toLowerCase() === type);
-        const hasFilters = search.trim() !== '' || type !== 'all';
+        const hasFilters = deferredSearch.trim() !== '' || type !== 'all';
         const selected = inventory.dataTransforms.find((transform) => transform.apiName === selectedApiName) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {

@@ -320,7 +320,11 @@ export function buildErdGraph(
     marginx: 40,
     marginy: 40,
     acyclicer: 'greedy',
-    ranker: 'network-simplex',
+    // Same measured tradeoff as the lineage layout: above the soft limit
+    // (the explicit draw-all path) tight-tree is several times faster on
+    // wide graphs with a near-identical bounding box; at or under the
+    // limit network-simplex keeps the higher-quality layout.
+    ranker: objects.length > ERD_NODE_SOFT_LIMIT ? 'tight-tree' : 'network-simplex',
   });
 
   for (const { kind, object } of objects) {
@@ -605,6 +609,64 @@ export function applyErdPositions(
     const position = positions[node.id];
     if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return node;
     return { ...node, position: { x: position.x, y: position.y } };
+  });
+}
+
+/**
+ * Identity-preserving display mapping: nodes whose dimmed/related flags
+ * did not change keep their object identity, so memoized node components
+ * (and React Flow's own diffing) bail out during drags, pans, and
+ * unrelated page re-renders instead of rebuilding every element.
+ */
+export function erdDisplayNodes(
+  nodes: ErdObjectNode[],
+  related: ReadonlySet<string>,
+  search: string,
+): ErdObjectNode[] {
+  return nodes.map((node) => {
+    const dimmed = search.trim().length > 0 && !nodeMatchesSearch(node, search);
+    const relatedFlag = related.has(node.id);
+    if (node.data.dimmed === dimmed && node.data.related === relatedFlag) return node;
+    return {
+      ...node,
+      data: {
+        ...node.data,
+        dimmed,
+        related: relatedFlag,
+      },
+    };
+  });
+}
+
+export function erdDisplayEdges(
+  edges: ErdRelationshipEdge[],
+  nodeById: ReadonlyMap<string, ErdObjectNode>,
+  options: { selectedNodeId: string | null; selectedEdgeId: string | null; search: string },
+): ErdRelationshipEdge[] {
+  const { selectedNodeId, selectedEdgeId, search } = options;
+  return edges.map((edge) => {
+    const highlighted = selectedEdgeId === edge.id
+      || Boolean(selectedNodeId && (edge.source === selectedNodeId || edge.target === selectedNodeId));
+    const sourceNode = nodeById.get(edge.source);
+    const targetNode = nodeById.get(edge.target);
+    const dimmed = search.trim().length > 0
+      && (!sourceNode || !nodeMatchesSearch(sourceNode, search))
+      && (!targetNode || !nodeMatchesSearch(targetNode, search));
+    const zIndex = highlighted ? 10 : 0;
+    const opacity = dimmed ? 0.16 : 1;
+    const strokeWidth = highlighted ? 2.4 : 1.8;
+    if (edge.zIndex === zIndex && edge.style?.opacity === opacity && edge.style?.strokeWidth === strokeWidth) {
+      return edge;
+    }
+    return {
+      ...edge,
+      zIndex,
+      style: {
+        ...edge.style,
+        opacity,
+        strokeWidth,
+      },
+    };
   });
 }
 

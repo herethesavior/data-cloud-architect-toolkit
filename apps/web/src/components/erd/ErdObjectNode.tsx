@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Handle } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
 import {
@@ -18,7 +19,10 @@ function keyLabel(data: ErdObjectNodeData, apiName: string): string | null {
   return null;
 }
 
-export function ErdObjectNodeComponent({ data, selected }: NodeProps<ErdObjectNode>) {
+// Memoized: at hundreds of nodes, xyflow re-renders the node layer on
+// every store change (drag, selection, search); unchanged nodes must bail
+// out instead of rebuilding their field rows and handles.
+export const ErdObjectNodeComponent = memo(function ErdObjectNodeComponent({ data, selected }: NodeProps<ErdObjectNode>) {
   const targetPosition = erdHandlePosition(data.direction, 'target');
   const sourcePosition = erdHandlePosition(data.direction, 'source');
   const visibleFields = data.fields.slice(0, ERD_MAX_VISIBLE_FIELDS);
@@ -99,4 +103,4 @@ export function ErdObjectNodeComponent({ data, selected }: NodeProps<ErdObjectNo
       </div>
     </div>
   );
-}
+});

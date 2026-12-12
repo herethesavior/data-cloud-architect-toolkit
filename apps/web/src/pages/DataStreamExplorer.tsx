@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { DataStream, InventorySnapshot } from '@dcat/core';
 import { downloadTextFile, exportCsvTable, exportInventoryJson, exportInventoryMarkdown } from '@dcat/exporters';
 import { EmptyState } from '../components/DataStates.tsx';
@@ -271,6 +271,45 @@ function StreamDetail({ stream, inventory, onClose, onFocusObject }: {
 export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFocusObject }: DataStreamExplorerProps) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
+  // Per-snapshot stream indexes: resolving each stream's data space or
+  // target-known status used to linearly scan every DLO per stream (per
+  // keystroke, per row render). Built once per snapshot identity here;
+  // the render prop uses them only for that same snapshot.
+  const streamData = useMemo(() => {
+    if (!query.data) return null;
+    const snapshot = query.data;
+    const spaceByDloName = new Map<string, string | null>();
+    const knownDloNames = new Set<string>();
+    for (const dlo of snapshot.dlos) {
+      const key = dlo.apiName.trim().toLowerCase();
+      knownDloNames.add(key);
+      if (!spaceByDloName.has(key)) spaceByDloName.set(key, dlo.dataSpace ?? null);
+    }
+    const spaceOf = (stream: DataStream): string | null => {
+      const direct = stream.dataSpace?.trim();
+      if (direct) return direct;
+      if (!stream.targetDlo) return null;
+      return spaceByDloName.get(stream.targetDlo.trim().toLowerCase()) ?? null;
+    };
+    const haystacks = new Map<DataStream, string>();
+    for (const stream of snapshot.dataStreams) {
+      haystacks.set(stream, streamSearchValues(snapshot, stream, spaceOf(stream)).join(' ').toLowerCase());
+    }
+    return {
+      spaceOf,
+      haystacks,
+      knownDloNames,
+      statusOptions: [...new Set(
+        snapshot.dataStreams.map((stream) => streamValue(stream.status, 'Status unknown')),
+      )].sort((left, right) => left.localeCompare(right)),
+      spaceOptions: [...new Set(
+        snapshot.dataStreams
+          .map((stream) => spaceOf(stream))
+          .filter((value): value is string => Boolean(value)),
+      )].sort((left, right) => left.localeCompare(right)),
+    };
+  }, [query.data]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [spaceFilter, setSpaceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -297,25 +336,31 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => {
         const capability = findCapability(inventory, 'data-streams');
-        const statusOptions = [...new Set(
+        const useMemoized = inventory === query.data && streamData !== null;
+        const statusOptions = useMemoized ? streamData.statusOptions : [...new Set(
           inventory.dataStreams.map((stream) => streamValue(stream.status, 'Status unknown')),
         )].sort((left, right) => left.localeCompare(right));
-        const spaceOptions = [...new Set(
+        const spaceOptions = useMemoized ? streamData.spaceOptions : [...new Set(
           inventory.dataStreams
             .map((stream) => streamDataSpace(inventory, stream))
             .filter((value): value is string => Boolean(value)),
         )].sort((left, right) => left.localeCompare(right));
+        const spaceOfStream = (stream: DataStream) =>
+          (useMemoized ? streamData.spaceOf(stream) : streamDataSpace(inventory, stream));
+        const targetKnown = (stream: DataStream) => (useMemoized
+          ? Boolean(stream.targetDlo && streamData.knownDloNames.has(stream.targetDlo.trim().toLowerCase()))
+          : streamTargetKnown(inventory, stream));
         // A refresh can remove the selected value; fall back instead of showing a blank select.
         const activeStatusFilter = statusOptions.includes(statusFilter) ? statusFilter : 'all';
         const activeSpaceFilter = spaceOptions.includes(spaceFilter) ? spaceFilter : 'all';
-        const hasFilters = search.trim() !== ''
+        const hasFilters = deferredSearch.trim() !== ''
           || activeStatusFilter !== 'all'
           || activeSpaceFilter !== 'all';
-        const streams = filterByQuery(inventory.dataStreams, search, (stream) =>
-          streamSearchValues(inventory, stream),
+        const streams = filterByQuery(inventory.dataStreams, deferredSearch, (stream) =>
+          useMemoized ? [streamData.haystacks.get(stream) ?? ''] : streamSearchValues(inventory, stream),
         )
           .filter((stream) => activeStatusFilter === 'all' || streamValue(stream.status, 'Status unknown') === activeStatusFilter)
-          .filter((stream) => activeSpaceFilter === 'all' || streamDataSpace(inventory, stream) === activeSpaceFilter);
+          .filter((stream) => activeSpaceFilter === 'all' || spaceOfStream(stream) === activeSpaceFilter);
         const selected = inventory.dataStreams.find((stream) => streamRowKey(stream) === selectedKey) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
@@ -398,7 +443,7 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
             sortValue: (stream) => stream.targetDlo ?? null,
             render: (stream) => (
               <div className="flex min-w-0 flex-col items-start gap-1.5">
-                {onFocusObject && stream.targetDlo && streamTargetKnown(inventory, stream) ? (
+                {onFocusObject && stream.targetDlo && targetKnown(stream) ? (
                   <a
                     href={focusHref('dlos', { kind: 'dlo', apiName: stream.targetDlo })}
                     onClick={(event) => {
@@ -414,8 +459,8 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
                 ) : (
                   <p className="mono break-all text-ink">{streamValue(stream.targetDlo, 'Not named')}</p>
                 )}
-                <Badge tone={streamTargetKnown(inventory, stream) ? 'success' : 'neutral'} dot>
-                  {streamTargetKnown(inventory, stream)
+                <Badge tone={targetKnown(stream) ? 'success' : 'neutral'} dot>
+                  {targetKnown(stream)
                     ? 'Known in inventory'
                     : isFamilyLoading(inventory, 'dlos') ? 'Checking inventory…' : 'Referenced by metadata only'}
                 </Badge>

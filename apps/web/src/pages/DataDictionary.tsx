@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import type { MouseEvent } from 'react';
 import {
   downloadTextFile,
@@ -6,7 +6,7 @@ import {
   exportInventoryJson,
 } from '@dcat/exporters';
 import { isFamilyLoading, shownCountLabel } from '../lib/inventoryDisplay.ts';
-import { buildDictionaryRows, filterByQuery } from '../lib/inventory.ts';
+import { buildDictionaryRows } from '../lib/inventory.ts';
 import { EmptyState } from '../components/DataStates.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
@@ -179,27 +179,56 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
 }) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
+  // Deferred filtering: typing stays responsive while the (potentially
+  // 100k-row) filter catches up as a transition instead of blocking input.
+  const deferredSearch = useDeferredValue(search);
   const [type, setType] = useState<'all' | 'DLO' | 'DMO'>('all');
   const [message, setMessage] = useState('');
   // Lifted so the phone sort controls and the desktop table headers drive
   // one shared sort (the table is hidden on phones, cards on desktop).
   const [sort, setSort] = useState<DataTableSortState | null>(null);
   const columns = makeColumns(onNavigate, onFocusObject);
+  // Build the row set and its lowercase search haystacks once per snapshot
+  // identity, not per render/keystroke. InventoryBoundary passes
+  // query.data itself to the render prop, so this stays in sync with the
+  // inventory the rows below render against.
+  const dictionaryData = useMemo(() => {
+    const rows = query.data ? buildDictionaryRows(query.data) : [];
+    const haystacks = rows.map((row) => [
+      row.objectType,
+      row.objectApiName,
+      row.objectLabel,
+      row.dataSpace,
+      row.field.apiName,
+      row.field.label ?? '',
+      row.field.dataType ?? '',
+      row.field.description ?? '',
+    ].join(' ').toLowerCase());
+    return { rows, haystacks };
+  }, [query.data]);
 
   return (
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => {
-        const allRows = buildDictionaryRows(inventory);
-        const rows = filterByQuery(allRows, search, (row) => [
-          row.objectType,
-          row.objectApiName,
-          row.objectLabel,
-          row.dataSpace,
-          row.field.apiName,
-          row.field.label ?? '',
-          row.field.dataType ?? '',
-          row.field.description ?? '',
-        ]).filter((row) => type === 'all' || row.objectType === type);
+        const useMemoized = inventory === query.data;
+        const allRows = useMemoized ? dictionaryData.rows : buildDictionaryRows(inventory);
+        const haystacks = useMemoized ? dictionaryData.haystacks : null;
+        const terms = deferredSearch.toLowerCase().trim().split(/\s+/).filter(Boolean);
+        const rows = allRows.filter((row, index) => {
+          if (type !== 'all' && row.objectType !== type) return false;
+          if (terms.length === 0) return true;
+          const haystack = haystacks?.[index] ?? [
+            row.objectType,
+            row.objectApiName,
+            row.objectLabel,
+            row.dataSpace,
+            row.field.apiName,
+            row.field.label ?? '',
+            row.field.dataType ?? '',
+            row.field.description ?? '',
+          ].join(' ').toLowerCase();
+          return terms.every((term) => haystack.includes(term));
+        });
 
         const download = (format: ExportFormat) => {
           const output = exportText(inventory, rows, allRows.length, format);
@@ -267,10 +296,10 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                   : 'No fields found'}
                 description={isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
                   ? 'Fields are still loading; this result is not final yet.'
-                  : search.trim() !== '' || type !== 'all'
+                  : deferredSearch.trim() !== '' || type !== 'all'
                     ? 'No fields match the current filters. Try a different search term or object type.'
                     : 'This org returned no DLO or DMO fields.'}
-                action={search.trim() !== '' || type !== 'all'
+                action={deferredSearch.trim() !== '' || type !== 'all'
                   ? (
                     <Button
                       variant="secondary"

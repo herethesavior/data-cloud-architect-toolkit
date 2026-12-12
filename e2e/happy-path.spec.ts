@@ -2453,7 +2453,7 @@ test('Change Impact Analyzer shows grounded impact for a deep-linked target and 
   await expect(page.locator('h1')).toHaveText('Change Impact Analyzer');
   await expect(page.locator('#main-content').getByRole('heading', { name: 'Change Impact Analyzer' })).toBeVisible();
   await expect(page.getByText('Direct dependencies')).toBeVisible();
-  await expect(page.getByText('All reviewed paths')).toBeVisible();
+  await expect(page.getByText('Items reviewed')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Downstream' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '1 hop' })).toHaveAttribute('aria-pressed', 'true');
 
@@ -2464,6 +2464,7 @@ test('Change Impact Analyzer shows grounded impact for a deep-linked target and 
   await page.getByRole('button', { name: 'All paths' }).click();
   await expect(page.getByRole('button', { name: 'All paths' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(/depth=all/);
+  await expect(page.getByText('All reviewed paths')).toBeVisible();
   await expect(page.getByRole('link', { name: /Open in Data Lineage Explorer/i }).first()).toBeVisible();
 
   // Review checklist and result filters are part of the same grounded view.
