@@ -311,7 +311,7 @@ function DataLineageExplorerView({
           className="size-4 accent-brand"
           aria-label="Keep paths between matches"
         />
-        Keep paths between matches
+        Keep paths
       </label>
       {keepPaths && pathStepCount > 0 ? (
         <span className="text-xs text-ink-soft">
@@ -779,24 +779,6 @@ function DataLineageExplorerView({
         description="Trace data from source systems through streams, Data Lake Objects (DLOs), mappings and transforms to the Data Model Objects (DMOs) teams consume — then on through identity resolution, data graphs, actions, insights, segments, and activations. Links come from snapshot metadata; missing references stay visible as gaps."
         actions={
           <>
-            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">
-              {([
-                { value: 'all' as const, label: 'All links' },
-                ...ALL_LINEAGE_CONFIDENCES.map((value) => ({ value, label: confidenceLabels[value] })),
-              ]).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => handleConfidence(option.value)}
-                  aria-pressed={activeConfidence === option.value}
-                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                    activeConfidence === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
             {freshness}
             <ExportMenu items={exportItems} />
           </>
@@ -815,11 +797,15 @@ function DataLineageExplorerView({
       <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
       <div ref={canvasRef} className="lineage-fullscreen-shell">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+      <Panel padded={false} aria-label="Lineage filters and view controls" className="mb-3 p-3 sm:p-4">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
+        <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
+          <label htmlFor="lineage-search" className="label-xs mb-1.5 block">Find a step</label>
+          <div className="relative">
           <input
+            id="lineage-search"
             aria-label="Find a step in the lineage"
-            className="input pr-16"
+            className="input h-9 py-0 pr-16 text-xs"
             list="lineage-step-list"
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={handleSearchKeyDown}
@@ -834,21 +820,23 @@ function DataLineageExplorerView({
               {searchMatches} match{searchMatches === 1 ? '' : 'es'}
             </span>
           ) : null}
+          </div>
         </div>
 
         {fullGraph.dataSpaces.length > 0 ? (
-          <label className="flex items-center gap-2 text-xs text-ink-soft">
-            <span>Data Space</span>
+          <div className="min-w-0 flex-[1_1_13rem] sm:max-w-56">
+            <label htmlFor="lineage-data-space" className="label-xs mb-1.5 block">Data Space</label>
             <select
+              id="lineage-data-space"
               aria-label="Filter lineage by Data Space"
-              className="input w-auto py-1.5 text-xs"
+              className="input h-9 w-full py-0 text-xs"
               onChange={(event) => handleDataSpace(event.target.value)}
               value={activeDataSpace ?? ''}
             >
               <option value="">All spaces</option>
               {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
             </select>
-          </label>
+          </div>
         ) : null}
 
         <NamePatternFilterControl
@@ -860,41 +848,32 @@ function DataLineageExplorerView({
           onEnter={fitDrawnView}
           belowStatus={pathsToggle}
         />
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
         <ConnectedOnlyToggle
           id="lineage-connected-only"
           checked={connectedOnly}
           onChange={handleConnectedOnlyChange}
         />
-
-        <label className="flex items-center gap-2 text-xs text-ink-soft">
-          <span>Arrange</span>
-          <select
-            aria-label="Auto-layout direction"
-            className="input w-auto py-1.5 text-xs"
-            onChange={(event) => handleDirection(event.target.value as LineageLayoutDirection)}
-            value={direction}
-          >
-            <option value="LR">Left to right</option>
-            <option value="TB">Top to bottom</option>
-          </select>
-        </label>
-
-        <div className="inline-flex flex-wrap items-center gap-1.5" role="group" aria-label="Show or hide step types">
-          {ALL_LINEAGE_NODE_KINDS.map((kind) => (
+        <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">
+          {([
+            { value: 'all' as const, label: 'All links' },
+            ...ALL_LINEAGE_CONFIDENCES.map((value) => ({ value, label: confidenceLabels[value] })),
+          ]).map((option) => (
             <button
-              key={kind}
+              key={option.value}
               type="button"
-              className={`btn-quiet px-2.5 text-xs ${effectiveKinds.includes(kind) ? 'text-brand' : ''}`}
-              aria-pressed={effectiveKinds.includes(kind)}
-              onClick={() => toggleKind(kind)}
+              onClick={() => handleConfidence(option.value)}
+              aria-pressed={activeConfidence === option.value}
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                activeConfidence === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+              }`}
             >
-              {kindLabels[kind]}
+              {option.label}
             </button>
           ))}
         </div>
-      </div>
-
-      <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace mode">
           {traceLabels.map((option) => (
             <button
@@ -915,7 +894,32 @@ function DataLineageExplorerView({
             ? `${trace.upstreamCount} upstream · ${trace.downstreamCount} downstream steps in view`
             : 'Select a step to highlight every path into and out of it.'}
         </span>
+        <div className="inline-flex basis-full flex-wrap items-center gap-1.5" role="group" aria-label="Show or hide step types">
+          {ALL_LINEAGE_NODE_KINDS.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className={`btn-quiet px-2.5 text-xs ${effectiveKinds.includes(kind) ? 'text-brand' : ''}`}
+              aria-pressed={effectiveKinds.includes(kind)}
+              onClick={() => toggleKind(kind)}
+            >
+              {kindLabels[kind]}
+            </button>
+          ))}
+        </div>
         <div className="ml-auto inline-flex flex-wrap items-center gap-1.5">
+          <label className="flex items-center gap-2 text-xs text-ink-soft">
+            <span>Arrange</span>
+            <select
+              aria-label="Auto-layout direction"
+              className="input h-9 w-auto py-0 text-xs"
+              onChange={(event) => handleDirection(event.target.value as LineageLayoutDirection)}
+              value={direction}
+            >
+              <option value="LR">Left to right</option>
+              <option value="TB">Top to bottom</option>
+            </select>
+          </label>
           <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} onClick={() => handleDirection(direction)}>Auto layout</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" onClick={handleReset}>Reset view</button>
           <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
@@ -933,18 +937,19 @@ function DataLineageExplorerView({
           </button>
         </div>
       </div>
+      </Panel>
 
-      {search ? (
-        <p className="mb-2 text-xs text-ink-soft" role="status">
-          {showLineageGuard
+      <p className={`mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+        {search
+          ? showLineageGuard
             ? (searchMatches === 0
               ? `No steps match “${search}”.`
               : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space, step types, or API name pattern.`)
             : searchMatches === 0
               ? `No steps match “${search}”.`
-              : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`}
-        </p>
-      ) : null}
+              : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`
+          : null}
+      </p>
       {hiddenKinds.length > 0 ? (
         <p className="mb-2 text-xs text-ink-soft" role="status">
           Showing {visibleStepCount} of {fullGraph.nodes.length} steps. Hidden:{' '}
@@ -1009,27 +1014,29 @@ function DataLineageExplorerView({
               )}
             </div>
           ) : showLineageGuard ? (
-            <div className="grid h-full place-items-center px-6 text-center">
-              <div className="max-w-xl space-y-3">
+            <div className="flex h-full items-center justify-center px-6 text-center">
+              <div className="w-full max-w-xl space-y-4">
                 <p className="text-sm font-medium text-ink">
                   {visibleGraph.nodes.length} steps is too many to draw at once. Narrow the view by
                   choosing a Data Space, step types, or an API name pattern.
                 </p>
                 {fullGraph.dataSpaces.length > 0 ? (
-                  <label className="flex items-center justify-center gap-2 text-xs text-ink-soft">
-                    <span>Data Space</span>
+                  <div className="mx-auto w-full max-w-md text-left">
+                    <label htmlFor="lineage-guard-data-space" className="label-xs mb-1.5 block">Data Space</label>
                     <select
+                      id="lineage-guard-data-space"
                       aria-label="Data Space"
-                      className="input w-auto py-1.5 text-xs"
+                      className="input h-9 w-full py-0 text-xs"
                       onChange={(event) => handleDataSpace(event.target.value)}
                       value={activeDataSpace ?? ''}
                     >
                       <option value="">All spaces</option>
                       {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
                     </select>
-                  </label>
+                  </div>
                 ) : null}
                 <NamePatternFilterControl
+                  layout="stacked"
                   idPrefix="lineage-guard"
                   filter={nameFilter}
                   onChange={handleNameFilterChange}

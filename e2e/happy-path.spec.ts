@@ -1582,6 +1582,56 @@ test('ERD guard layout does not jump at phone width with a long API name pattern
   expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
 });
 
+test('ERD and Lineage toolbar layout does not jump when the API name pattern becomes active', async ({ page }) => {
+  await mockConnector(page, createConnectorState());
+  // Document-relative, settled reads (same technique as the guard proofs):
+  // typing in the pattern field must not move the canvas or the controls
+  // beside it, at desktop or phone width, on either explorer.
+  const stablePositions = async () => {
+    const read = () => page.evaluate(() => {
+      const box = (el: Element | null) => {
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return { x: rect.x + window.scrollX, y: rect.y + window.scrollY };
+      };
+      return {
+        canvas: box(document.querySelector('.erd-canvas-shell, .lineage-canvas-shell')),
+        arrange: box(document.querySelector('[aria-label="Auto-layout direction"]')),
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    let previous: Awaited<ReturnType<typeof read>> | null = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const current = await read();
+      if (current.canvas && current.arrange && previous?.canvas && previous.arrange
+        && Math.abs(current.canvas.y - previous.canvas.y) < 0.5
+        && Math.abs(current.arrange.y - previous.arrange.y) < 0.5) return current;
+      previous = current;
+      await page.waitForTimeout(200);
+    }
+    throw new Error('Toolbar positions never stabilized');
+  };
+
+  for (const path of ['/erd', '/lineage']) {
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await page.goto(path);
+      const input = page.getByLabel('API name pattern').first();
+      await input.waitFor({ state: 'visible', timeout: 20000 });
+      const before = await stablePositions();
+
+      await input.fill('EDP_');
+      await expect(page.getByText(/API name starts with “EDP_”/).first()).toBeVisible();
+      const after = await stablePositions();
+
+      expect(Math.abs(after.canvas!.y - before.canvas!.y), `${path} @${width} canvas y`).toBeLessThanOrEqual(1);
+      expect(Math.abs(after.arrange!.y - before.arrange!.y), `${path} @${width} arrange y`).toBeLessThanOrEqual(1);
+      expect(Math.abs(after.arrange!.x - before.arrange!.x), `${path} @${width} arrange x`).toBeLessThanOrEqual(1);
+      expect(after.overflowX, `${path} @${width} horizontal overflow`).toBe(0);
+    }
+  }
+});
+
 test('pagination keeps keyboard focus when Next disables itself at the last page', async ({ page }) => {
   const state = createConnectorState();
   state.mode = 'live';
