@@ -16,6 +16,19 @@ by release train rather than by individual unpublished versions.
 
 ### Added
 
+- ERD Explorer fixes: duplicate connectors collapsed (confirmed
+  relationships win over inferred duplicates of the same pair and join
+  field; mapping/transform flows aggregate into one connector per pair
+  listing every carrying flow in its detail), transform flow pairs drawn
+  only where known (visual-definition paths or single-input/single-output
+  hops — ambiguous multi-input/multi-output transforms are counted under
+  the canvas instead of inventing cartesian edges, so medallion chains
+  read as one arrow per hop), object-type switches re-run the layout
+  instead of mixing two dagre coordinate systems (the overlapping-nodes
+  bug), display arrays keep identity across drags and selections and the
+  minimap rests while dragging, and Trace modes (Off / Full path /
+  Upstream / Downstream, persisted) highlight paths from the selection
+  like Lineage.
 - Shared Data Space filter: one per-org Data Space choice (persisted in
   this browser per workspace) now filters every inventory explorer — DLO,
   DMO, Mapping (space derived from the target DMO, falling back to the
