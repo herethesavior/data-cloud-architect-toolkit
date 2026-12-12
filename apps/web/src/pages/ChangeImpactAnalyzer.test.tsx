@@ -8,6 +8,7 @@ import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
 import { api } from '../lib/api.ts';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import { createWorkspaceContext } from '../lib/workspace.ts';
+import { loadDataSpacePreference, saveDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import { ChangeImpactAnalyzer } from './ChangeImpactAnalyzer.tsx';
 
 const context = createWorkspaceContext('live', {
@@ -47,6 +48,7 @@ function renderAnalyzer(
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  localStorage.clear();
   window.history.replaceState(null, '', '/change-impact');
 });
 
@@ -427,5 +429,33 @@ describe('ChangeImpactAnalyzer', () => {
     });
     expect(window.location.search).not.toContain('conf=source&conf=derived');
     expect(window.location.search).toContain('conf=source');
+  });
+
+  it('seeds the Data Space filter from the shared choice and writes changes back to it', async () => {
+    saveDataSpacePreference(context.contextId, 'sales_space');
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+
+    // Seeded from the shared preference and written back to the URL so a
+    // copied link reopens the same filtered review.
+    expect(screen.getByLabelText('Data Space')).toHaveValue('sales_space');
+    expect(window.location.search).toContain('space=sales_space');
+
+    fireEvent.change(screen.getByLabelText('Data Space'), { target: { value: 'default' } });
+    expect(loadDataSpacePreference(context.contextId)).toBe('default');
+    expect(window.location.search).toContain('space=default');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(loadDataSpacePreference(context.contextId)).toBeNull();
+    expect(window.location.search).not.toContain('space=');
+  });
+
+  it('lets an explicit URL space win over the shared choice', async () => {
+    saveDataSpacePreference(context.contextId, 'sales_space');
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct&space=default');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+    expect(screen.getByLabelText('Data Space')).toHaveValue('default');
   });
 });
