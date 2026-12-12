@@ -41,6 +41,13 @@ interface NamePatternFilterControlProps {
    * and suggestions stack in one centred column at fixed heights.
    */
   layout?: 'inline' | 'stacked';
+  /**
+   * Whether this instance owns the screen-reader live region. The toolbar
+   * instance disables it while the guard is open (both instances render
+   * then, and identical announcements would duplicate); the guard instance
+   * keeps it. Defaults to true.
+   */
+  liveRegion?: boolean;
 }
 
 /**
@@ -66,16 +73,25 @@ export function NamePatternFilterControl({
   onEnter,
   belowStatus,
   layout = 'inline',
+  liveRegion = true,
 }: NamePatternFilterControlProps) {
   const active = isNamePatternActive(filter);
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = `${idPrefix}-name-pattern`;
 
+  // Counts lead the sentence so narrow-width truncation eats the pattern
+  // tail, never the result or the zero-match advice. With no names loaded
+  // yet there is nothing to count and no advice to give — the pattern may
+  // match as soon as the first batch arrives.
   const statusText = active
-    ? `${describeNamePatternFilter(filter)} — ${matchCount} of ${totalCount} match${matchCount === 1 ? '' : 'es'}${matchCount === 0 ? '. Try a different pattern or clear it.' : ''}`
-    : `All ${totalCount} API names shown — narrow by pattern, e.g. starts with “EDP_”`;
+    ? totalCount === 0
+      ? `${describeNamePatternFilter(filter)} — no API names in this view yet`
+      : `${matchCount} of ${totalCount} match${matchCount === 1 ? '' : 'es'} — ${describeNamePatternFilter(filter)}${matchCount === 0 ? '. Try a different pattern or clear it.' : ''}`
+    : totalCount > 0
+      ? `All ${totalCount} API names shown — narrow by pattern, e.g. starts with “EDP_”`
+      : 'No API names in this view yet';
   const statusTone = active
-    ? matchCount === 0
+    ? matchCount === 0 && totalCount > 0
       ? 'text-danger'
       : 'text-ink-soft'
     : 'text-ink-faint';
@@ -95,7 +111,7 @@ export function NamePatternFilterControl({
       <input
         ref={inputRef}
         id={inputId}
-        aria-label="API name pattern"
+        aria-label="Show only API name pattern"
         className="h-full min-w-0 flex-1 bg-transparent px-2.5 font-mono text-xs text-ink outline-none placeholder:text-ink-faint"
         placeholder={PLACEHOLDERS[filter.operator]}
         value={filter.value}
@@ -135,13 +151,13 @@ export function NamePatternFilterControl({
         {label}
         {field}
         <p
-          role="status"
           title={statusText}
           className={`mt-2.5 h-5 truncate text-center text-xs leading-5 ${statusTone}`}
         >
           {statusText}
         </p>
-        <div className="mt-1 flex min-h-9 flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        {liveRegion ? <p role="status" className="sr-only">{active ? statusText : ''}</p> : null}
+        <div className="mt-1 flex min-h-9 flex-nowrap items-center justify-center gap-x-3 [&>label]:shrink-0 [&>span]:min-w-0 [&>span]:truncate">
           {active ? belowStatus : null}
         </div>
         {suggestions.length > 0 ? (
@@ -171,16 +187,21 @@ export function NamePatternFilterControl({
         {label}
         {field}
       </div>
-      {/* Full-width status strip: always one reserved line, truncated rather
-          than wrapping, with pattern-adjacent toggles at its right edge. As
-          a flex-row item of the filter row it can grow the panel downward
-          on narrow screens but can never re-wrap the fields above it. */}
-      <div className="flex min-h-9 min-w-0 basis-full flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2.5">
-        <p role="status" title={statusText} className={`min-w-36 flex-1 truncate text-xs ${statusTone}`}>
+      {/* Full-width status strip: one non-wrapping line at every width —
+          the status text truncates (counts first, full text in the title)
+          and pattern-adjacent toggles sit at its right edge with their
+          text spans truncating, so activating toggles can never grow the
+          strip or move anything below it. */}
+      <div className="flex min-h-9 min-w-0 basis-full flex-nowrap items-center gap-x-3 border-t border-line pt-2.5">
+        <p title={statusText} className={`min-w-0 flex-1 truncate text-xs ${statusTone}`}>
           {statusText}
         </p>
+        {/* The screen-reader status mirrors only the ACTIVE sentence: the
+            idle hint's count changes as inventory batches arrive during
+            loading, and announcing each batch would spam assistive tech. */}
+        {liveRegion ? <p role="status" className="sr-only">{active ? statusText : ''}</p> : null}
         {active && belowStatus ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{belowStatus}</div>
+          <div className="flex min-w-0 flex-nowrap items-center gap-x-3 [&>label]:shrink-0 [&>span]:min-w-0 [&>span]:truncate">{belowStatus}</div>
         ) : null}
       </div>
     </>

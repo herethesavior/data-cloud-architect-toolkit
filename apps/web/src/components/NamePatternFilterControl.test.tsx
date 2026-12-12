@@ -19,7 +19,7 @@ describe('NamePatternFilterControl', () => {
         totalCount={10}
       />,
     );
-    const input = screen.getByLabelText('API name pattern');
+    const input = screen.getByLabelText('Show only API name pattern');
     const clear = screen.getByRole('button', { name: 'Clear' });
     clear.focus();
     expect(clear).toHaveFocus();
@@ -40,18 +40,31 @@ describe('NamePatternFilterControl', () => {
         totalCount={10}
       />,
     );
-    // The Clear segment exists at a fixed width before any pattern is typed
-    // (invisible, non-interactive), the operator segment never resizes with
-    // its label, and the status strip is always mounted with the idle hint —
-    // activating the filter changes text, not geometry.
+    // Clear is present but non-interactive before any pattern is typed, and
+    // the status strip always shows the idle hint. (Geometry itself — fixed
+    // segments, no-shift — is proven by the browser layout tests, not here.)
     const clear = screen.getByLabelText('Clear');
     expect(clear).toBeDisabled();
-    expect(clear).toHaveClass('w-9', 'invisible');
-    expect(screen.getByLabelText('Name match')).toHaveClass('w-36', 'shrink-0');
-    expect(screen.getByLabelText('API name pattern')).toHaveClass('min-w-0', 'flex-1');
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('All 10 API names shown');
-    expect(status).toHaveClass('truncate');
+    expect(screen.getByText(/All 10 API names shown/)).toBeInTheDocument();
+    // The live region stays empty while inactive: the hint's count changes
+    // as inventory batches arrive, and announcing each change would spam
+    // assistive tech during loading.
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
+  it('shows a neutral idle line before any names have loaded', () => {
+    render(
+      <NamePatternFilterControl
+        idPrefix="test-pattern"
+        filter={{ operator: 'starts-with', value: '' }}
+        onChange={vi.fn()}
+        matchCount={0}
+        totalCount={0}
+      />,
+    );
+    expect(screen.getByText('No API names in this view yet')).toBeInTheDocument();
+    expect(screen.queryByText(/All 0 API names/)).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('');
   });
 
   it('announces the active sentence with live counts on the status strip', () => {
@@ -64,10 +77,25 @@ describe('NamePatternFilterControl', () => {
         totalCount={240}
       />,
     );
-    expect(screen.getByRole('status')).toHaveTextContent('API name starts with “EDP_” — 120 of 240 matches');
+    expect(screen.getByRole('status')).toHaveTextContent('120 of 240 matches — API name starts with “EDP_”');
   });
 
-  it('flags a zero-match pattern in the danger tone instead of staying silent', () => {
+  it('omits the live region entirely when the guard instance owns announcements', () => {
+    render(
+      <NamePatternFilterControl
+        liveRegion={false}
+        idPrefix="test-pattern"
+        filter={{ operator: 'starts-with', value: 'EDP_' }}
+        onChange={vi.fn()}
+        matchCount={3}
+        totalCount={10}
+      />,
+    );
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText(/3 of 10 matches/)).toBeInTheDocument();
+  });
+
+  it('announces zero matches with recovery advice instead of staying silent', () => {
     render(
       <NamePatternFilterControl
         idPrefix="test-pattern"
@@ -78,8 +106,22 @@ describe('NamePatternFilterControl', () => {
       />,
     );
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('0 of 240 matches. Try a different pattern or clear it.');
-    expect(status).toHaveClass('text-danger');
+    expect(status).toHaveTextContent('0 of 240 matches — API name starts with “ZZZ_”. Try a different pattern or clear it.');
+  });
+
+  it('does not advise narrowing against a view with no names loaded yet', () => {
+    render(
+      <NamePatternFilterControl
+        idPrefix="test-pattern"
+        filter={{ operator: 'starts-with', value: 'EDP_' }}
+        onChange={vi.fn()}
+        matchCount={0}
+        totalCount={0}
+      />,
+    );
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('API name starts with “EDP_” — no API names in this view yet');
+    expect(status).not.toHaveTextContent('Try a different pattern');
   });
 
   it('preserves the typed pattern when the operator changes', async () => {
@@ -111,9 +153,10 @@ describe('NamePatternFilterControl', () => {
         belowStatus={<span>paths</span>}
       />,
     );
-    // Fixed-height line: idle hint and active sentence occupy the same box,
-    // so the guard panel below it (e.g. Draw-all) never moves while typing.
-    expect(screen.getByRole('status')).toHaveClass('h-5');
+    // The idle hint renders in the fixed-height line (geometry proven by the
+    // browser guard-layout tests); the live region stays silent while idle.
+    expect(screen.getByText(/All 180 API names shown/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('');
     expect(screen.queryByText('paths')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Show only API names starting with EDP_' }));

@@ -808,6 +808,7 @@ function ErdExplorerView({
         </div>
 
         <NamePatternFilterControl
+          liveRegion={!showGuardPanel}
           idPrefix="erd-toolbar"
           filter={nameFilter}
           onChange={handleNameFilterChange}

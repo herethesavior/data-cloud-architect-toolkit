@@ -750,6 +750,7 @@ function DataLineageExplorerView({
   }
   const visibleStepCount = fullGraph.nodes.length
     - [...hiddenKindCounts.values()].reduce((sum, count) => sum + count, 0);
+  const hiddenKindsSummary = `Showing ${visibleStepCount} of ${fullGraph.nodes.length} steps. Hidden: ${hiddenKinds.map((kind) => `${kindLabels[kind]} (${hiddenKindCounts.get(kind) ?? 0})`).join(', ')}.`;
 
   const selectedGraphNode = selectedNodeId
     ? visibleGraph.nodes.find((node) => node.id === selectedNodeId) ?? null
@@ -840,6 +841,7 @@ function DataLineageExplorerView({
         ) : null}
 
         <NamePatternFilterControl
+          liveRegion={!showLineageGuard}
           idPrefix="lineage-toolbar"
           filter={nameFilter}
           onChange={handleNameFilterChange}
@@ -950,16 +952,25 @@ function DataLineageExplorerView({
               : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`
           : null}
       </p>
-      {hiddenKinds.length > 0 ? (
-        <p className="mb-2 text-xs text-ink-soft" role="status">
-          Showing {visibleStepCount} of {fullGraph.nodes.length} steps. Hidden:{' '}
-          {hiddenKinds.map((kind) => `${kindLabels[kind]} (${hiddenKindCounts.get(kind) ?? 0})`).join(', ')},{' '}
-          <button type="button" className="font-medium text-brand underline underline-offset-2" onClick={showAllKinds}>
-            Show them
-          </button>
-          . Exports always contain the full graph.
+      {/* Reserved single line in every state: the summary appears when auto
+          mode hides kinds above the soft limit and disappears on the first
+          manual kind toggle (switch to custom mode). Mounting it on demand
+          shifted the canvas by its full height (measured 44px in the guard
+          state); truncating the text (full text in the title) keeps the
+          row one line at any width. */}
+      <div className={`mb-2 flex min-h-4 items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}`}>
+        <p role="status" title={hiddenKinds.length > 0 ? `${hiddenKindsSummary} Exports always contain the full graph.` : undefined} className="min-w-0 flex-1 truncate">
+          {hiddenKinds.length > 0 ? hiddenKindsSummary : null}
         </p>
-      ) : null}
+        {hiddenKinds.length > 0 ? (
+          <>
+            <button type="button" className="shrink-0 font-medium text-brand underline underline-offset-2" onClick={showAllKinds}>
+              Show them
+            </button>
+            <span className="hidden shrink-0 sm:inline">. Exports always contain the full graph.</span>
+          </>
+        ) : null}
+      </div>
       <section aria-label="Data lineage canvas" className="panel lineage-canvas-shell relative overflow-hidden">
         <div className="lineage-stage">
           {visibleGraph.nodes.length === 0 ? (
