@@ -219,7 +219,7 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
                       className={isFocused ? 'border-brand ring-1 ring-brand/30' : ''}
                       data-focused={isFocused ? 'true' : undefined}
                     >
-                      <div className="p-5">
+                      <div className="p-5 sm:p-6">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <Badge tone="neutral">Mapping</Badge>

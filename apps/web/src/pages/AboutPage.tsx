@@ -1264,7 +1264,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
         </p>
       ) : null}
 
-      <Panel className="p-4 sm:p-5">
+      <Panel>
         <p className="label-xs mb-3">Jump to a chapter</p>
         <nav className="chapter-index" aria-label="Chapters">
           {chapters.map((chapter, index) => (

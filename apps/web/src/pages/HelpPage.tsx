@@ -898,7 +898,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
         description="Start with a quick answer, find the right explorer, then understand how DCAT labels evidence."
         meta={<Badge tone="brand" dot>Read-only · Local-first</Badge>}
       />
-      <Panel className="p-4 sm:p-5">
+      <Panel>
         <Tabs items={tabs} label="Help topics" activeId={activeTopic} onActiveChange={changeTopic} />
       </Panel>
     </div>
