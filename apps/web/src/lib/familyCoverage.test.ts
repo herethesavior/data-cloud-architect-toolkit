@@ -18,6 +18,13 @@ import { mergeInventorySnapshot } from './inventoryMerge.ts';
 import { HelpPage } from '../pages/HelpPage.tsx';
 import { scopeInventorySnapshot } from './refreshScope.ts';
 import { discoveryStages, humanizeResource } from './resourceStatus.ts';
+import {
+  buildDataActionTargetSpaceMap,
+  dataSpaceOptions,
+  mappingDataSpace,
+  spaceByObjectApiName,
+} from './dataSpaceFilter.ts';
+import { streamDataSpace } from './streamDetail.ts';
 
 /**
  * Every family must be wired into every place below. The maps in this file are
@@ -151,5 +158,34 @@ describe('family coverage guard', () => {
       (family) => !screen.queryByText(GLOSSARY_TERMS[family]),
     ).map((family) => `${family}: missing Help glossary term '${GLOSSARY_TERMS[family]}'`);
     expect(glossaryFailures).toEqual([]);
+  });
+
+  it('keeps a derivable demo Data Space in every family that filters by one', () => {
+    const dmoSpaces = spaceByObjectApiName(demoInventory.dmos);
+    const dloSpaces = spaceByObjectApiName(demoInventory.dlos);
+    const targetSpaces = buildDataActionTargetSpaceMap(demoInventory);
+    const spacesPerFamily: Record<ResourceFamily, Array<string | null>> = {
+      'data-spaces': demoInventory.dataSpaces.map((space) => space.apiName),
+      dlos: demoInventory.dlos.map((object) => object.dataSpace ?? null),
+      dmos: demoInventory.dmos.map((object) => object.dataSpace ?? null),
+      mappings: demoInventory.mappings.map((mapping) => mappingDataSpace(mapping, dmoSpaces, dloSpaces)),
+      'data-streams': demoInventory.dataStreams.map((stream) => streamDataSpace(demoInventory, stream)),
+      'data-transforms': demoInventory.dataTransforms.map((transform) => transform.dataSpace ?? null),
+      'calculated-insights': demoInventory.calculatedInsights.map((insight) => insight.dataSpace ?? null),
+      segments: demoInventory.segments.map((segment) => segment.dataSpace ?? null),
+      activations: demoInventory.activations.map((activation) => activation.dataSpaceName ?? null),
+      'activation-targets': demoInventory.activationTargets.map((target) => target.dataSpaceName ?? null),
+      'identity-resolutions': demoInventory.identityResolutions.map((ruleset) => ruleset.dataSpaceName ?? null),
+      'data-graphs': demoInventory.dataGraphs.map((graph) => graph.dataspaceName ?? null),
+      'data-actions': demoInventory.dataActions.map((action) => action.dataSpace ?? null),
+      'data-action-targets': demoInventory.dataActionTargets.map(
+        (target) => targetSpaces.get(target.apiName.trim().toLowerCase())?.[0] ?? null,
+      ),
+    };
+    for (const family of RESOURCE_FAMILIES) {
+      const attributed = spacesPerFamily[family].filter(Boolean);
+      expect(attributed.length, `${family}: demo rows must carry a derivable Data Space`).toBeGreaterThan(0);
+    }
+    expect(dataSpaceOptions(demoInventory)).toEqual(['default', 'sales_space']);
   });
 });

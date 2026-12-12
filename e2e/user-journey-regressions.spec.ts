@@ -105,6 +105,35 @@ test('dictionary CSV exports the visible fields, not the whole inventory', async
   fs.unlinkSync(file);
 });
 
+test('one Data Space choice carries across explorers and survives reload', async ({ page }) => {
+  await mockDemo(page);
+  await page.goto('/dlos');
+  await expect(page.locator('h1')).toHaveText('DLO Explorer');
+  await expect(page.getByLabel('Filter by data space')).toHaveValue('all');
+  await page.getByLabel('Filter by data space').selectOption('sales_space');
+  // Only sales_space DLOs remain: the default-space Account DLO is gone.
+  await expect(page.locator('main').getByText('Account_DLO__dll')).toHaveCount(0);
+  await expect(page.locator('main').getByText('Order_DLO__dll').first()).toBeVisible();
+
+  // The same choice, untouched, filters pages that never had the control.
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Mapping Explorer' }).click();
+  await expect(page.locator('h1')).toHaveText('Mapping Explorer');
+  await expect(page.getByLabel('Filter by data space')).toHaveValue('sales_space');
+  await expect(page.locator('main').getByText('sales_space').first()).toBeVisible();
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Dictionary' }).click();
+  await expect(page.locator('h1')).toHaveText('Data Dictionary');
+  await expect(page.getByLabel('Filter by data space')).toHaveValue('sales_space');
+  await expect(page.locator('main').getByText('Account_DLO__dll')).toHaveCount(0);
+
+  // Persisted for this workspace: a reload keeps it, All data spaces clears it.
+  await page.reload();
+  await expect(page.locator('h1')).toHaveText('Data Dictionary');
+  await expect(page.getByLabel('Filter by data space')).toHaveValue('sales_space');
+  await page.getByLabel('Filter by data space').selectOption('all');
+  await expect(page.locator('main').getByText('Account_DLO__dll').first()).toBeVisible();
+});
+
 test('palette data-space result lands on its Data Spaces card', async ({ page }) => {
   await mockDemo(page);
   await page.goto('/');

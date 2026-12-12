@@ -75,6 +75,7 @@ import { ConnectedOnlyToggle } from '../components/ConnectedOnlyToggle.tsx';
 import { clearErdViewState, loadErdViewState, saveErdViewState } from '../lib/erdPreferences.ts';
 import type { ErdViewState } from '../lib/erdPreferences.ts';
 import { mergeSavedPositions } from '../lib/preferences.ts';
+import { canonicalDataSpace, dataSpaceOptions, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import { isFamilyLoading } from '../lib/inventoryDisplay.ts';
 import { getThemePalette } from '../lib/theme.ts';
 import { useInventory } from '../lib/useInventory.ts';
@@ -153,9 +154,13 @@ function ErdExplorerView({
   const [cardinalityFilter, setCardinalityFilter] = useState<ErdCardinalityFilter>(initial.cardinality);
   const [objectType, setObjectType] = useState<ErdObjectType>(initial.objectType);
   const [drawAllAnyway, setDrawAllAnyway] = useState(false);
-  const [guardDataSpace, setGuardDataSpace] = useState('all');
-  // Session-only by design (like the guard Data Space and Find search): a
-  // persisted pattern could make a later visit look like an empty org.
+  // The Data Space choice is the shared per-workspace preference, with a
+  // visible toolbar select below; unlike the name pattern it persists, so
+  // the space picked in any explorer narrows this graph on arrival too.
+  const [storedDataSpace, setStoredDataSpace] = useDataSpacePreference(context);
+  const setGuardDataSpace = (next: string) => setStoredDataSpace(next === 'all' ? null : next);
+  // Session-only by design (like the Find search): a persisted pattern
+  // could make a later visit look like an empty org.
   const [nameFilter, setNameFilter] = useState<NamePatternFilter>(DEFAULT_NAME_PATTERN_FILTER);
   const [connectedOnly, setConnectedOnly] = useState(false);
   const [direction, setDirection] = useState<ErdLayoutDirection>(initial.direction);
@@ -189,6 +194,15 @@ function ErdExplorerView({
       initial.objectType === 'dlo' ? 'all' : initial.cardinality,
     ),
   );
+
+  // Options span the org's Data Spaces plus the spaces on the objects of
+  // the current type, so the shared choice is always selectable here.
+  const guardSpaces = useMemo(() => dataSpaceOptions(
+    inventory,
+    [...(objectType === 'dmo' ? [] : inventory.dlos), ...(objectType === 'dlo' ? [] : inventory.dmos)]
+      .map((object) => object.dataSpace),
+  ), [inventory, objectType]);
+  const guardDataSpace = canonicalDataSpace(guardSpaces, storedDataSpace) ?? 'all';
 
   // Narrowing happens on raw inventory objects BEFORE any dagre layout.
   // The large-org guard previously only avoided mounting ReactFlow — the
@@ -272,10 +286,6 @@ function ErdExplorerView({
   );
 
   const guardActive = !drawAllAnyway && exceedsErdSoftLimit(narrowed.typeCount);
-  const guardSpaces = useMemo(() => [...new Set(
-    [...(objectType === 'dmo' ? [] : inventory.dlos), ...(objectType === 'dlo' ? [] : inventory.dmos)]
-      .flatMap((object) => object.dataSpace ? [object.dataSpace] : []),
-  )].sort((left, right) => left.localeCompare(right)), [inventory, objectType]);
   const namePatternMatchCount = narrowed.afterPatternCount;
   const namePrefixSuggestions = narrowed.suggestions;
   const filteredGraph = graph;
@@ -296,10 +306,13 @@ function ErdExplorerView({
     const perSpace = new Map<string, number>();
     for (const object of [...(objectType === 'dmo' ? [] : inventory.dlos), ...(objectType === 'dlo' ? [] : inventory.dmos)]) {
       if (!object.dataSpace) spaceless += 1;
-      else perSpace.set(object.dataSpace, (perSpace.get(object.dataSpace) ?? 0) + 1);
+      else {
+        const canonical = canonicalDataSpace(guardSpaces, object.dataSpace) ?? object.dataSpace;
+        perSpace.set(canonical, (perSpace.get(canonical) ?? 0) + 1);
+      }
     }
     return { spaceless, perSpace };
-  }, [inventory, objectType]);
+  }, [inventory, objectType, guardSpaces]);
 
   // Fit-after-narrow: narrowing changes the drawn subset's coordinates, so
   // a viewport framed for the full graph can leave the subset tiny or
@@ -832,6 +845,27 @@ function ErdExplorerView({
             </span>
           ) : undefined}
         />
+
+        <div className="min-w-0 flex-[1_1_12rem] sm:max-w-56">
+          <label htmlFor="erd-data-space" className="label-xs mb-1.5 block">Data Space</label>
+          <select
+            id="erd-data-space"
+            aria-label="Filter ERD by Data Space"
+            className="input h-9 w-full py-0 text-xs"
+            value={guardDataSpace}
+            onChange={(event) => {
+              setGuardDataSpace(event.target.value);
+              fitDrawnView();
+            }}
+          >
+            <option value="all">All Data Spaces</option>
+            {guardSpaces.map((space) => (
+              <option key={space} value={space}>
+                {space} ({(guardSpaceCounts.perSpace.get(space) ?? 0) + guardSpaceCounts.spaceless})
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="graph-controls-row mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">

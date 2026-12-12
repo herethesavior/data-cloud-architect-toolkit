@@ -1864,8 +1864,9 @@ test('ERD large-org guard asks to narrow the view instead of drawing everything'
 
   // Narrowing by Data Space draws just that space's objects; the option
   // label carries the exact drawn count (20 sales_space objects, none spaceless).
-  await expect(page.getByLabel('Data Space').locator('option[value="sales_space"]')).toHaveText('sales_space (20)');
-  await page.getByLabel('Data Space').selectOption('sales_space');
+  // The guard panel keeps its own select beside the shared toolbar one.
+  await expect(page.locator('#erd-guard-data-space').locator('option[value="sales_space"]')).toHaveText('sales_space (20)');
+  await page.locator('#erd-guard-data-space').selectOption('sales_space');
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(20);
   await expect(page.getByRole('button', { name: 'Show all Data Spaces' })).toBeVisible();
   await page.getByRole('button', { name: 'Show all Data Spaces' }).click();
