@@ -188,9 +188,11 @@ function DataLineageExplorerView({
   const [kinds, setKinds] = useState<LineageNodeKind[]>(initial.kinds);
   const [kindsMode, setKindsMode] = useState<LineageViewState['kindsMode']>(initial.kindsMode);
   const [confidences, setConfidences] = useState<LineageConfidence[]>(initial.confidences);
-  // The Data Space choice is shared with every other explorer; the older
-  // per-page lineage preference only seeds it when no shared choice exists.
-  const [storedDataSpace, setStoredDataSpace] = useDataSpacePreference(context, initial.dataSpace);
+  // The Data Space choice is shared with every other explorer. The older
+  // per-page lineage preference is no longer consulted for it (see
+  // useDataSpacePreference for why seeding from it would resurrect
+  // cleared choices); the legacy record is cleared on the next save.
+  const [storedDataSpace, setStoredDataSpace] = useDataSpacePreference(context);
   const [direction, setDirection] = useState<LineageLayoutDirection>(initial.direction);
   const [traceMode, setTraceMode] = useState<LineageTraceMode>(initial.traceMode);
   const [grid, setGrid] = useState(initial.grid);
@@ -232,7 +234,11 @@ function DataLineageExplorerView({
   // The stored choice may carry another family's casing, so resolve it to
   // the graph's own spelling before validating (matching is insensitive).
   const discoveryRunning = inventory.progress?.state === 'running';
-  const canonicalSpace = canonicalDataSpace(fullGraph.dataSpaces, storedDataSpace);
+  // Validate against the org's space list as well as the graph's: a space
+  // that exists but currently contributes no lineage steps must not lose
+  // the shared choice for every other explorer.
+  const validSpaces = [...fullGraph.dataSpaces, ...inventory.dataSpaces.map((space) => space.apiName)];
+  const canonicalSpace = canonicalDataSpace(validSpaces, storedDataSpace);
   const activeDataSpace = storedDataSpace && (discoveryRunning || canonicalSpace)
     ? (canonicalSpace ?? storedDataSpace)
     : null;
@@ -376,10 +382,11 @@ function DataLineageExplorerView({
     }
   }, [discoveryRunning, selectedNodeId, selectedEdgeId, visibleGraph]);
 
-  // The legacy lineage record keeps mirroring the shared choice so the
-  // seeding fallback above stays accurate wherever it is still read.
-  const preferencesRef = useRef({ kinds, kindsMode, confidences, dataSpace: storedDataSpace, direction, traceMode, grid, minimap });
-  preferencesRef.current = { kinds, kindsMode, confidences, dataSpace: storedDataSpace, direction, traceMode, grid, minimap };
+  // The legacy lineage record's dataSpace field is written null from now
+  // on: the shared preference above is the only source of truth, and the
+  // next save clears the stale per-page value.
+  const preferencesRef = useRef({ kinds, kindsMode, confidences, dataSpace: null, direction, traceMode, grid, minimap });
+  preferencesRef.current = { kinds, kindsMode, confidences, dataSpace: null, direction, traceMode, grid, minimap };
   // Last saved positions, including nodes the current filter hides: merging
   // against this keeps their dragged spots instead of wiping them on the
   // next control toggle.
@@ -608,7 +615,7 @@ function DataLineageExplorerView({
   const handleDataSpace = (value: string) => {
     const next = value.trim() ? value : null;
     setStoredDataSpace(next);
-    persist({ dataSpace: next });
+    persist();
   };
 
   const handleDirection = (next: LineageLayoutDirection) => {

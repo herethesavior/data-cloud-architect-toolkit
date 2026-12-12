@@ -448,10 +448,14 @@ export function buildErdGraph(
         : undefined;
       const inputNameById = new Map(inputs.map((id) => [id, lineageById.get(id)?.apiName ?? id]));
       const outputNameById = new Map(uniqueOutputs.map((id) => [id, lineageById.get(id)?.apiName ?? id]));
-      const { pairs, ambiguous } = transformFlowPairs(record ?? {
+      // Pair from the lineage-resolved lists (external references already
+      // filtered and counted), taking only the visual definition from the
+      // record: pairing from the raw record lists would misjudge ambiguity
+      // whenever a listed input/output is missing from the snapshot.
+      const { pairs, ambiguous } = transformFlowPairs({
         inputs: [...inputNameById.values()],
         outputs: [...outputNameById.values()],
-        visualDefinition: null,
+        visualDefinition: record?.visualDefinition ?? null,
       });
       if (ambiguous) {
         ambiguousFlowReferences += 1;

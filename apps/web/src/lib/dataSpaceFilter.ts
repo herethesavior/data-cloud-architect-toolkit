@@ -51,34 +51,21 @@ export function saveDataSpacePreference(
 }
 
 /**
- * Reads and writes the shared choice for a workspace. `legacyFallback`
- * seeds the choice once when no shared value exists yet (the Lineage
- * page's older per-page preference); it is only consulted on mount and
- * when the workspace changes, never after the user clears the choice.
+ * Reads and writes the shared choice for a workspace. There is deliberately
+ * no legacy fallback: an older per-page preference (Lineage's) that seeded
+ * this value would resurrect a choice the user later cleared in another
+ * explorer, because the legacy record outlives the shared key's removal.
+ * Upgrading therefore starts unfiltered once, which is the safe default.
  */
 export function useDataSpacePreference(
   context: WorkspaceContext | null,
-  legacyFallback?: string | null,
 ): readonly [string | null, (value: string | null) => void] {
   const contextId = context?.contextId ?? null;
-  const fallback = legacyFallback?.trim() ? legacyFallback.trim() : null;
-  const [value, setValue] = useState<string | null>(
-    () => loadDataSpacePreference(contextId) ?? fallback,
-  );
+  const [value, setValue] = useState<string | null>(() => loadDataSpacePreference(contextId));
 
   useEffect(() => {
-    const loaded = loadDataSpacePreference(contextId);
-    if (loaded) {
-      setValue(loaded);
-      return;
-    }
-    if (fallback) {
-      setValue(fallback);
-      saveDataSpacePreference(contextId, fallback);
-      return;
-    }
-    setValue(null);
-  }, [contextId, fallback]);
+    setValue(loadDataSpacePreference(contextId));
+  }, [contextId]);
 
   const setPreference = useCallback((next: string | null) => {
     const trimmed = next?.trim();

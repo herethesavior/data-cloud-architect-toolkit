@@ -2158,7 +2158,7 @@ test('ERD and Lineage do not present still-loading inventories as empty', async 
 test('lineage ignores a persisted Data Space that no longer exists', async ({ page }) => {
   await page.addInitScript(() => {
     try {
-      localStorage.setItem('dcat.lineage.v1.demo:demo-uat', JSON.stringify({ dataSpace: 'sales_space' }));
+      localStorage.setItem('dcat.dataSpace.v1.demo:demo-uat', 'sales_space');
     } catch { /* ignore */ }
   });
   await mockConnector(page, createConnectorState());
@@ -2182,6 +2182,8 @@ test('lineage ignores a persisted Data Space that no longer exists', async ({ pa
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
   await expect(page.getByText('51 steps', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Filter lineage by Data Space')).toHaveValue('');
+  // The stale shared choice is cleared, not merely ignored for this page.
+  expect(await page.evaluate(() => localStorage.getItem('dcat.dataSpace.v1.demo:demo-uat'))).toBeNull();
 });
 
 test('lineage selection does not resurrect after its kind is toggled off and on', async ({ page }) => {

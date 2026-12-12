@@ -36,7 +36,8 @@ by release train rather than by individual unpublished versions.
   (Data Action Targets, which carry no space in the API, derive theirs
   from the data actions that use them and say so in their drawer), Data
   Dictionary, the ERD toolbar, and Data Lineage (its older per-page
-  preference now only seeds the shared choice). Lists hide rows with no
+  preference is retired rather than migrated, so a cleared choice can
+  never resurrect). Lists hide rows with no
   recorded space while a space is chosen; the graphs keep them visible.
   Following a link to a specific item clears the choice so the item is
   never hidden, the Dashboard stays org-wide, and the Data Spaces
