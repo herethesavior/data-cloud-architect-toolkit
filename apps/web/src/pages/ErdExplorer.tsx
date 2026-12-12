@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -42,6 +42,8 @@ import type { Page } from '../navigation.ts';
 import {
   applyErdPositions,
   buildErdGraph,
+  erdDisplayEdges,
+  erdDisplayNodes,
   erdConnectedApiNames,
   countErdCardinalities,
   erdMinimapNodeColor,
@@ -408,33 +410,15 @@ function ErdExplorerView({
     [edges, selectedEdgeId, selectedNodeId],
   );
 
-  const displayNodes = useMemo<ErdObjectNode[]>(() => nodes.map((node) => ({
-    ...node,
-    data: {
-      ...node.data,
-      dimmed: search.trim().length > 0 && !nodeMatchesSearch(node, search),
-      related: related.has(node.id),
-    },
-  })), [nodes, related, search]);
+  const displayNodes = useMemo<ErdObjectNode[]>(
+    () => erdDisplayNodes(nodes, related, search),
+    [nodes, related, search],
+  );
 
-  const displayEdges = useMemo<ErdRelationshipEdge[]>(() => edges.map((edge) => {
-    const highlighted = selectedEdgeId === edge.id
-      || Boolean(selectedNodeId && (edge.source === selectedNodeId || edge.target === selectedNodeId));
-    const sourceNode = nodeById.get(edge.source);
-    const targetNode = nodeById.get(edge.target);
-    const dimmed = search.trim().length > 0
-      && (!sourceNode || !nodeMatchesSearch(sourceNode, search))
-      && (!targetNode || !nodeMatchesSearch(targetNode, search));
-    return {
-      ...edge,
-      zIndex: highlighted ? 10 : 0,
-      style: {
-        ...edge.style,
-        opacity: dimmed ? 0.16 : 1,
-        strokeWidth: highlighted ? 2.4 : 1.8,
-      },
-    };
-  }), [edges, nodeById, nodes, search, selectedEdgeId, selectedNodeId]);
+  const displayEdges = useMemo<ErdRelationshipEdge[]>(
+    () => erdDisplayEdges(edges, nodeById, { selectedNodeId, selectedEdgeId, search }),
+    [edges, nodeById, nodes, search, selectedEdgeId, selectedNodeId],
+  );
 
   const focusNode = useCallback((id: string) => {
     setSelectedNodeId(id);
@@ -455,6 +439,21 @@ function ErdExplorerView({
     // otherwise the highlight changes somewhere off-canvas.
     void flow.fitView({ nodes: [{ id: edge.source }, { id: edge.target }], padding: 0.35, maxZoom: 1.1, duration: 300 });
   }, [edges, flow, setEdges, setNodes]);
+
+  const handleNodeClick = useCallback((_: ReactMouseEvent, node: ErdObjectNode) => {
+    setSelectedNodeId(node.id);
+    setSelectedEdgeId(null);
+  }, []);
+  const handleEdgeClick = useCallback((_: ReactMouseEvent, edge: ErdRelationshipEdge) => {
+    focusEdge(edge.id);
+  }, [focusEdge]);
+  const handlePaneClick = useCallback(() => {
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+  }, []);
+  const handleMinimapNodeClick = useCallback((_: ReactMouseEvent, node: ErdObjectNode) => {
+    focusNode(node.id);
+  }, [focusNode]);
 
   const pendingFocusRef = useRef<{ kind: 'relationship' | 'dmo'; id: string } | null>(null);
   const focusHandledRef = useRef(onFocusHandled);
@@ -1124,15 +1123,9 @@ function ErdExplorerView({
               multiSelectionKeyCode={null}
               proOptions={{ hideAttribution: false }}
               ariaLabelConfig={ariaLabelConfig}
-              onNodeClick={(_, node) => {
-                setSelectedNodeId(node.id);
-                setSelectedEdgeId(null);
-              }}
-              onEdgeClick={(_, edge) => focusEdge(edge.id)}
-              onPaneClick={() => {
-                setSelectedNodeId(null);
-                setSelectedEdgeId(null);
-              }}
+              onNodeClick={handleNodeClick}
+              onEdgeClick={handleEdgeClick}
+              onPaneClick={handlePaneClick}
               onSelectionChange={handleSelectionChange}
               onNodeDragStop={handleNodeDragStop}
               onMoveEnd={handleMoveEnd}
@@ -1156,7 +1149,7 @@ function ErdExplorerView({
                   maskColor="var(--color-minimap-mask)"
                   maskStrokeColor="var(--color-line-strong)"
                   maskStrokeWidth={2}
-                  onNodeClick={(_, node) => focusNode(node.id)}
+                  onNodeClick={handleMinimapNodeClick}
                   className="erd-minimap"
                 />
               ) : null}

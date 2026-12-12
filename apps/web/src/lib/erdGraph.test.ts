@@ -6,6 +6,8 @@ import {
   countErdCardinalities,
   ERD_NODE_SOFT_LIMIT,
   erdConnectedApiNames,
+  erdDisplayEdges,
+  erdDisplayNodes,
   erdMinimapNodeColor,
   erdSourceHandleId,
   erdTargetHandleId,
@@ -396,5 +398,70 @@ describe('ERD graph model', () => {
     expect(positioned[1]?.position).toEqual(graph.nodes[1]?.position);
     expect(nodeMatchesSearch(node, node.data.fields[0]!.apiName)).toBe(true);
     expect(nodeMatchesSearch(node, 'does-not-exist')).toBe(false);
+  });
+
+  it('preserves node and edge identity when display flags are unchanged', () => {
+    const graph = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const related = new Set<string>();
+
+    const plain = erdDisplayNodes(graph.nodes, related, '');
+    // No search and nothing related: every node keeps its identity, which
+    // is what lets memoized node components bail out on unrelated renders.
+    expect(plain.every((node, index) => node === graph.nodes[index])).toBe(true);
+
+    const search = graph.nodes[0]!.data.fields[0]!.apiName;
+    const dimmed = erdDisplayNodes(graph.nodes, related, search);
+    expect(dimmed[0]).toBe(graph.nodes[0]);
+    expect(dimmed.some((node, index) => node.data.dimmed && node !== graph.nodes[index])).toBe(true);
+    // Re-running with the same inputs on the result is stable again.
+    const again = erdDisplayNodes(dimmed, related, search);
+    expect(again.every((node, index) => node === dimmed[index])).toBe(true);
+
+    const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+    const plainEdges = erdDisplayEdges(graph.edges, byId, { selectedNodeId: null, selectedEdgeId: null, search: '' });
+    // Feeding the previous output back in (the drag/pan scenario) is stable.
+    const restyled = erdDisplayEdges(plainEdges, byId, { selectedNodeId: null, selectedEdgeId: null, search: '' });
+    expect(restyled.every((edge, index) => edge === plainEdges[index])).toBe(true);
+    expect(plainEdges[0]?.style?.opacity).toBe(1);
+
+    const nodeId = graph.nodes[0]!.id;
+    const highlighted = erdDisplayEdges(plainEdges, byId, { selectedNodeId: nodeId, selectedEdgeId: null, search: '' });
+    const touched = highlighted.filter((edge, index) => edge !== plainEdges[index]);
+    expect(touched.length).toBeGreaterThan(0);
+    expect(touched.every((edge) => edge.style?.strokeWidth === 2.4)).toBe(true);
+    expect(highlighted.every((edge, index) =>
+      touched.includes(edge) || edge === plainEdges[index])).toBe(true);
+  });
+
+  it('lays out wide graphs above the soft limit with finite distinct positions', () => {
+    // 200 DMOs in a binary-tree hierarchy: above ERD_NODE_SOFT_LIMIT the
+    // builder takes the fast tight-tree ranker path (draw-all only).
+    const template = demoInventory.dmos[0]!;
+    const relTemplate = demoInventory.relationships[0]!;
+    const count = 200;
+    const dmos = Array.from({ length: count }, (_, index) => ({
+      ...template,
+      apiName: `Wide_${String(index).padStart(3, '0')}__dlm`,
+      label: `Wide ${index}`,
+    }));
+    const relationships = Array.from({ length: count - 1 }, (_, i) => {
+      const child = i + 1;
+      const parent = Math.floor((child - 1) / 2);
+      return {
+        ...relTemplate,
+        id: `tree-${child}`,
+        source: `Wide_${String(child).padStart(3, '0')}__dlm`,
+        target: `Wide_${String(parent).padStart(3, '0')}__dlm`,
+        label: 'ParentId',
+        certainty: 'confirmed' as const,
+      };
+    });
+    const graph = buildErdGraph(
+      { ...demoInventory, dmos, dlos: [], relationships },
+      { direction: 'LR', sortMode: 'connected', objectType: 'dmo' },
+    );
+    expect(graph.nodes).toHaveLength(count);
+    expect(graph.nodes.every((node) => Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
+    expect(new Set(graph.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBe(count);
   });
 });

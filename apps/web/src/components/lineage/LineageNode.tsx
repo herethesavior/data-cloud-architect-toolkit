@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Handle } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
 import { lineageHandlePosition } from '../../lib/lineageGraph.ts';
@@ -21,7 +22,9 @@ const stageLabels: Record<LineageNodeKind, string> = {
   external: 'GAP',
 };
 
-export function LineageNodeComponent({ data, selected }: NodeProps<LineageFlowNode>) {
+// Memoized for the same reason as the ERD node: unchanged nodes must not
+// re-render on every canvas store change at graph scale.
+export const LineageNodeComponent = memo(function LineageNodeComponent({ data, selected }: NodeProps<LineageFlowNode>) {
   const classes = [
     'lineage-node',
     `lineage-node-${data.kind}`,
@@ -61,4 +64,4 @@ export function LineageNodeComponent({ data, selected }: NodeProps<LineageFlowNo
       />
     </div>
   );
-}
+});

@@ -16,6 +16,17 @@ by release train rather than by individual unpublished versions.
 
 ### Added
 
+- ERD and Lineage draw-all graphs are measurably smoother: dagre layout
+  uses the fast tight-tree ranker above the existing soft limits (measured
+  ~6.5x faster on wide synthetic graphs with a near-identical bounding
+  box; small graphs keep network-simplex), custom node components are
+  memoized, display-node/edge mapping preserves object identity for
+  unchanged flags, and canvas callbacks are referentially stable. In a
+  480-object draw-all harness, ERD pan p95 frame time fell from 66.7ms to
+  16.8ms and long frames from 89 to 2; wide-graph lineage mount fell from
+  ~11.6s to ~2.7s. `onlyRenderVisibleElements` was evaluated and rejected
+  (blank-viewport/remount hazards in this setup), as was an app-wide
+  React Compiler enablement (separate scoped spike recommended).
 - Change Impact Analyzer upgrade: results can be filtered by grounding,
   review group, data space, exact field links, and a shareable `q` search;
   all-paths traversal can be capped at a maximum hop count; results order
@@ -37,6 +48,14 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Change Impact Analyzer layout: the "Before you change" checklist now
+  sits directly under the summary stats instead of below the filters, the
+  filter panel is one compact bar (search, data space, and order on one
+  row; zero-count groups hidden), the target picker's direction/depth rows
+  are labelled, the total stat reads "Items reviewed" at direct depth
+  (it was "All reviewed paths" even when only direct items existed), and
+  result cards no longer repeat the evidence chain in prose above the
+  steps that already show it.
 - Change Impact items now carry their full step-by-step evidence chain
   (previously only the final step survived, so multi-hop results could not
   show how they were reached), gaps inherit the closest reach across both

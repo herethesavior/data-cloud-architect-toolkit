@@ -9,6 +9,8 @@ import {
   filterLineageGraphToConnected,
   getLineagePositions,
   lineageDash,
+  lineageDisplayEdges,
+  lineageDisplayNodes,
   lineageHandlePosition,
   lineageMinimapNodeColor,
   lineageNodeMatchesSearch,
@@ -188,5 +190,66 @@ describe('lineage flow model', () => {
   it('enforces the lineage soft limit strictly above it', () => {
     expect(exceedsLineageSoftLimit(200)).toBe(false);
     expect(exceedsLineageSoftLimit(201)).toBe(true);
+  });
+
+  it('preserves node and edge identity when display flags are unchanged', () => {
+    const flow = buildLineageFlow(graph, 'LR');
+
+    const plain = lineageDisplayNodes(flow.nodes, '', null);
+    expect(plain.every((node, index) => node === flow.nodes[index])).toBe(true);
+
+    const search = flow.nodes[0]!.data.apiName;
+    const dimmed = lineageDisplayNodes(flow.nodes, search, null);
+    expect(dimmed[0]).toBe(flow.nodes[0]);
+    expect(dimmed.some((node, index) => node.data.dimmed && node !== flow.nodes[index])).toBe(true);
+    const again = lineageDisplayNodes(dimmed, search, null);
+    expect(again.every((node, index) => node === dimmed[index])).toBe(true);
+
+    const byId = new Map(flow.nodes.map((node) => [node.id, node]));
+    const plainEdges = lineageDisplayEdges(flow.edges, byId, {
+      selectedNodeId: null, selectedEdgeId: null, search: '', trace: null,
+    });
+    expect(plainEdges[0]?.style?.opacity).toBe(1);
+    const restyled = lineageDisplayEdges(plainEdges, byId, {
+      selectedNodeId: null, selectedEdgeId: null, search: '', trace: null,
+    });
+    expect(restyled.every((edge, index) => edge === plainEdges[index])).toBe(true);
+  });
+
+  it('lays out graphs above the soft limit with finite distinct positions', () => {
+    // 120 DLO->transform->DLO segments = 239+ steps: above the 200 soft
+    // limit the builder takes the fast tight-tree ranker path (draw-all
+    // only); small graphs keep network-simplex (covered above).
+    const dloTemplate = demoInventory.dlos[0]!;
+    const transformTemplate = demoInventory.dataTransforms[0]!;
+    const count = 120;
+    const dlos = Array.from({ length: count }, (_, index) => ({
+      ...dloTemplate,
+      apiName: `Wide_DLO_${index}__dll`,
+      label: `Wide DLO ${index}`,
+    }));
+    const dataTransforms = Array.from({ length: count - 1 }, (_, index) => ({
+      ...transformTemplate,
+      apiName: `Wide_Transform_${index}__dtm`,
+      label: `Wide Transform ${index}`,
+      inputs: [dlos[index]!.apiName],
+      outputs: [dlos[index + 1]!.apiName],
+    }));
+    const wideGraph = buildLineageGraph({
+      ...demoInventory,
+      dlos,
+      dmos: [],
+      mappings: [],
+      relationships: [],
+      dataStreams: [],
+      dataTransforms,
+      segments: [], activations: [], activationTargets: [], identityResolutions: [],
+      dataGraphs: [], calculatedInsights: [], dataActions: [], dataActionTargets: [],
+    });
+    expect(wideGraph.nodes.length).toBeGreaterThan(200);
+    const flow = buildLineageFlow(wideGraph, 'LR');
+    expect(flow.nodes).toHaveLength(wideGraph.nodes.length);
+    expect(flow.nodes.every((node) => Number.isFinite(node.position.x) && Number.isFinite(node.position.y))).toBe(true);
+    expect(new Set(flow.nodes.map((node) => `${node.position.x}:${node.position.y}`)).size).toBe(flow.nodes.length);
   });
 });

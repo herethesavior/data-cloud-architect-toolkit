@@ -269,7 +269,11 @@ function ResultCard({
           </Badge>
         </div>
       </div>
-      <p className="mt-2 text-xs text-ink-soft">{item.why}</p>
+      {/* Walked items show the chain as numbered steps below; the prose
+          chain would only repeat it. Gap items have no steps and keep why. */}
+      {item.steps.length === 0 ? (
+        <p className="mt-2 text-xs text-ink-soft">{item.why}</p>
+      ) : null}
       {item.kind === 'relationship' && item.cardinality ? (
         <p className="mt-1 text-xs text-ink-soft">
           Cardinality:{' '}
@@ -588,7 +592,7 @@ function AnalyzerView({
       ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
-        <Panel className="space-y-4">
+        <Panel className="space-y-3">
           <SectionHeading title="Choose a target" description="Pick an object, field, or relationship from the current snapshot." />
           <SearchField
             value={search}
@@ -614,7 +618,8 @@ function AnalyzerView({
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Impact direction">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Impact direction">
+            <span className="text-xs font-medium text-ink-soft">Direction</span>
             {directionOptions.map((option) => (
               <button
                 key={option.value}
@@ -627,7 +632,8 @@ function AnalyzerView({
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Impact depth">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Impact depth">
+            <span className="text-xs font-medium text-ink-soft">Depth</span>
             {depthOptions.map((option) => (
               <button
                 key={option.value}
@@ -641,11 +647,11 @@ function AnalyzerView({
             ))}
           </div>
           {depth === 'all' ? (
-            <div className="min-w-0">
-              <label htmlFor="impact-max-hops" className="label-xs mb-1.5 block">Path length</label>
+            <div className="flex min-w-0 items-center gap-2">
+              <label htmlFor="impact-max-hops" className="whitespace-nowrap text-xs font-medium text-ink-soft">Path length</label>
               <select
                 id="impact-max-hops"
-                className="input h-9 w-full py-0 text-xs"
+                className="input h-9 min-w-0 flex-1 py-0 text-xs"
                 value={maxHops === null ? '' : String(maxHops)}
                 onChange={(event) => updateParams({ maxHops: event.target.value ? Number.parseInt(event.target.value, 10) : null })}
               >
@@ -714,7 +720,7 @@ function AnalyzerView({
                     <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{analysis.directCount}</dd>
                   </div>
                   <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
-                    <dt className="text-xs text-ink-soft">All reviewed paths</dt>
+                    <dt className="text-xs text-ink-soft">{depth === 'direct' ? 'Items reviewed' : 'All reviewed paths'}</dt>
                     <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{analysis.totalCount}</dd>
                   </div>
                   <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
@@ -755,10 +761,22 @@ function AnalyzerView({
                 </div>
               </Panel>
 
-              <Panel id="impact-filters" tabIndex={-1} className="space-y-4">
+              <Panel>
+                <SectionHeading title="Before you change" description="Derived from the items currently in view." />
+                <ul className="space-y-1.5">
+                  {checklistLines.map((line, index) => (
+                    <li key={`${index}:${line}`} className="flex gap-2 text-sm text-ink-soft">
+                      <span aria-hidden="true" className="mt-0.5 text-brand">•</span>
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+
+              <Panel id="impact-filters" tabIndex={-1} className="space-y-3">
                 <SectionHeading
                   title="Filter and order results"
-                  description={`${analysis.totalCount} item${analysis.totalCount === 1 ? '' : 's'} in view. Filters narrow what is reviewed without severing paths; exports use the same view.`}
+                  description={`${analysis.totalCount} item${analysis.totalCount === 1 ? '' : 's'} in view — exports use this same view.`}
                   action={(
                     <button
                       type="button"
@@ -773,13 +791,46 @@ function AnalyzerView({
                     </button>
                   )}
                 />
-                <SearchField
-                  value={resultQuery}
-                  onChange={(value) => updateParams({ query: value }, 'replace')}
-                  label="Search impact results"
-                  placeholder="Search label, evidence, data space"
-                />
-                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by grounding">
+                <div className="flex flex-wrap items-end gap-2">
+                  <SearchField
+                    value={resultQuery}
+                    onChange={(value) => updateParams({ query: value }, 'replace')}
+                    label="Search impact results"
+                    placeholder="Search label, evidence, data space"
+                    className="flex-[1_1_14rem]"
+                  />
+                  {dataSpaceOptions.length > 0 || dataSpace ? (
+                    <div className="min-w-0 flex-[1_1_10rem] sm:max-w-44">
+                      <label htmlFor="impact-data-space" className="label-xs mb-1 block">Data Space</label>
+                      <select
+                        id="impact-data-space"
+                        className="input h-9 w-full py-0 text-xs"
+                        value={dataSpace ?? ''}
+                        onChange={(event) => updateParams({ dataSpace: event.target.value || null })}
+                      >
+                        <option value="">All data spaces</option>
+                        {dataSpaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
+                        {dataSpace && !dataSpaceOptions.includes(dataSpace) ? (
+                          <option value={dataSpace}>{dataSpace}</option>
+                        ) : null}
+                      </select>
+                    </div>
+                  ) : null}
+                  <div className="min-w-0 flex-[1_1_9rem] sm:max-w-40">
+                    <label htmlFor="impact-sort" className="label-xs mb-1 block">Order</label>
+                    <select
+                      id="impact-sort"
+                      className="input h-9 w-full py-0 text-xs"
+                      value={sort}
+                      onChange={(event) => updateParams({ sort: event.target.value as ImpactSort })}
+                    >
+                      {SORT_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by grounding">
                   <span className="text-xs font-medium text-ink-soft">Grounding</span>
                   {ALL_CONFIDENCES.map((confidence) => {
                     const active = confidences.includes(confidence);
@@ -809,24 +860,24 @@ function AnalyzerView({
                     </button>
                   ) : null}
                 </div>
-                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by review group">
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by review group">
                   <span className="text-xs font-medium text-ink-soft">Groups</span>
                   {GROUP_ORDER.map((group) => {
                     const count = scopeCounts?.byGroup[group] ?? 0;
                     const active = groupFilter.includes(group);
+                    // Groups with nothing in scope are hidden instead of
+                    // taking chip space (an active zero-count group from a
+                    // deep link stays visible so it can be toggled off).
+                    if (count === 0 && !active) return null;
                     const soleActive = active && groupFilter.length === 1;
-                    // An active chip stays operable even at zero scope count;
-                    // a sole-active chip is disabled with an explanation
+                    // A sole-active chip is disabled with an explanation
                     // instead of silently doing nothing when clicked.
-                    const disabled = soleActive || (count === 0 && !active);
                     return (
                       <button
                         key={group}
                         type="button"
-                        disabled={disabled}
-                        title={soleActive
-                          ? 'At least one group must remain selected'
-                          : count === 0 && !active ? 'No items in this group in the current scope' : undefined}
+                        disabled={soleActive}
+                        title={soleActive ? 'At least one group must remain selected' : undefined}
                         className={`btn-quiet px-2.5 text-xs disabled:opacity-40 ${active ? 'text-brand' : ''}`}
                         aria-pressed={active}
                         onClick={() => updateParams({ groups: toggleInList(groupFilter, group) })}
@@ -836,53 +887,9 @@ function AnalyzerView({
                     );
                   })}
                 </div>
-                <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
-                  {dataSpaceOptions.length > 0 || dataSpace ? (
-                    <div className="min-w-0 flex-[1_1_12rem] sm:max-w-56">
-                      <label htmlFor="impact-data-space" className="label-xs mb-1.5 block">Data Space</label>
-                      <select
-                        id="impact-data-space"
-                        className="input h-9 w-full py-0 text-xs"
-                        value={dataSpace ?? ''}
-                        onChange={(event) => updateParams({ dataSpace: event.target.value || null })}
-                      >
-                        <option value="">All data spaces</option>
-                        {dataSpaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
-                        {dataSpace && !dataSpaceOptions.includes(dataSpace) ? (
-                          <option value={dataSpace}>{dataSpace}</option>
-                        ) : null}
-                      </select>
-                    </div>
-                  ) : null}
-                  <div className="min-w-0 flex-[1_1_12rem] sm:max-w-56">
-                    <label htmlFor="impact-sort" className="label-xs mb-1.5 block">Order</label>
-                    <select
-                      id="impact-sort"
-                      className="input h-9 w-full py-0 text-xs"
-                      value={sort}
-                      onChange={(event) => updateParams({ sort: event.target.value as ImpactSort })}
-                    >
-                      {SORT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>{option.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
                 <p className="text-xs text-ink-faint">
-                  Data Space and hop-depth filters bound the traversal itself; grounding, group, exact-link, and search filters narrow the reviewed items.
+                  Data Space and path length bound the traversal; the other filters narrow this list.
                 </p>
-              </Panel>
-
-              <Panel>
-                <SectionHeading title="Before you change" description="Derived from the items currently in view." />
-                <ul className="space-y-1.5">
-                  {checklistLines.map((line, index) => (
-                    <li key={`${index}:${line}`} className="flex gap-2 text-sm text-ink-soft">
-                      <span aria-hidden="true" className="mt-0.5 text-brand">•</span>
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
               </Panel>
 
               {groups.length === 0 ? (
