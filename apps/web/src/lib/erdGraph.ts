@@ -828,11 +828,13 @@ export function erdDisplayNodes(
   traceNodeIds?: ReadonlySet<string> | null,
 ): ErdObjectNode[] {
   const traceActive = traceNodeIds != null;
-  return nodes.map((node) => {
+  let changed = false;
+  const mapped = nodes.map((node) => {
     const searchDimmed = search.trim().length > 0 && !nodeMatchesSearch(node, search);
     const dimmed = searchDimmed || (traceActive && !traceNodeIds.has(node.id));
     const relatedFlag = related.has(node.id) || (traceActive && traceNodeIds.has(node.id));
     if (node.data.dimmed === dimmed && node.data.related === relatedFlag) return node;
+    changed = true;
     return {
       ...node,
       data: {
@@ -842,6 +844,10 @@ export function erdDisplayNodes(
       },
     };
   });
+  // Array identity matters as much as element identity: returning the
+  // input array lets React Flow skip its store sync entirely when only
+  // page chrome (the detail panel) re-rendered.
+  return changed ? mapped : nodes;
 }
 
 export function erdDisplayEdges(
@@ -856,7 +862,8 @@ export function erdDisplayEdges(
 ): ErdRelationshipEdge[] {
   const { selectedNodeId, selectedEdgeId, search, traceEdgeIds } = options;
   const traceActive = traceEdgeIds != null;
-  return edges.map((edge) => {
+  let changed = false;
+  const mapped = edges.map((edge) => {
     const highlighted = selectedEdgeId === edge.id
       || Boolean(selectedNodeId && (edge.source === selectedNodeId || edge.target === selectedNodeId))
       || (traceActive && traceEdgeIds.has(edge.id));
@@ -872,6 +879,7 @@ export function erdDisplayEdges(
     if (edge.zIndex === zIndex && edge.style?.opacity === opacity && edge.style?.strokeWidth === strokeWidth) {
       return edge;
     }
+    changed = true;
     return {
       ...edge,
       zIndex,
@@ -882,6 +890,7 @@ export function erdDisplayEdges(
       },
     };
   });
+  return changed ? mapped : edges;
 }
 
 export function nodeMatchesSearch(node: ErdObjectNode, query: string): boolean {

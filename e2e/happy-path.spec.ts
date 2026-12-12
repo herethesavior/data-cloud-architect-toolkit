@@ -1389,10 +1389,14 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
   await expect(page.getByText('1:1 (raw: OneToOne)', { exact: true })).toBeVisible();
 
   // The object-type selector reveals the DLO→DMO medallion chain as flow edges.
+  // 22 edges: 10 relationships + 12 aggregated flow connectors (mapping and
+  // transform flows between the same pair draw once; the ambiguous
+  // Enrich_Order_Items transform draws none — see the note under the canvas).
   await page.getByRole('button', { name: 'All cardinalities (10)' }).click();
   await page.getByRole('button', { name: 'DLO + DMO' }).click();
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(31);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(22);
+  await expect(page.getByText(/not drawn: the metadata does not say which input feeds which output/)).toBeVisible();
   await expect(page.locator('.react-flow__node-erdObject').getByText('Account DLO (cleaned)', { exact: true })).toBeVisible();
 
   // A flow edge is not an impact target: no dead Analyze impact link.
@@ -1417,6 +1421,29 @@ test('ERD Explorer shows the richer demo model and filters grounded edges', asyn
   await page.locator('.react-flow__node-erdObject').first().waitFor();
   await expect(page.getByRole('button', { name: 'DLO + DMO' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.react-flow__node-erdObject')).toHaveCount(17);
+});
+
+test('ERD trace highlights downstream and upstream paths from the selected object', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'ERD Explorer' }).click();
+  await page.getByRole('button', { name: 'DLO + DMO' }).click();
+  await page.locator('.react-flow__node-erdObject').filter({ hasText: 'Account DLO (cleaned)' }).click();
+
+  // Downstream: Account_Clean_DLO feeds Contact_DMO and Account_DMO;
+  // its own upstream (Account_DLO) recedes.
+  await page.getByRole('button', { name: 'Downstream', exact: true }).click();
+  await expect(page.getByText(/Tracing downstream from/)).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="dlo:Account_DLO__dll"] .erd-node-dimmed')).toHaveCount(1);
+  await expect(page.locator('.react-flow__node[data-id="Contact_DMO__dlm"] .erd-node-dimmed')).toHaveCount(0);
+  await expect(page.locator('.react-flow__node[data-id="Account_DMO__dlm"] .erd-node-dimmed')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Upstream', exact: true }).click();
+  await expect(page.locator('.react-flow__node[data-id="dlo:Account_DLO__dll"] .erd-node-dimmed')).toHaveCount(0);
+  await expect(page.locator('.react-flow__node[data-id="Contact_DMO__dlm"] .erd-node-dimmed')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Clear trace' }).click();
+  await expect(page.locator('.react-flow__node[data-id="dlo:Account_DLO__dll"] .erd-node-dimmed')).toHaveCount(0);
+  await expect(page.getByText(/Tracing upstream from/)).toHaveCount(0);
 });
 
 test('ERD selection does not resurrect after the object is filtered out and back', async ({ page }) => {

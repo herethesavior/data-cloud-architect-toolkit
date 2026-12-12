@@ -164,6 +164,7 @@ function ErdExplorerView({
   const [cardinalityFilter, setCardinalityFilter] = useState<ErdCardinalityFilter>(initial.cardinality);
   const [objectType, setObjectType] = useState<ErdObjectType>(initial.objectType);
   const [traceMode, setTraceMode] = useState<ErdTraceMode>(initial.traceMode);
+  const [draggingNode, setDraggingNode] = useState(false);
   const [drawAllAnyway, setDrawAllAnyway] = useState(false);
   // The Data Space choice is the shared per-workspace preference, with a
   // visible toolbar select below; unlike the name pattern it persists, so
@@ -599,6 +600,7 @@ function ErdExplorerView({
   }, []);
 
   const handleNodeDragStop = useCallback((_: MouseEvent | TouchEvent, __: ErdObjectNode, dragged: ErdObjectNode[]) => {
+    setDraggingNode(false);
     const positions = getErdPositions(flow.getNodes() as ErdObjectNode[]);
     for (const node of dragged) positions[node.id] = { ...node.position };
     persist({ positions });
@@ -1244,6 +1246,7 @@ function ErdExplorerView({
               onEdgeClick={handleEdgeClick}
               onPaneClick={handlePaneClick}
               onSelectionChange={handleSelectionChange}
+              onNodeDragStart={() => setDraggingNode(true)}
               onNodeDragStop={handleNodeDragStop}
               onMoveEnd={handleMoveEnd}
             >
@@ -1255,7 +1258,10 @@ function ErdExplorerView({
                   color="var(--color-line-strong)"
                 />
               ) : null}
-              {minimap ? (
+              {/* The minimap re-renders every node rect on each store
+                  change; while a node is being dragged that per-frame
+                  work is pure lag, so the minimap rests until drag end. */}
+              {minimap && !draggingNode ? (
                 <MiniMap
                   pannable
                   zoomable
