@@ -28,7 +28,7 @@ by release train rather than by individual unpublished versions.
   bug), display arrays keep identity across drags and selections and the
   minimap rests while dragging, and Trace modes (Off / Full path /
   Upstream / Downstream, persisted) highlight paths from the selection
-  like Lineage.
+  like Lineage (#124).
 - Shared Data Space filter: one per-org Data Space choice (persisted in
   this browser per workspace) now filters every inventory explorer — DLO,
   DMO, Mapping (space derived from the target DMO, falling back to the
@@ -40,7 +40,7 @@ by release train rather than by individual unpublished versions.
   recorded space while a space is chosen; the graphs keep them visible.
   Following a link to a specific item clears the choice so the item is
   never hidden, the Dashboard stays org-wide, and the Data Spaces
-  catalogue itself is unfiltered by design.
+  catalogue itself is unfiltered by design (#124).
 - ERD and Lineage draw-all graphs are measurably smoother: dagre layout
   uses the fast tight-tree ranker above the existing soft limits (measured
   ~6.5x faster on wide synthetic graphs with a near-identical bounding
