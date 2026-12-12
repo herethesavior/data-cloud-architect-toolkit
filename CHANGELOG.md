@@ -27,6 +27,16 @@ by release train rather than by individual unpublished versions.
   ~11.6s to ~2.7s. `onlyRenderVisibleElements` was evaluated and rejected
   (blank-viewport/remount hazards in this setup), as was an app-wide
   React Compiler enablement (separate scoped spike recommended).
+- Sitewide inventory-page responsiveness: search filtering is deferred
+  (`useDeferredValue`) in the object, dictionary, mapping, stream,
+  transform, audiences, and impact explorers so typing never blocks on
+  filtering, the Data Dictionary and Object/Stream explorers build their
+  row sets, search haystacks, and DLO-space indexes once per snapshot
+  instead of per keystroke (streams previously resolved data spaces with
+  a linear DLO scan per stream), and `DataTable` no longer re-sorts
+  unchanged row sets on unrelated renders. Measured on a synthetic
+  2,000-object org: dictionary typing p95 133ms → 17ms, streams p95
+  83ms → 17ms, DMO explorer mount 2.3s → 1.0s.
 - Change Impact Analyzer upgrade: results can be filtered by grounding,
   review group, data space, exact field links, and a shareable `q` search;
   all-paths traversal can be capped at a maximum hop count; results order
