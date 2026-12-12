@@ -112,14 +112,23 @@ test('one Data Space choice carries across explorers and survives reload', async
   await expect(page.getByLabel('Filter by data space')).toHaveValue('all');
   await page.getByLabel('Filter by data space').selectOption('sales_space');
   // Only sales_space DLOs remain: the default-space Account DLO is gone.
+  // (Scoped to the desktop table: the hidden mobile cards duplicate names.)
   await expect(page.locator('main').getByText('Account_DLO__dll')).toHaveCount(0);
-  await expect(page.locator('main').getByText('Order_DLO__dll').first()).toBeVisible();
+  await expect(page.getByRole('table').getByText('Order_DLO__dll')).toBeVisible();
 
   // The same choice, untouched, filters pages that never had the control.
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Mapping Explorer' }).click();
   await expect(page.locator('h1')).toHaveText('Mapping Explorer');
   await expect(page.getByLabel('Filter by data space')).toHaveValue('sales_space');
-  await expect(page.locator('main').getByText('sales_space').first()).toBeVisible();
+  // Only mappings whose target DMO (or source DLO) is in sales_space remain.
+  const dmoSpace = new Map(demoInventory.dmos.map((dmo) => [dmo.apiName.toLowerCase(), dmo.dataSpace]));
+  const dloSpace = new Map(demoInventory.dlos.map((dlo) => [dlo.apiName.toLowerCase(), dlo.dataSpace]));
+  const spaceOf = (mapping: (typeof demoInventory.mappings)[number]) =>
+    dmoSpace.get(mapping.targetObject.toLowerCase()) ?? dloSpace.get(mapping.sourceObject.toLowerCase()) ?? null;
+  const salesMappings = demoInventory.mappings.filter((mapping) => spaceOf(mapping) === 'sales_space');
+  const defaultMapping = demoInventory.mappings.find((mapping) => spaceOf(mapping) === 'default')!;
+  await expect(page.getByText(`${salesMappings.length} of ${demoInventory.mappings.length} mappings`)).toBeVisible();
+  await expect(page.locator('main').getByText(defaultMapping.apiName!)).toHaveCount(0);
 
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Dictionary' }).click();
   await expect(page.locator('h1')).toHaveText('Data Dictionary');
@@ -131,7 +140,7 @@ test('one Data Space choice carries across explorers and survives reload', async
   await expect(page.locator('h1')).toHaveText('Data Dictionary');
   await expect(page.getByLabel('Filter by data space')).toHaveValue('sales_space');
   await page.getByLabel('Filter by data space').selectOption('all');
-  await expect(page.locator('main').getByText('Account_DLO__dll').first()).toBeVisible();
+  await expect(page.getByRole('table').getByText('Account_DLO__dll').first()).toBeVisible();
 });
 
 test('palette data-space result lands on its Data Spaces card', async ({ page }) => {
