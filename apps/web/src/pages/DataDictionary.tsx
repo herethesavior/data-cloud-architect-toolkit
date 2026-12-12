@@ -7,6 +7,8 @@ import {
 } from '@dcat/exporters';
 import { isFamilyLoading, shownCountLabel } from '../lib/inventoryDisplay.ts';
 import { buildDictionaryRows } from '../lib/inventory.ts';
+import { canonicalDataSpace, dataSpaceOptions, matchesDataSpace, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
+import { DataSpaceFilter } from '../components/DataSpaceFilter.tsx';
 import { EmptyState } from '../components/DataStates.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
@@ -124,9 +126,9 @@ const DICTIONARY_CSV_HEADERS = [
 ];
 
 /**
- * CSV and Markdown export the rows currently visible (search + type filter),
- * matching every other explorer. Only JSON is the complete inventory, which
- * its menu label says plainly.
+ * CSV and Markdown export the rows currently visible (search, type, and
+ * Data Space filters), matching every other explorer. Only JSON is the
+ * complete inventory, which its menu label says plainly.
  */
 function exportText(inventory: InventorySnapshot, rows: DictionaryRow[], totalRows: number, format: ExportFormat): { contents: string; mimeType: string; extension: string } {
   if (format === 'csv') {
@@ -183,6 +185,7 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
   // 100k-row) filter catches up as a transition instead of blocking input.
   const deferredSearch = useDeferredValue(search);
   const [type, setType] = useState<'all' | 'DLO' | 'DMO'>('all');
+  const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
   const [message, setMessage] = useState('');
   // Lifted so the phone sort controls and the desktop table headers drive
   // one shared sort (the table is hidden on phones, cards on desktop).
@@ -204,10 +207,16 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
       row.field.dataType ?? '',
       row.field.description ?? '',
     ].join(' ').toLowerCase());
-    return { rows, haystacks };
+    const spaces = query.data
+      ? dataSpaceOptions(query.data, [
+        ...query.data.dlos.map((object) => object.dataSpace),
+        ...query.data.dmos.map((object) => object.dataSpace),
+      ])
+      : [];
+    return { rows, haystacks, spaces };
   // Keyed on the consumed family arrays (see ObjectExplorer): merges that
   // preserve array identity do not rebuild the row set.
-  }, [query.data?.dlos, query.data?.dmos]);
+  }, [query.data?.dlos, query.data?.dmos, query.data?.dataSpaces]);
 
   return (
     <InventoryBoundary query={query} context={context}>
@@ -215,9 +224,20 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
         const useMemoized = inventory === query.data;
         const allRows = useMemoized ? dictionaryData.rows : buildDictionaryRows(inventory);
         const haystacks = useMemoized ? dictionaryData.haystacks : null;
+        const spaceOptions = useMemoized
+          ? dictionaryData.spaces
+          : dataSpaceOptions(inventory, [
+            ...inventory.dlos.map((object) => object.dataSpace),
+            ...inventory.dmos.map((object) => object.dataSpace),
+          ]);
+        const activeSpace = canonicalDataSpace(spaceOptions, storedSpace);
+        const hasFilters = deferredSearch.trim() !== '' || type !== 'all' || activeSpace !== null;
         const terms = deferredSearch.toLowerCase().trim().split(/\s+/).filter(Boolean);
         const rows = allRows.filter((row, index) => {
           if (type !== 'all' && row.objectType !== type) return false;
+          // Rows for objects with no recorded space carry '—' and never
+          // match a named space (the strict list rule, as elsewhere).
+          if (!matchesDataSpace(row.dataSpace, activeSpace)) return false;
           if (terms.length === 0) return true;
           const haystack = haystacks?.[index] ?? [
             row.objectType,
@@ -268,6 +288,7 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                       <option value="DMO">DMO fields</option>
                     </select>
                   </label>
+                  <DataSpaceFilter options={spaceOptions} value={activeSpace} onChange={setStoredSpace} className="w-full sm:w-44" />
                   {freshness}
                   <ExportMenu items={exportItems} />
                 </>
@@ -298,14 +319,14 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                   : 'No fields found'}
                 description={isFamilyLoading(inventory, 'dlos') || isFamilyLoading(inventory, 'dmos')
                   ? 'Fields are still loading; this result is not final yet.'
-                  : deferredSearch.trim() !== '' || type !== 'all'
-                    ? 'No fields match the current filters. Try a different search term or object type.'
+                  : hasFilters
+                    ? 'No fields match the current filters. Try a different search term, object type, or data space.'
                     : 'This org returned no DLO or DMO fields.'}
-                action={deferredSearch.trim() !== '' || type !== 'all'
+                action={hasFilters
                   ? (
                     <Button
                       variant="secondary"
-                      onClick={() => { setSearch(''); setType('all'); }}
+                      onClick={() => { setSearch(''); setType('all'); setStoredSpace(null); }}
                     >
                       Clear search and filters
                     </Button>

@@ -20,6 +20,8 @@ import {
 } from '../lib/focusLink.ts';
 import { isFamilyLoading, shownFamilyCountLabel } from '../lib/inventoryDisplay.ts';
 import { filterByQuery, safeDateText, sameName } from '../lib/inventory.ts';
+import { canonicalDataSpace, dataSpaceOptions, matchesDataSpace, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
+import { DataSpaceFilter } from '../components/DataSpaceFilter.tsx';
 import { statusTone } from '../lib/statusTone.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { findCapability, resourceStatusMessage } from '../lib/resourceStatus.ts';
@@ -448,6 +450,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [type, setType] = useState('all');
+  const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
   const [selectedApiName, setSelectedApiName] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState('');
   const focusHandledRef = useRef(onFocusHandled);
@@ -460,17 +463,20 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
       setSelectedApiName(transform.apiName);
       setSearch('');
       setType('all');
+      setStoredSpace(null);
       focusHandledRef.current?.();
     } else if (!focusFamilyPending(query.data, familiesForFocusKind(focusObject.kind))) {
       setExportMessage(focusNotFoundMessage(focusObject));
       focusHandledRef.current?.();
     }
-  }, [focusObject, query.isSuccess, query.data]);
+  }, [focusObject, query.isSuccess, query.data, setStoredSpace]);
 
   return (
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => {
         const capability = findCapability(inventory, 'data-transforms');
+        const spaceOptions = dataSpaceOptions(inventory, inventory.dataTransforms.map((transform) => transform.dataSpace));
+        const activeSpace = canonicalDataSpace(spaceOptions, storedSpace);
         const transforms = filterByQuery(inventory.dataTransforms, deferredSearch, (transform) => [
           transform.label ?? '',
           transform.apiName,
@@ -479,8 +485,10 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
           transform.lastRunStatus ?? '',
           transform.description ?? '',
           transform.dataSpace ?? '',
-        ]).filter((transform) => type === 'all' || transform.type?.toLowerCase() === type);
-        const hasFilters = deferredSearch.trim() !== '' || type !== 'all';
+        ])
+          .filter((transform) => type === 'all' || transform.type?.toLowerCase() === type)
+          .filter((transform) => matchesDataSpace(transform.dataSpace, activeSpace));
+        const hasFilters = deferredSearch.trim() !== '' || type !== 'all' || activeSpace !== null;
         const selected = inventory.dataTransforms.find((transform) => transform.apiName === selectedApiName) ?? null;
 
         const download = (format: 'csv' | 'json' | 'markdown') => {
@@ -542,6 +550,15 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
             render: (transform) => <Badge tone={typeTone(transform.type)}>{shown(transform.type, 'Unknown')}</Badge>,
           },
           {
+            key: 'space',
+            header: 'Data space',
+            hideBelow: 'lg',
+            sortValue: (transform) => transform.dataSpace ?? null,
+            render: (transform) => (transform.dataSpace
+              ? <span className="mono">{transform.dataSpace}</span>
+              : <span className="text-ink-faint">—</span>),
+          },
+          {
             key: 'status',
             header: 'Transform status',
             hideBelow: 'sm',
@@ -595,6 +612,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                       <option value="streaming">Streaming</option>
                     </select>
                   </label>
+                  <DataSpaceFilter options={spaceOptions} value={activeSpace} onChange={setStoredSpace} className="w-full sm:w-44" />
                   {freshness}
                   <ExportMenu items={exportItems} />
                 </>
@@ -643,6 +661,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                         onClick={() => {
                           setSearch('');
                           setType('all');
+                          setStoredSpace(null);
                         }}
                       >
                         Clear search and filters
@@ -674,6 +693,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
                         <Badge tone={typeTone(transform.type)}>{shown(transform.type, 'Unknown')}</Badge>
                         <Badge tone="neutral">{shown(transform.status, 'Status unknown')}</Badge>
+                        {transform.dataSpace ? <Badge tone="neutral">{transform.dataSpace}</Badge> : null}
                         <span>{shown(transform.lastRunStatus, 'No run data')}</span>
                       </div>
                     </button>

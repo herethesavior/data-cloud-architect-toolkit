@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RESOURCE_FAMILIES } from '@dcat/core';
 import type { DiscoveryProgress, InventorySnapshot } from '@dcat/core';
@@ -9,6 +9,12 @@ import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
 import { api } from '../lib/api.ts';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import { createWorkspaceContext } from '../lib/workspace.ts';
+import {
+  loadDataSpacePreference,
+  mappingDataSpace,
+  saveDataSpacePreference,
+  spaceByObjectApiName,
+} from '../lib/dataSpaceFilter.ts';
 import { MappingExplorer } from './MappingExplorer.tsx';
 
 const context = createWorkspaceContext('live', {
@@ -73,6 +79,7 @@ function runningMappingsProgress(): DiscoveryProgress {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  localStorage.clear();
 });
 
 describe('MappingExplorer', () => {
@@ -117,5 +124,28 @@ describe('MappingExplorer', () => {
 
     expect(await screen.findByText(/isn't in the current snapshot/)).toBeInTheDocument();
     await waitFor(() => expect(onFocusHandled).toHaveBeenCalled());
+  });
+
+  it('filters mappings by their derived Data Space and persists the shared choice', async () => {
+    const inventory = structuredClone(demoInventory);
+    const dmoSpaces = spaceByObjectApiName(inventory.dmos);
+    const dloSpaces = spaceByObjectApiName(inventory.dlos);
+    const spaceOf = (mapping: (typeof inventory.mappings)[number]) => mappingDataSpace(mapping, dmoSpaces, dloSpaces);
+    const salesMapping = inventory.mappings.find((mapping) => spaceOf(mapping) === 'sales_space')!;
+    const defaultMapping = inventory.mappings.find((mapping) => spaceOf(mapping) === 'default')!;
+    const salesCount = inventory.mappings.filter((mapping) => spaceOf(mapping) === 'sales_space').length;
+    saveDataSpacePreference(context.contextId, 'sales_space');
+    renderExplorer({ kind: 'mapping', apiName: 'Missing_MAP__dlm' }, vi.fn(), inventory);
+
+    const select = await screen.findByLabelText('Filter by data space');
+    expect(select).toHaveValue('sales_space');
+    expect(screen.getByText(`${salesCount} of ${inventory.mappings.length} mappings`)).toBeInTheDocument();
+    expect(screen.getByText(salesMapping.apiName!)).toBeInTheDocument();
+    expect(screen.queryByText(defaultMapping.apiName!)).not.toBeInTheDocument();
+    expect(screen.getAllByText('sales_space').length).toBeGreaterThan(0);
+
+    fireEvent.change(select, { target: { value: 'all' } });
+    expect(loadDataSpacePreference(context.contextId)).toBeNull();
+    expect(screen.getByText(defaultMapping.apiName!)).toBeInTheDocument();
   });
 });
