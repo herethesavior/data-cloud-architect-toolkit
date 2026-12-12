@@ -53,6 +53,7 @@ import {
   nodeMatchesSearch,
   perspectiveCardinality,
   relatedNodeIds,
+  erdTraceHighlight,
 } from '../lib/erdGraph.ts';
 import type {
   ErdCardinalityFilter,
@@ -61,6 +62,7 @@ import type {
   ErdObjectType,
   ErdRelationshipEdge,
   ErdSortMode,
+  ErdTraceMode,
 } from '../lib/erdGraph.ts';
 import {
   DEFAULT_NAME_PATTERN_FILTER,
@@ -77,6 +79,7 @@ import type { ErdViewState } from '../lib/erdPreferences.ts';
 import { mergeSavedPositions } from '../lib/preferences.ts';
 import { canonicalDataSpace, dataSpaceOptions, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import { isFamilyLoading } from '../lib/inventoryDisplay.ts';
+import { sameName } from '../lib/inventory.ts';
 import { getThemePalette } from '../lib/theme.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
@@ -95,6 +98,13 @@ const objectTypeOptions: { value: ErdObjectType; label: string }[] = [
   { value: 'both', label: 'DLO + DMO' },
 ];
 
+const traceOptions: { value: ErdTraceMode; label: string }[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'full', label: 'Full path' },
+  { value: 'upstream', label: 'Upstream' },
+  { value: 'downstream', label: 'Downstream' },
+];
+
 const cardinalityFilters: { value: ErdCardinalityFilter; label: string }[] = [
   { value: 'all', label: 'All cardinalities' },
   { value: '1:1', label: '1:1' },
@@ -110,7 +120,7 @@ type ExportFormat = keyof typeof formatLabels;
 const nodeTypes: NodeTypes = { erdObject: ErdObjectNodeComponent };
 
 /** Placeholder graph while the large-graph guard is showing: no layout has run. */
-const EMPTY_ERD_GRAPH: ErdGraph = { nodes: [], edges: [], skippedFlowReferences: 0 };
+const EMPTY_ERD_GRAPH: ErdGraph = { nodes: [], edges: [], skippedFlowReferences: 0, ambiguousFlowReferences: 0 };
 
 /** Cheap object count for a selector mode — lengths only, no graph build. */
 function erdObjectCount(inventory: InventorySnapshot, objectType: ErdObjectType): number {
@@ -153,6 +163,7 @@ function ErdExplorerView({
   const [filter, setFilter] = useState<ErdCertaintyFilter>(initial.filter);
   const [cardinalityFilter, setCardinalityFilter] = useState<ErdCardinalityFilter>(initial.cardinality);
   const [objectType, setObjectType] = useState<ErdObjectType>(initial.objectType);
+  const [traceMode, setTraceMode] = useState<ErdTraceMode>(initial.traceMode);
   const [drawAllAnyway, setDrawAllAnyway] = useState(false);
   // The Data Space choice is the shared per-workspace preference, with a
   // visible toolbar select below; unlike the name pattern it persists, so
@@ -360,15 +371,18 @@ function ErdExplorerView({
     }
   }, [selectedNodeId, filteredGraph, inventory.progress?.state]);
 
-  const preferencesRef = useRef({ filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap });
-  preferencesRef.current = { filter, cardinality: cardinalityFilter, objectType, direction, sortMode, grid, minimap };
+  const preferencesRef = useRef({ filter, cardinality: cardinalityFilter, objectType, traceMode, direction, sortMode, grid, minimap });
+  preferencesRef.current = { filter, cardinality: cardinalityFilter, objectType, traceMode, direction, sortMode, grid, minimap };
   const savedPositionsRef = useRef(initial.positions);
 
   useEffect(() => {
     // The key includes the layout ranker tier: crossing the soft limit
     // changes the dagre ranker, so positions from the other tier's
-    // coordinate system must not be preserved for existing nodes.
-    const layoutKey = `${direction}:${sortMode}:${exceedsErdSoftLimit(filteredGraph.nodes.length)}`;
+    // coordinate system must not be preserved for existing nodes. The
+    // object type belongs in the key for the same reason: switching
+    // DMO/DLO modes mixes two dagre layouts (kept positions for existing
+    // nodes, fresh positions for new ones) and the nodes overlap.
+    const layoutKey = `${objectType}:${direction}:${sortMode}:${exceedsErdSoftLimit(filteredGraph.nodes.length)}`;
     const reapplyLayout = layoutKeyRef.current !== null && layoutKeyRef.current !== layoutKey;
     layoutKeyRef.current = layoutKey;
 
@@ -412,28 +426,43 @@ function ErdExplorerView({
     });
   }, [contextId, flow]);
 
-  const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  // Keyed on the built graph, not the flow nodes state: positions change
+  // on every drag frame, and rebuilding this map (and everything derived
+  // from it) per frame is what made dragging feel heavy at scale.
+  const nodeById = useMemo(() => new Map(filteredGraph.nodes.map((node) => [node.id, node])), [filteredGraph]);
   const searchMatches = useMemo(() => {
     // Behind the large-graph guard the canvas (and its nodes) is empty, so
     // counting flow nodes would falsely report "no matches"; the narrowed
-    // object count is the match count there.
+    // object count is the match count there. Otherwise count over the
+    // built graph, whose identity is stable across drags and selections.
     if (showGuardPanel) return narrowed.narrowedCount;
-    return nodes.filter((node) => nodeMatchesSearch(node, search)).length;
-  }, [showGuardPanel, narrowed, nodes, search]);
+    return filteredGraph.nodes.filter((node) => nodeMatchesSearch(node, search)).length;
+  }, [showGuardPanel, narrowed, filteredGraph, search]);
 
   const related = useMemo(
     () => relatedNodeIds(edges.find((edge) => edge.id === selectedEdgeId), selectedNodeId),
     [edges, selectedEdgeId, selectedNodeId],
   );
 
+  const trace = useMemo(
+    () => erdTraceHighlight(edges, traceMode, selectedNodeId, selectedEdgeId),
+    [edges, traceMode, selectedNodeId, selectedEdgeId],
+  );
+  const traceActive = traceMode !== 'off' && trace.nodeIds.size > 0;
+
   const displayNodes = useMemo<ErdObjectNode[]>(
-    () => erdDisplayNodes(nodes, related, search),
-    [nodes, related, search],
+    () => erdDisplayNodes(nodes, related, search, traceActive ? trace.nodeIds : null),
+    [nodes, related, search, trace, traceActive],
   );
 
   const displayEdges = useMemo<ErdRelationshipEdge[]>(
-    () => erdDisplayEdges(edges, nodeById, { selectedNodeId, selectedEdgeId, search }),
-    [edges, nodeById, nodes, search, selectedEdgeId, selectedNodeId],
+    () => erdDisplayEdges(edges, nodeById, {
+      selectedNodeId,
+      selectedEdgeId,
+      search,
+      traceEdgeIds: traceActive ? trace.edgeIds : null,
+    }),
+    [edges, nodeById, search, selectedEdgeId, selectedNodeId, trace, traceActive],
   );
 
   const focusNode = useCallback((id: string) => {
@@ -545,11 +574,22 @@ function ErdExplorerView({
       pendingFocusRef.current = null;
       focusNode(pending.id);
     } else {
-      if (!edges.some((edge) => edge.id === pending.id)) return;
+      // A deduped inferred duplicate's own id is not drawn; resolve it to
+      // the kept edge for the same pair and join field instead of waiting.
+      const relationship = inventory.relationships.find((edge) => sameFocusKey(edge.id, pending.id));
+      const targetId = edges.some((edge) => edge.id === pending.id)
+        ? pending.id
+        : relationship
+          ? edges.find((edge) => edge.data?.kind === 'relationship'
+            && sameName(edge.source, relationship.source)
+            && sameName(edge.target, relationship.target)
+            && sameName(edge.data.joinField, relationship.label ?? ''))?.id
+          : undefined;
+      if (!targetId) return;
       pendingFocusRef.current = null;
-      focusEdge(pending.id);
+      focusEdge(targetId);
     }
-  }, [nodes, edges, focusNode, focusEdge]);
+  }, [nodes, edges, focusNode, focusEdge, inventory]);
 
   const handleSelectionChange = useCallback(({ nodes: selectedNodes, edges: selectedEdges }: OnSelectionChangeParams<ErdObjectNode, ErdRelationshipEdge>) => {
     if (selectedNodes[0]) setSelectedNodeId(selectedNodes[0].id);
@@ -617,8 +657,14 @@ function ErdExplorerView({
   const handleObjectType = (next: ErdObjectType) => {
     setObjectType(next);
     setDrawAllAnyway(false);
-    setGuardDataSpace('all');
+    // The shared Data Space choice deliberately survives the switch: it
+    // is the user's investigation scope, not a per-mode view setting.
     persist({ objectType: next });
+  };
+
+  const handleTraceMode = (next: ErdTraceMode) => {
+    setTraceMode(next);
+    persist({ traceMode: next });
   };
 
   const applyLayout = useCallback((nextDirection: ErdLayoutDirection, nextSortMode: ErdSortMode) => {
@@ -661,6 +707,7 @@ function ErdExplorerView({
     setFilter('all');
     setCardinalityFilter('all');
     setObjectType('dmo');
+    setTraceMode('off');
     setDrawAllAnyway(false);
     setGuardDataSpace('all');
     setNameFilter(DEFAULT_NAME_PATTERN_FILTER);
@@ -875,6 +922,22 @@ function ErdExplorerView({
             checked={connectedOnly}
             onChange={handleConnectedOnlyChange}
           />
+          <div className="graph-segmented inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace path">
+            <span className="px-2 text-xs font-medium text-ink-soft">Trace:</span>
+            {traceOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => handleTraceMode(option.value)}
+                aria-pressed={traceMode === option.value}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  traceMode === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
           {/* Certainty/cardinality filters describe relationships only; in
               DLO-only mode every edge is flow, so both groups are hidden. */}
           {objectType !== 'dlo' ? (
@@ -1020,6 +1083,23 @@ function ErdExplorerView({
             }}
           >
             Show all Data Spaces
+          </button>
+        </p>
+      ) : null}
+
+      {traceActive ? (
+        <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+          Tracing {traceMode} from{' '}
+          {selectedEdge
+            ? `${selectedEdge.data?.sourceLabel ?? selectedEdge.source} → ${selectedEdge.data?.targetLabel ?? selectedEdge.target}`
+            : selectedNode?.data.label ?? selectedNodeId}
+          {' '}— {trace.nodeIds.size} object{trace.nodeIds.size === 1 ? '' : 's'}, {trace.edgeIds.size} link{trace.edgeIds.size === 1 ? '' : 's'} highlighted.
+          <button
+            type="button"
+            className="btn-quiet px-2 py-1 text-xs"
+            onClick={() => handleTraceMode('off')}
+          >
+            Clear trace
           </button>
         </p>
       ) : null}
@@ -1213,6 +1293,11 @@ function ErdExplorerView({
           {graph.skippedFlowReferences} reference{graph.skippedFlowReferences === 1 ? '' : 's'} not in this snapshot
         </p>
       ) : null}
+      {graph.ambiguousFlowReferences > 0 ? (
+        <p className="mt-2 text-[11px] text-ink-faint">
+          {graph.ambiguousFlowReferences} transform flow{graph.ambiguousFlowReferences === 1 ? '' : 's'} not drawn: the metadata does not say which input feeds which output. See Data Lineage Explorer for the transform-mediated path.
+        </p>
+      ) : null}
       <p className="mt-2 text-[11px] text-ink-faint">
         ERD exports contain DMO relationships; use the Lineage export for data flow.
       </p>
@@ -1254,7 +1339,9 @@ function ErdExplorerView({
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone="neutral" dot>Data flow</Badge>
                     <span className="text-xs text-ink-soft">
-                      {edge.data.flowKind === 'mapping' ? 'Mapping' : 'Transform'} · {edge.data.via}
+                      {edge.data.flows && edge.data.flows.length > 1
+                        ? `${edge.data.flows.length} flows · ${edge.data.via}`
+                        : `${edge.data.flowKind === 'mapping' ? 'Mapping' : 'Transform'} · ${edge.data.via}`}
                     </span>
                   </div>
                 ) : (
@@ -1282,9 +1369,20 @@ function ErdExplorerView({
                   {edge.source} <span className="text-ink-faint">→</span> {edge.target}
                 </p>
                 {edge.data?.kind === 'flow' ? (
-                  <p className="mt-1 text-xs text-ink-soft">
-                    Via: <span className="mono">{edge.data.via}</span>
-                  </p>
+                  edge.data.flows && edge.data.flows.length > 1 ? (
+                    <p className="mt-1 text-xs text-ink-soft">
+                      Via:
+                      {edge.data.flows.map((flow) => (
+                        <span key={`${flow.flowKind}:${flow.via}`} className="mono block">
+                          {flow.flowKind}: {flow.via}
+                        </span>
+                      ))}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-ink-soft">
+                      Via: <span className="mono">{edge.data.via}</span>
+                    </p>
+                  )
                 ) : (
                   <p className="mt-1 text-xs text-ink-soft">
                     Join fields: <span className="mono">{edge.data?.joinField}</span>
@@ -1388,8 +1486,12 @@ function ErdExplorerView({
                   ? [
                     ['Source', selectedEdge.data?.sourceLabel ?? selectedEdge.source],
                     ['Target', selectedEdge.data?.targetLabel ?? selectedEdge.target],
-                    ['Via', selectedEdge.data?.via ?? '—'],
-                    ['Flow', selectedEdge.data?.flowKind === 'mapping' ? 'Mapping' : 'Transform'],
+                    ['Via', selectedEdge.data?.flows && selectedEdge.data.flows.length > 1
+                      ? selectedEdge.data.flows.map((flow) => `${flow.flowKind}: ${flow.via}`).join(' · ')
+                      : selectedEdge.data?.via ?? '—'],
+                    ['Flow', selectedEdge.data?.flows && selectedEdge.data.flows.length > 1
+                      ? `${selectedEdge.data.flows.length} flows`
+                      : selectedEdge.data?.flowKind === 'mapping' ? 'Mapping' : 'Transform'],
                   ]
                   : [
                     ['Source', selectedEdge.data?.sourceLabel ?? selectedEdge.source],
