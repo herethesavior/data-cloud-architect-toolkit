@@ -94,7 +94,7 @@ export function PaginationControls({
           onClick={goPrevious}
           aria-disabled={page <= 1}
           aria-label="Previous page"
-          className="min-h-8 rounded-lg border border-line-strong bg-surface px-3 font-semibold transition-colors hover:bg-surface hover:text-ink aria-disabled:opacity-40"
+          className="min-h-9 rounded-lg border border-line-strong bg-surface px-3 font-semibold transition-colors hover:bg-surface hover:text-ink aria-disabled:opacity-40"
         >
           Previous
         </button>
@@ -103,7 +103,7 @@ export function PaginationControls({
           onClick={goNext}
           aria-disabled={page >= totalPages}
           aria-label="Next page"
-          className="min-h-8 rounded-lg border border-line-strong bg-surface px-3 font-semibold text-brand transition-colors hover:bg-brand-soft aria-disabled:opacity-40"
+          className="min-h-9 rounded-lg border border-line-strong bg-surface px-3 font-semibold text-brand transition-colors hover:bg-brand-soft aria-disabled:opacity-40"
         >
           Next
         </button>

@@ -893,6 +893,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
   return (
     <div className="space-y-5">
       <PageIntro
+        className="mb-0"
         title="Help"
         description="Start with a quick answer, find the right explorer, then understand how DCAT labels evidence."
         meta={<Badge tone="brand" dot>Read-only · Local-first</Badge>}

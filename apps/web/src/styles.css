@@ -569,6 +569,20 @@ html[data-theme='dark'] .dcat-mark {
     @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-medium text-on-brand transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
+  /* Dense 36px controls stay for mouse/pen, where they read as a compact
+     workbench; touch pointers get the 44px floor the nav items already use.
+     min-height (not height) so explicit h-9 utilities cannot shrink it back. */
+  @media (pointer: coarse) {
+    .btn,
+    .btn-primary,
+    .btn-secondary,
+    .btn-quiet,
+    .btn-danger,
+    .input {
+      min-height: 2.75rem;
+    }
+  }
+
   .input {
     @apply w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-brand focus:ring-2 focus:ring-brand/20;
   }

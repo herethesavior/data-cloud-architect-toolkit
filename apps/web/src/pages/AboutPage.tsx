@@ -1242,6 +1242,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
   return (
     <div className="space-y-5">
       <PageIntro
+        className="mb-0"
         title="About DCAT"
         description="Scroll through the story below, or open the full-screen deck."
         meta={<Badge tone="brand" dot>Read-only · Local-first</Badge>}

@@ -340,20 +340,20 @@ export function Settings({
                   setRefreshError('');
                   refreshCli.mutate();
                 }}
-                className="font-semibold underline underline-offset-2"
+                className="px-2 py-1 font-semibold underline underline-offset-2"
               >
                 Try again
               </button>
             </div>
           ) : null}
           {diagnosticsEnabled && bridgeQuery.isError && bridge ? (
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning" role="alert">
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-warning/20 bg-warning-soft px-4 py-2.5 text-sm text-warning" role="alert">
               <Icon name="warning" size={16} />
               <span>Diagnostics refresh failed: {describeError(bridgeQuery.error, 'bridge').message} Showing the last successful check.</span>
               <button
                 type="button"
                 onClick={() => void bridgeQuery.refetch()}
-                className="font-semibold underline underline-offset-2"
+                className="px-2 py-1 font-semibold underline underline-offset-2"
               >
                 Try again
               </button>

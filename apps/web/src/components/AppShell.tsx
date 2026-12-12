@@ -382,7 +382,7 @@ export function AppShell({
                 type="button"
                 onClick={onRetryMode}
                 disabled={isTogglingMode}
-                className="ml-auto font-semibold underline underline-offset-2 disabled:opacity-50"
+                className="ml-auto px-2 py-1 font-semibold underline underline-offset-2 disabled:opacity-50"
               >
                 Try again
               </button>

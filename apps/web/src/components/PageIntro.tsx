@@ -5,11 +5,15 @@ interface PageIntroProps {
   description: string;
   actions?: ReactNode;
   meta?: ReactNode;
+  /** Replaces the default bottom margin. Pass `mb-0` when the parent stack
+      (`space-y-*`) already supplies the gap below the intro, so the two
+      margins do not stack into double spacing. */
+  className?: string;
 }
 
-export function PageIntro({ title, description, actions, meta }: PageIntroProps) {
+export function PageIntro({ title, description, actions, meta, className }: PageIntroProps) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+    <div className={`${className ?? 'mb-5'} flex flex-wrap items-end justify-between gap-4`}>
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
         <p className="mt-1 max-w-2xl text-sm text-ink-soft">{description}</p>
