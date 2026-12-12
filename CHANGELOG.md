@@ -26,7 +26,7 @@ by release train rather than by individual unpublished versions.
   16.8ms and long frames from 89 to 2; wide-graph lineage mount fell from
   ~11.6s to ~2.7s. `onlyRenderVisibleElements` was evaluated and rejected
   (blank-viewport/remount hazards in this setup), as was an app-wide
-  React Compiler enablement (separate scoped spike recommended).
+  React Compiler enablement (separate scoped spike recommended) (#122).
 - Sitewide inventory-page responsiveness: search filtering is deferred
   (`useDeferredValue`) in the object, dictionary, mapping, stream,
   transform, audiences, and impact explorers so typing never blocks on
@@ -36,7 +36,7 @@ by release train rather than by individual unpublished versions.
   a linear DLO scan per stream), and `DataTable` no longer re-sorts
   unchanged row sets on unrelated renders. Measured on a synthetic
   2,000-object org: dictionary typing p95 133ms → 17ms, streams p95
-  83ms → 17ms, DMO explorer mount 2.3s → 1.0s.
+  83ms → 17ms, DMO explorer mount 2.3s → 1.0s (#122).
 - Change Impact Analyzer upgrade: results can be filtered by grounding,
   review group, data space, exact field links, and a shareable `q` search;
   all-paths traversal can be capped at a maximum hop count; results order
@@ -65,7 +65,7 @@ by release train rather than by individual unpublished versions.
   are labelled, the total stat reads "Items reviewed" at direct depth
   (it was "All reviewed paths" even when only direct items existed), and
   result cards no longer repeat the evidence chain in prose above the
-  steps that already show it.
+  steps that already show it (#122).
 - Change Impact items now carry their full step-by-step evidence chain
   (previously only the final step survived, so multi-hop results could not
   show how they were reached), gaps inherit the closest reach across both
