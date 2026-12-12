@@ -71,7 +71,7 @@ by release train rather than by individual unpublished versions.
   snapshot indexes key on the consumed family arrays so unrelated
   inventory batches don't rebuild them, haystack lookups compute on miss
   instead of silently excluding rows, and crossing the layout soft
-  limit re-applies dagre positions instead of mixing ranker tiers.
+  limit re-applies dagre positions instead of mixing ranker tiers (#123).
 - Change Impact Analyzer layout: the "Before you change" checklist now
   sits directly under the summary stats instead of below the filters, the
   filter panel is one compact bar (search, data space, and order on one
