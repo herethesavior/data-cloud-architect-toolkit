@@ -90,7 +90,7 @@ import { mergeSavedPositions } from '../lib/preferences.ts';
 import { PAGE_TITLES, pageHref } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 import { getThemePalette } from '../lib/theme.ts';
-import { canonicalDataSpace, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
+import { canonicalDataSpace, dataSpaceOptions, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 
@@ -236,9 +236,13 @@ function DataLineageExplorerView({
   const discoveryRunning = inventory.progress?.state === 'running';
   // Validate against the org's space list as well as the graph's: a space
   // that exists but currently contributes no lineage steps must not lose
-  // the shared choice for every other explorer.
-  const validSpaces = [...fullGraph.dataSpaces, ...inventory.dataSpaces.map((space) => space.apiName)];
-  const canonicalSpace = canonicalDataSpace(validSpaces, storedDataSpace);
+  // the shared choice for every other explorer — and the selects list the
+  // same union, so the active value is always a rendered option.
+  const lineageSpaceOptions = useMemo(
+    () => dataSpaceOptions(inventory, fullGraph.dataSpaces),
+    [inventory, fullGraph],
+  );
+  const canonicalSpace = canonicalDataSpace(lineageSpaceOptions, storedDataSpace);
   const activeDataSpace = storedDataSpace && (discoveryRunning || canonicalSpace)
     ? (canonicalSpace ?? storedDataSpace)
     : null;
@@ -270,10 +274,13 @@ function DataLineageExplorerView({
     const perSpace = new Map<string, number>();
     for (const node of fullGraph.nodes) {
       if (!node.dataSpace) spaceless += 1;
-      else perSpace.set(node.dataSpace, (perSpace.get(node.dataSpace) ?? 0) + 1);
+      else {
+        const canonical = canonicalDataSpace(lineageSpaceOptions, node.dataSpace) ?? node.dataSpace;
+        perSpace.set(canonical, (perSpace.get(canonical) ?? 0) + 1);
+      }
     }
     return { spaceless, perSpace };
-  }, [fullGraph]);
+  }, [fullGraph, lineageSpaceOptions]);
   const spaceOptionLabel = (space: string) =>
     `${space} (${(dataSpaceCounts.perSpace.get(space) ?? 0) + dataSpaceCounts.spaceless})`;
   // Large-graph guard, mirroring the ERD: above the soft limit the canvas is
@@ -852,7 +859,7 @@ function DataLineageExplorerView({
           </div>
         </div>
 
-        {fullGraph.dataSpaces.length > 0 ? (
+        {lineageSpaceOptions.length > 0 ? (
           <div className="min-w-0 flex-[1_1_13rem] sm:max-w-56">
             <label htmlFor="lineage-data-space" className="label-xs mb-1.5 block">Data Space</label>
             <select
@@ -863,7 +870,7 @@ function DataLineageExplorerView({
               value={activeDataSpace ?? ''}
             >
               <option value="">All spaces</option>
-              {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
+              {lineageSpaceOptions.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
             </select>
           </div>
         ) : null}
@@ -1054,7 +1061,7 @@ function DataLineageExplorerView({
                   {visibleGraph.nodes.length} steps is too many to draw at once. Narrow the view by
                   choosing a Data Space, step types, or an API name pattern.
                 </p>
-                {fullGraph.dataSpaces.length > 0 ? (
+                {lineageSpaceOptions.length > 0 ? (
                   <div className="mx-auto w-full max-w-md text-left">
                     <label htmlFor="lineage-guard-data-space" className="label-xs mb-1.5 block">Data Space</label>
                     <select
@@ -1065,7 +1072,7 @@ function DataLineageExplorerView({
                       value={activeDataSpace ?? ''}
                     >
                       <option value="">All spaces</option>
-                      {fullGraph.dataSpaces.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
+                      {lineageSpaceOptions.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
                     </select>
                   </div>
                 ) : null}

@@ -536,6 +536,11 @@ function FamilyTab<T>(props: {
 export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocusObject }: AudiencesProfilesProps) {
   const query = useInventory(context);
   const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
+  // Derived once per snapshot, not per render of every tab's content.
+  const targetSpaces = useMemo(
+    () => buildDataActionTargetSpaceMap({ dataActions: query.data?.dataActions ?? [] }),
+    [query.data?.dataActions],
+  );
   const [activeTab, setActiveTab] = useState<AudiencesTabId>(() => tabFromUrl());
   const [selectedByTab, setSelectedByTab] = useState<Partial<Record<AudiencesTabId, string>>>({});
   const [focusMessage, setFocusMessage] = useState('');
@@ -651,7 +656,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
                     delete next[tab];
                     return next;
                   }),
-                onFocusObject, storedSpace, setStoredSpace)}
+                onFocusObject, storedSpace, setStoredSpace, targetSpaces)}
               </div>
             ),
           })),
@@ -710,6 +715,7 @@ function renderTab(
   onFocusObject: ((target: FocusObject) => void) | undefined,
   dataSpaceValue: string | null,
   onDataSpaceChange: (value: string | null) => void,
+  targetSpaces: ReadonlyMap<string, string[]>,
 ): React.ReactNode {
   switch (tab) {
     case 'segments':
@@ -1187,7 +1193,6 @@ function renderTab(
         />
       );
     case 'action-targets': {
-      const targetSpaces = buildDataActionTargetSpaceMap(inventory);
       return (
         <FamilyTab<DataActionTarget>
           inventory={inventory}
