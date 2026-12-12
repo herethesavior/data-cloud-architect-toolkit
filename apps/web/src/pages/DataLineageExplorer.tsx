@@ -858,7 +858,7 @@ function DataLineageExplorerView({
           checked={connectedOnly}
           onChange={handleConnectedOnlyChange}
         />
-        <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">
+        <div className="graph-segmented inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">
           {([
             { value: 'all' as const, label: 'All links' },
             ...ALL_LINEAGE_CONFIDENCES.map((value) => ({ value, label: confidenceLabels[value] })),
@@ -876,7 +876,7 @@ function DataLineageExplorerView({
             </button>
           ))}
         </div>
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace mode">
+        <div className="graph-segmented inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace mode">
           {traceLabels.map((option) => (
             <button
               key={option.value}

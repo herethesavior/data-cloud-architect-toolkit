@@ -569,20 +569,6 @@ html[data-theme='dark'] .dcat-mark {
     @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-medium text-on-brand transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
-  /* Dense 36px controls stay for mouse/pen, where they read as a compact
-     workbench; touch pointers get the 44px floor the nav items already use.
-     min-height (not height) so explicit h-9 utilities cannot shrink it back. */
-  @media (pointer: coarse) {
-    .btn,
-    .btn-primary,
-    .btn-secondary,
-    .btn-quiet,
-    .btn-danger,
-    .input {
-      min-height: 2.75rem;
-    }
-  }
-
   .input {
     @apply w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-brand focus:ring-2 focus:ring-brand/20;
   }
@@ -1127,39 +1113,69 @@ html[data-theme='dark'] .dcat-mark {
   }
 }
 
+/* Touch targets. Unlayered on purpose: min-height must beat same-property
+   min-h-* utilities in the utilities layer. Dense 36px controls stay for
+   mouse/pen, where they read as a compact workbench; touch pointers get the
+   44px floor the nav items already use. The media keys on the primary
+   pointer: hybrid touch laptops with a mouse report pointer:fine and keep
+   dense targets for taps too — accepted, since they still meet WCAG 2.5.8's
+   24px floor, and the alternative (any-pointer) would grow every toolbar on
+   ordinary laptops the moment a touchscreen is present. */
+@media (pointer: coarse) {
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-quiet,
+  .btn-danger,
+  .input,
+  .name-pattern-field {
+    min-height: 2.75rem;
+  }
+
+  .graph-segmented > button {
+    min-height: 2.75rem;
+  }
+}
+
 /* Graph fullscreen density. Unlayered on purpose: these rules must beat the
    Tailwind utilities on the same elements (utility heights/paddings), which
    a layered rule cannot. The canvas is flex-1 inside a fixed-height shell,
    so reclaiming chrome height here grows the diagram instead of shifting
    page content. Structure is untouched — only spacing shrinks — and the
    reserved invisible status lines collapse because nothing below them can
-   shift in fullscreen. Touch pointers keep the taller controls: the
-   height/padding reductions apply under pointer:fine only. */
+   shift in fullscreen. Collapsing via display:none has one tradeoff: a
+   screen reader may miss the announcement when search text arrives in the
+   same render that un-hides the line; acceptable here because the empty
+   state carries no text and the NamePattern control keeps its own sr-only
+   live-region mirror. Values are --spacing multiples so the compact-density
+   preference scales fullscreen chrome with the rest of the app. Touch
+   pointers keep the taller controls: height/padding reductions are
+   pointer:fine only. */
 .erd-fullscreen-shell:fullscreen,
 .lineage-fullscreen-shell:fullscreen {
-  padding: 0.5rem;
+  padding: calc(var(--spacing) * 2);
 }
 
 .erd-fullscreen-shell:fullscreen .graph-control-panel,
 .lineage-fullscreen-shell:fullscreen .graph-control-panel {
-  padding: 0.5rem 0.75rem;
-  margin-bottom: 0.5rem;
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+  margin-bottom: calc(var(--spacing) * 2);
 }
 
 .erd-fullscreen-shell:fullscreen .graph-controls-row,
 .lineage-fullscreen-shell:fullscreen .graph-controls-row {
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
+  margin-top: calc(var(--spacing) * 2);
+  padding-top: calc(var(--spacing) * 2);
 }
 
 .erd-fullscreen-shell:fullscreen .graph-control-panel .label-xs,
 .lineage-fullscreen-shell:fullscreen .graph-control-panel .label-xs {
-  margin-bottom: 0.25rem;
+  margin-bottom: calc(var(--spacing) * 1);
 }
 
 .erd-fullscreen-shell:fullscreen .graph-status-line,
 .lineage-fullscreen-shell:fullscreen .graph-status-line {
-  margin-bottom: 0.375rem;
+  margin-bottom: calc(var(--spacing) * 1.5);
 }
 
 .erd-fullscreen-shell:fullscreen .graph-status-line.invisible,
@@ -1169,34 +1185,34 @@ html[data-theme='dark'] .dcat-mark {
 
 .erd-fullscreen-shell:fullscreen .name-pattern-status-strip,
 .lineage-fullscreen-shell:fullscreen .name-pattern-status-strip {
-  min-height: 1.75rem;
-  padding-top: 0.375rem;
+  min-height: calc(var(--spacing) * 7);
+  padding-top: calc(var(--spacing) * 1.5);
 }
 
 @media (pointer: fine) {
-  .erd-fullscreen-shell:fullscreen .graph-control-panel .input,
-  .lineage-fullscreen-shell:fullscreen .graph-control-panel .input,
+  .erd-fullscreen-shell:fullscreen .input,
+  .lineage-fullscreen-shell:fullscreen .input,
   .erd-fullscreen-shell:fullscreen .name-pattern-field,
   .lineage-fullscreen-shell:fullscreen .name-pattern-field {
-    height: 2rem;
+    height: calc(var(--spacing) * 8);
   }
 
   .erd-fullscreen-shell:fullscreen .graph-control-panel .btn-quiet,
   .erd-fullscreen-shell:fullscreen .graph-control-panel .btn-secondary,
   .lineage-fullscreen-shell:fullscreen .graph-control-panel .btn-quiet,
   .lineage-fullscreen-shell:fullscreen .graph-control-panel .btn-secondary {
-    min-height: 2rem;
-    padding-block: 0.25rem;
+    min-height: calc(var(--spacing) * 8);
+    padding-block: calc(var(--spacing) * 1);
   }
 
-  .erd-fullscreen-shell:fullscreen .graph-controls-row [role='group'],
-  .lineage-fullscreen-shell:fullscreen .graph-controls-row [role='group'] {
-    padding: 0.125rem;
+  .erd-fullscreen-shell:fullscreen .graph-segmented,
+  .lineage-fullscreen-shell:fullscreen .graph-segmented {
+    padding: calc(var(--spacing) * 0.5);
   }
 
-  .erd-fullscreen-shell:fullscreen .graph-controls-row [role='group'] > button,
-  .lineage-fullscreen-shell:fullscreen .graph-controls-row [role='group'] > button {
-    padding-block: 0.25rem;
+  .erd-fullscreen-shell:fullscreen .graph-segmented > button,
+  .lineage-fullscreen-shell:fullscreen .graph-segmented > button {
+    padding-block: calc(var(--spacing) * 1);
   }
 }
 

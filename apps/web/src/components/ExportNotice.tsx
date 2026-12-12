@@ -3,8 +3,9 @@ import { useDismissibleNotice, useExportNoticeKey } from '../lib/noticeDismissal
 import { NoticeDismissButton } from './NoticeDismissButton.tsx';
 
 /** Shown immediately before user-initiated exports of Live metadata. `className`
-    replaces the default bottom margin for parents whose stack already spaces
-    siblings, so the notice does not sit a double gap from the next block. */
+    replaces the default bottom margin; pass an empty string when the parent
+    stack owns the gap (any margin utility here, including `mb-0`, overrides
+    the stack's margin on this element). */
 export function ExportNotice({ mode, className }: { mode: WorkspaceMode; className?: string }) {
   const { visible, dismiss } = useDismissibleNotice('export-notice', useExportNoticeKey());
   if (mode !== 'live' || !visible) return null;

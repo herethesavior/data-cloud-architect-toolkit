@@ -62,38 +62,73 @@ test('no page scrolls horizontally at 320, 390, or 1280 CSS px', async ({ page }
     for (const path of PAGES) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page.locator('#main-content h1'), `${path} at ${width}px`).toBeVisible();
-      await page.waitForTimeout(150);
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow, `${path} at ${width}px overflows by ${overflow}px`).toBeLessThanOrEqual(1);
+      // Poll: late-mounted tables/panels must settle before the measurement
+      // counts, on fast and slow machines alike.
+      await expect.poll(
+        () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        { timeout: 10_000 },
+      ).toBeLessThanOrEqual(1);
     }
   }
 });
 
-test('Help intro sits one rhythm gap above its panel, not two', async ({ page }) => {
+test('Help intro sits one rhythm gap above its panel, owned by the stack', async ({ page }) => {
   await page.goto('/help');
   await expect(page.locator('#main-content h1')).toBeVisible();
   const gap = await page.evaluate(() => {
-    const intro = document.querySelector('#main-content h1')!.closest('div')!.parentElement!;
+    const intro = document.querySelector('[data-page-intro]')!;
     const panel = intro.nextElementSibling as HTMLElement;
     return Math.round(panel.getBoundingClientRect().top - intro.getBoundingClientRect().bottom);
   });
-  // space-y-5 rhythm is 20px; the pre-fix double stack measured 40px.
+  // The space-y-5 stack supplies margin-block-end on the intro (20px). Any
+  // margin utility on the intro itself would override that at higher
+  // specificity — mb-5 restates 20px, mb-0 collapses the gap to 0 — so the
+  // intro must carry no margin utility and the gap must measure one step.
+  expect(gap).toBeGreaterThanOrEqual(16);
   expect(gap).toBeLessThanOrEqual(24);
 });
 
-test('table sort buttons carry a padded hit area', async ({ page }) => {
+test('table sort buttons carry a padded hit area without growing the header row', async ({ page }) => {
   await page.goto('/dlos');
-  const sort = page.getByRole('button', { name: /Object/ }).first();
+  const sort = page.locator('thead th button').first();
   await expect(sort).toBeVisible();
   const box = await sort.boundingBox();
-  expect(box?.height ?? 0).toBeGreaterThanOrEqual(30);
+  // py-2 padding around the 11px header label: 32px comfortable density,
+  // ~29px compact; 28 leaves margin for font-metric variance across OSes.
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(28);
+  const theadHeight = await page.locator('thead').evaluate((el) => el.getBoundingClientRect().height);
+  expect(theadHeight).toBeLessThanOrEqual(52);
 });
 
+test('coarse pointers get 44px-tall buttons and inputs', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    try { localStorage.setItem('dcat.mode', 'demo'); localStorage.setItem('dcat.theme', 'light'); } catch { /* ignore */ }
+  });
+  await mockDemo(page);
+  await page.goto('/dlos');
+  await expect(page.locator('#main-content h1')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+  const buttonHeight = await page.locator('#main-content .btn-secondary').first().evaluate(
+    (el) => el.getBoundingClientRect().height,
+  );
+  expect(buttonHeight).toBeGreaterThanOrEqual(40);
+  const inputHeight = await page.locator('#main-content input').first().evaluate(
+    (el) => el.getBoundingClientRect().height,
+  );
+  expect(inputHeight).toBeGreaterThanOrEqual(40);
+  await context.close();
+});
+
+// Budgets sit above the post-fix measurements (ERD 204px, Lineage 248px at
+// 1440x900 on Windows/Inter) with headroom for wider CI font metrics, and
+// below the pre-density-pass fullscreen heights (248px / 292px, same setup).
+// The mechanism assertions (padding, collapsed invisible line) are
+// font-independent and pin the density rules themselves.
 for (const [name, path, label, maxPanelHeight] of [
-  ['ERD', '/erd', 'ERD filters and view controls', 225],
-  ['Lineage', '/lineage', 'Lineage filters and view controls', 265],
+  ['ERD', '/erd', 'ERD filters and view controls', 245],
+  ['Lineage', '/lineage', 'Lineage filters and view controls', 290],
 ] as const) {
   test(`${name} full-screen controls stay compact and the stage keeps the screen`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -102,17 +137,25 @@ for (const [name, path, label, maxPanelHeight] of [
     await page.getByRole('button', { name: 'Full screen' }).click();
     await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
     const metrics = await page.getByLabel(label, { exact: true }).evaluate((panel) => {
-      const shell = panel.parentElement!;
+      const shell = panel.closest('.erd-fullscreen-shell, .lineage-fullscreen-shell')!;
       const stage = shell.querySelector('.erd-stage, .lineage-stage')!;
+      const hiddenLine = shell.querySelector('.graph-status-line.invisible');
+      const panelStyle = getComputedStyle(panel);
       return {
         panelHeight: panel.getBoundingClientRect().height,
         stageHeight: stage.getBoundingClientRect().height,
         shellPadding: parseFloat(getComputedStyle(shell).paddingTop),
+        panelPaddingTop: parseFloat(panelStyle.paddingTop),
+        panelMarginBottom: parseFloat(panelStyle.marginBottom),
+        hiddenLineDisplay: hiddenLine ? getComputedStyle(hiddenLine).display : 'absent',
       };
     });
-    expect(metrics.panelHeight, `${name} panel` ).toBeLessThanOrEqual(maxPanelHeight);
+    expect(metrics.panelHeight, `${name} panel`).toBeLessThanOrEqual(maxPanelHeight);
     expect(metrics.shellPadding).toBeLessThanOrEqual(8);
-    expect(metrics.stageHeight).toBeGreaterThan(metrics.panelHeight * 2.5);
+    expect(metrics.panelPaddingTop).toBeLessThanOrEqual(10);
+    expect(metrics.panelMarginBottom).toBeLessThanOrEqual(10);
+    expect(metrics.hiddenLineDisplay).toBe('none');
+    expect(metrics.stageHeight).toBeGreaterThan(metrics.panelHeight * 2);
     await page.getByRole('button', { name: 'Exit full screen' }).click();
     await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
   });

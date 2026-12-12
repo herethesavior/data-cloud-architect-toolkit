@@ -340,7 +340,7 @@ export function Settings({
                   setRefreshError('');
                   refreshCli.mutate();
                 }}
-                className="px-2 py-1 font-semibold underline underline-offset-2"
+                className="btn-quiet -my-1 px-2 font-semibold underline underline-offset-2"
               >
                 Try again
               </button>
@@ -353,7 +353,7 @@ export function Settings({
               <button
                 type="button"
                 onClick={() => void bridgeQuery.refetch()}
-                className="px-2 py-1 font-semibold underline underline-offset-2"
+                className="btn-quiet -my-1 px-2 font-semibold underline underline-offset-2"
               >
                 Try again
               </button>
@@ -438,7 +438,7 @@ export function Settings({
           </p>
           <div className="mt-4 divide-y divide-line rounded-lg border border-line">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-sm font-medium text-ink">Dark palette</p>
                 <p className="mt-1 text-xs text-ink-soft">
                   Applies whenever dark mode is active, including a dark system preference.
@@ -455,7 +455,7 @@ export function Settings({
                     type="button"
                     onClick={() => theme.choosePalette(option.value)}
                     aria-pressed={theme.palette === option.value}
-                    className={`inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-medium capitalize transition-colors ${
+                    className={`btn-quiet rounded-md px-2.5 text-xs capitalize ${
                       theme.palette === option.value
                         ? 'bg-brand-soft text-brand'
                         : 'text-ink-soft hover:bg-surface hover:text-ink'
@@ -467,7 +467,7 @@ export function Settings({
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 sm:flex-1">
                 <label htmlFor="appearance-font-size" className="text-sm font-medium text-ink">Font size</label>
                 <p className="mt-1 text-xs text-ink-soft">
                   Scales text across the workbench, not just this page.
@@ -483,7 +483,7 @@ export function Settings({
               </select>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 sm:flex-1">
                 <label htmlFor="appearance-density" className="text-sm font-medium text-ink">Interface density</label>
                 <p className="mt-1 text-xs text-ink-soft">
                   Adjusts panel and control spacing throughout DCAT.
@@ -523,7 +523,7 @@ export function Settings({
           ) : null}
           <div className="mt-4 divide-y divide-line rounded-lg border border-line">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 sm:flex-1">
                 <label htmlFor="settings-optional-families" className="text-sm font-medium text-ink">
                   Load audience and profile definitions
                 </label>
@@ -549,7 +549,7 @@ export function Settings({
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-sm font-medium text-ink">Clear cached metadata</p>
                 <p className="mt-1 text-xs text-ink-soft">
                   Deletes saved org lists and inventory snapshots. DCAT fetches fresh metadata for the current workspace;
@@ -561,7 +561,7 @@ export function Settings({
               </Button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-sm font-medium text-ink">Reset saved layouts</p>
                 <p className="mt-1 text-xs text-ink-soft">
                   Deletes ERD and Lineage filters, node positions, and viewports for every org. Metadata and other
@@ -573,7 +573,7 @@ export function Settings({
               </Button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-sm font-medium text-ink">Erase all local data</p>
                 <p className="mt-1 text-xs text-ink-soft">
                   Deletes cached metadata and every DCAT preference in this browser. If this browser paired a

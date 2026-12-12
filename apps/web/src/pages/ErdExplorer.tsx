@@ -833,7 +833,7 @@ function ErdExplorerView({
           {/* Certainty/cardinality filters describe relationships only; in
               DLO-only mode every edge is flow, so both groups are hidden. */}
           {objectType !== 'dlo' ? (
-            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
+            <div className="graph-segmented inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
               {filters.map((option) => (
                 <button
                   key={option.value}
@@ -849,7 +849,7 @@ function ErdExplorerView({
               ))}
             </div>
           ) : null}
-          <div className="inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
+          <div className="graph-segmented inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
             <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
             {objectTypeOptions.map((option) => (
               <button
@@ -866,7 +866,7 @@ function ErdExplorerView({
             ))}
           </div>
           {objectType !== 'dlo' ? (
-            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
+            <div className="graph-segmented inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
               {cardinalityFilters.map((option) => (
                 <button
                   key={option.value}
