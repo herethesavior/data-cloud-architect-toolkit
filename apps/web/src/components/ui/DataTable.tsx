@@ -157,7 +157,7 @@ export function DataTable<T>({
                       <button
                         type="button"
                         onClick={() => toggleSort(column.key)}
-                        className="-mx-2 -my-2 inline-flex items-center gap-1 px-2 py-2 font-semibold transition-colors hover:text-brand"
+                        className="-mx-2 -my-2 inline-flex items-center gap-1 px-2 py-2 font-semibold transition-colors hover:text-brand focus-visible:outline-offset-0"
                       >
                         {column.header}
                         <span aria-hidden="true" className="text-ink-faint">

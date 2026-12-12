@@ -1145,9 +1145,10 @@ html[data-theme='dark'] .dcat-mark {
    reserved invisible status lines collapse because nothing below them can
    shift in fullscreen. Collapsing via display:none has one tradeoff: a
    screen reader may miss the announcement when search text arrives in the
-   same render that un-hides the line; acceptable here because the empty
-   state carries no text and the NamePattern control keeps its own sr-only
-   live-region mirror. Values are --spacing multiples so the compact-density
+   same render that un-hides the line. Both explorers therefore render an
+   sr-only live-region mirror of the search status while fullscreen (the
+   NamePattern control keeps its own mirror regardless). Values are
+   --spacing multiples so the compact-density
    preference scales fullscreen chrome with the rest of the app. Touch
    pointers keep the taller controls: height/padding reductions are
    pointer:fine only. */

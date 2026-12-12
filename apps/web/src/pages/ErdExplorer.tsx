@@ -753,6 +753,15 @@ function ErdExplorerView({
     ? edges.filter((edge) => edge.source === selectedNodeId || edge.target === selectedNodeId)
     : [];
   const selectedEdge = selectedEdgeId ? edges.find((edge) => edge.id === selectedEdgeId) : null;
+  const searchStatusText = !search
+    ? null
+    : showGuardPanel
+      ? searchMatches === 0
+        ? `No objects or fields match “${search}”.`
+        : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space or API name pattern.`
+      : searchMatches === 0
+        ? `No objects or fields match “${search}”.`
+        : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`;
 
   return (
     <>
@@ -956,16 +965,11 @@ function ErdExplorerView({
       </Panel>
 
       <p className={`graph-status-line mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
-        {search
-          ? showGuardPanel
-            ? (searchMatches === 0
-              ? `No objects or fields match “${search}”.`
-              : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space or API name pattern.`)
-            : searchMatches === 0
-              ? `No objects or fields match “${search}”.`
-              : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`
-          : null}
+        {searchStatusText}
       </p>
+      {/* In full screen the visible line collapses (display:none), which can
+          swallow the live-region announcement; mirror it for screen readers. */}
+      {isFullscreen && searchStatusText ? <p className="sr-only" role="status">{searchStatusText}</p> : null}
 
       {guardDataSpace !== 'all' && !showGuardPanel ? (
         <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">

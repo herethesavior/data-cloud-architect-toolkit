@@ -771,6 +771,15 @@ function DataLineageExplorerView({
       : null;
   const gaps = visibleGraph.gaps;
   const warningGaps = gaps.filter((gap) => gap.severity === 'warning').length;
+  const searchStatusText = !search
+    ? null
+    : showLineageGuard
+      ? searchMatches === 0
+        ? `No steps match “${search}”.`
+        : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space, step types, or API name pattern.`
+      : searchMatches === 0
+        ? `No steps match “${search}”.`
+        : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`;
 
   return (
     <>
@@ -942,16 +951,11 @@ function DataLineageExplorerView({
       </Panel>
 
       <p className={`graph-status-line mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
-        {search
-          ? showLineageGuard
-            ? (searchMatches === 0
-              ? `No steps match “${search}”.`
-              : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space, step types, or API name pattern.`)
-            : searchMatches === 0
-              ? `No steps match “${search}”.`
-              : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`
-          : null}
+        {searchStatusText}
       </p>
+      {/* In full screen the visible line collapses (display:none), which can
+          swallow the live-region announcement; mirror it for screen readers. */}
+      {isFullscreen && searchStatusText ? <p className="sr-only" role="status">{searchStatusText}</p> : null}
       {/* Reserved single line in every state: the summary appears when auto
           mode hides kinds above the soft limit and disappears on the first
           manual kind toggle (switch to custom mode). Mounting it on demand
