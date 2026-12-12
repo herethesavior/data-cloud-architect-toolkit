@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { DataMapping } from '@dcat/core';
 import {
   downloadTextFile,
@@ -64,6 +64,7 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
 }) {
   const query = useInventory(context);
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [message, setMessage] = useState('');
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -98,7 +99,7 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
   return (
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => {
-        const mappings = filterByQuery(inventory.mappings, search, (mapping) => [
+        const mappings = filterByQuery(inventory.mappings, deferredSearch, (mapping) => [
           mapping.apiName ?? '',
           mapping.sourceObject,
           mapping.targetObject,
@@ -195,11 +196,11 @@ export function MappingExplorer({ context, focusObject, onFocusHandled, onFocusO
                 title={isFamilyLoading(inventory, 'mappings') ? 'Mappings are still loading' : 'No mappings found'}
                 description={isFamilyLoading(inventory, 'mappings')
                   ? 'Matching results will appear here as batches arrive.'
-                  : search.trim() !== ''
+                  : deferredSearch.trim() !== ''
                     ? 'No mappings match that search.'
                     : 'This org returned no mappings.'}
                 icon="route"
-                action={search.trim() !== '' && !isFamilyLoading(inventory, 'mappings')
+                action={deferredSearch.trim() !== '' && !isFamilyLoading(inventory, 'mappings')
                   ? <Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>
                   : undefined}
               />

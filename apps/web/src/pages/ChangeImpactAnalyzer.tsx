@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import {
   analyzeImpact,
@@ -406,6 +406,9 @@ function AnalyzerView({
 
   const baseGraph = useMemo(() => buildLineageGraph(inventory), [inventory]);
 
+  // Typing in the results search updates the URL/input urgently; the
+  // analysis itself catches up as a deferred transition.
+  const deferredResultQuery = useDeferredValue(resultQuery);
   const analysis: ImpactAnalysis | null = useMemo(() => {
     if (!selected) return null;
     return analyzeImpact(inventory, selected, {
@@ -417,10 +420,10 @@ function AnalyzerView({
       exactFieldOnly: exactOnly,
       dataSpace,
       sort,
-      query: resultQuery,
+      query: deferredResultQuery,
       graph: baseGraph,
     });
-  }, [inventory, selected, direction, depth, maxHops, confidences, groupFilter, exactOnly, dataSpace, sort, resultQuery, baseGraph]);
+  }, [inventory, selected, direction, depth, maxHops, confidences, groupFilter, exactOnly, dataSpace, sort, deferredResultQuery, baseGraph]);
 
   // Chip counts come from the same analysis's pre-filter scope counts, so
   // toggling a group or grounding off does not zero its own chip and make

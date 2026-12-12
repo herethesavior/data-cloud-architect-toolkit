@@ -29,8 +29,17 @@ export function streamTargetKnown(inventory: InventorySnapshot, stream: DataStre
   ));
 }
 
-/** Search includes only fields present on the stream or joined from inventory. */
-export function streamSearchValues(inventory: InventorySnapshot, stream: DataStream): string[] {
+/**
+ * Search includes only fields present on the stream or joined from inventory.
+ * `resolvedDataSpace` lets bulk callers pass a value resolved from a
+ * prebuilt DLO-space map instead of paying a linear `find` per stream;
+ * omitted, it is resolved exactly as before.
+ */
+export function streamSearchValues(
+  inventory: InventorySnapshot,
+  stream: DataStream,
+  resolvedDataSpace?: string | null,
+): string[] {
   return [
     streamValue(stream.label, ''),
     stream.apiName,
@@ -41,7 +50,7 @@ export function streamSearchValues(inventory: InventorySnapshot, stream: DataStr
     streamValue(stream.targetDlo, ''),
     streamValue(stream.status, ''),
     streamValue(stream.refreshMetadata, ''),
-    streamDataSpace(inventory, stream) ?? '',
+    (resolvedDataSpace !== undefined ? resolvedDataSpace : streamDataSpace(inventory, stream)) ?? '',
     stream.provenance.sourceEndpoint,
     stream.provenance.apiVersion,
     stream.provenance.confidence,

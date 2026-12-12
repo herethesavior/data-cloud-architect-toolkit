@@ -48,6 +48,14 @@ describe('stream detail helpers', () => {
     expect(streamRowKey({ ...accounts, targetDlo: 'Other_DLO__dll' })).not.toBe(streamRowKey(accounts));
   });
 
+  it('uses a caller-resolved data space in search values when one is supplied', () => {
+    const dloSpace = demoInventory.dlos.find((dlo) => dlo.apiName === accounts.targetDlo)?.dataSpace;
+    expect(streamSearchValues(demoInventory, accounts)).toContain(dloSpace);
+    expect(streamSearchValues(demoInventory, accounts, 'resolved_space')).toContain('resolved_space');
+    expect(streamSearchValues(demoInventory, accounts, 'resolved_space')).not.toContain(dloSpace);
+    expect(streamSearchValues(demoInventory, accounts, null)).not.toContain(dloSpace);
+  });
+
   it('resolves duplicate stream names by focus-key segments without falling back to the wrong stream', () => {
     const other = { ...accounts, label: 'Other Stream', targetDlo: 'Order_Home__dll' };
     const streams = [accounts, other];

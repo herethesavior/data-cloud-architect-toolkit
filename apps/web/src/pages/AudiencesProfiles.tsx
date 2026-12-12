@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import type {
   Activation,
@@ -349,6 +349,7 @@ function FamilyTab<T>(props: {
   onClose: () => void;
 }) {
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [spaceFilter, setSpaceFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [exportMessage, setExportMessage] = useState('');
@@ -359,9 +360,9 @@ function FamilyTab<T>(props: {
   const statusOptions = useMemo(() => uniqueSorted(props.items.map(props.getStatus)), [props.items, props.getStatus]);
   const activeSpace = spaceOptions.includes(spaceFilter) ? spaceFilter : 'all';
   const activeStatus = statusOptions.includes(statusFilter) ? statusFilter : 'all';
-  const hasFilters = search.trim() !== '' || activeSpace !== 'all' || activeStatus !== 'all';
+  const hasFilters = deferredSearch.trim() !== '' || activeSpace !== 'all' || activeStatus !== 'all';
 
-  const visible = filterByQuery(props.items, search, (item) =>
+  const visible = filterByQuery(props.items, deferredSearch, (item) =>
     props.searchValues(item).filter((value): value is string => Boolean(value)))
     .filter((item) => activeSpace === 'all' || (props.getDataSpace(item) ?? '') === activeSpace)
     .filter((item) => activeStatus === 'all' || (props.getStatus(item) ?? '') === activeStatus);

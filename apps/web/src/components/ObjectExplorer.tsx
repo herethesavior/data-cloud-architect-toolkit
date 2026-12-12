@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { cardinalityLabel, normalizeCardinality } from '@dcat/core';
 import type { DataField } from '@dcat/core';
 import {
@@ -123,6 +123,35 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
   }, [focusObject, kind, query.isSuccess, query.data]);
 
   const isDlo = kind === 'dlo';
+  // Deferred filtering: typing stays responsive while the (potentially
+  // thousands-of-objects) filter catches up as a transition.
+  const deferredSearch = useDeferredValue(search);
+  // Per-snapshot derivations the render prop used to rebuild on every
+  // render (every keystroke, every progressive batch): lowercase search
+  // haystacks (objectSummary over all fields), the mapped-name set, and
+  // the deduped data-space list. Keyed on the snapshot identity; the
+  // render prop only uses these when it receives that same snapshot
+  // (InventoryBoundary passes query.data itself), falling back to the
+  // inline computation otherwise.
+  const explorerData = useMemo(() => {
+    if (!query.data) return null;
+    const objects = isDlo ? query.data.dlos : query.data.dmos;
+    const haystacks = new Map<ExplorerObject, string>();
+    for (const object of objects) haystacks.set(object, objectSummary(object).toLowerCase());
+    const spacesByLowercase = new Map<string, string>();
+    for (const object of objects) {
+      const value = object.dataSpace?.trim();
+      if (value && !spacesByLowercase.has(value.toLowerCase())) spacesByLowercase.set(value.toLowerCase(), value);
+    }
+    return {
+      haystacks,
+      spaces: [...spacesByLowercase.values()].sort(),
+      linkedNames: new Set(query.data.mappings.flatMap((mapping) => [
+        mapping.sourceObject.trim().toLowerCase(),
+        mapping.targetObject.trim().toLowerCase(),
+      ])),
+    };
+  }, [query.data, isDlo]);
   const title = isDlo ? 'DLO Explorer' : 'DMO Explorer';
   const description = isDlo
     ? 'Search Data Lake Objects and inspect the fields ingested into Data 360.'
@@ -137,23 +166,29 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
           ? objects.find((object) => object.apiName === selectedApiName) ?? null
           : null;
         const linksFor = (object: ExplorerObject) => objectLinks(inventory, object);
+        const useMemoized = inventory === query.data && explorerData !== null;
         // One option per space, deduped case-insensitively: the same space
         // stamped 'DEFAULT' and 'default' is one filter, not two halves.
-        const spacesByLowercase = new Map<string, string>();
-        for (const object of objects) {
-          const value = object.dataSpace?.trim();
-          if (value && !spacesByLowercase.has(value.toLowerCase())) spacesByLowercase.set(value.toLowerCase(), value);
-        }
-        const spaces = [...spacesByLowercase.values()].sort();
+        const spaces = useMemoized ? explorerData.spaces : (() => {
+          const spacesByLowercase = new Map<string, string>();
+          for (const object of objects) {
+            const value = object.dataSpace?.trim();
+            if (value && !spacesByLowercase.has(value.toLowerCase())) spacesByLowercase.set(value.toLowerCase(), value);
+          }
+          return [...spacesByLowercase.values()].sort();
+        })();
         const activeSpace = spaces.some((option) => sameName(option, space)) ? space : 'all';
-        const hasFilters = search.trim() !== '' || activeSpace !== 'all';
-        const filtered = filterByQuery(objects, search, (object) => [objectSummary(object)]).filter(
+        const hasFilters = deferredSearch.trim() !== '' || activeSpace !== 'all';
+        const filtered = (useMemoized
+          ? filterByQuery(objects, deferredSearch, (object) => [explorerData.haystacks.get(object) ?? ''])
+          : filterByQuery(objects, deferredSearch, (object) => [objectSummary(object)])
+        ).filter(
           (object) => activeSpace === 'all' || sameName(object.dataSpace, activeSpace),
         );
         // Counts come from the snapshot, not per-row link filtering, so a large
-        // inventory stays linear.
-        const linkedNames = new Set(inventory.mappings.flatMap((mapping) => [
-          // Either side counts as mapped, matching the drawer's link counts.
+        // inventory stays linear. Either side counts as mapped, matching
+        // the drawer's link counts.
+        const linkedNames = useMemoized ? explorerData.linkedNames : new Set(inventory.mappings.flatMap((mapping) => [
           mapping.sourceObject.trim().toLowerCase(),
           mapping.targetObject.trim().toLowerCase(),
         ]));
