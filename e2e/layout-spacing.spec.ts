@@ -94,18 +94,25 @@ test('Help intro sits one rhythm gap above its panel, owned by the stack', async
 });
 
 test('Dashboard hero starts at the standard page padding below the header', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  await expect(page.locator('#main-content h1')).toBeVisible();
-  const gap = await page.evaluate(() => {
-    const header = document.querySelector('header')!;
-    const hero = document.querySelector('#main-content section.hero-glow')!;
-    return Math.round(hero.getBoundingClientRect().top - header.getBoundingClientRect().bottom);
-  });
-  // Main top padding at this width is 28px; anything more is dead space
-  // (the pre-fix reserved export-status line above the hero added 40px).
-  expect(gap).toBeGreaterThanOrEqual(24);
-  expect(gap).toBeLessThanOrEqual(32);
+  const heroGap = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await expect(page.locator('#main-content h1')).toBeVisible();
+    return page.evaluate(() => {
+      const header = document.querySelector('header')!;
+      const hero = document.querySelector('#main-content section.hero-glow')!;
+      return Math.round(hero.getBoundingClientRect().top - header.getBoundingClientRect().bottom);
+    });
+  };
+  // Main top padding is 28px at desktop widths and 20px below sm; anything
+  // more is dead space (the pre-fix reserved export-status line above the
+  // hero added 40px at both widths).
+  const desktop = await heroGap(1440, 900);
+  expect(desktop).toBeGreaterThanOrEqual(24);
+  expect(desktop).toBeLessThanOrEqual(32);
+  const phone = await heroGap(390, 844);
+  expect(phone).toBeGreaterThanOrEqual(16);
+  expect(phone).toBeLessThanOrEqual(24);
 });
 
 test('explorer pages reserve no invisible status line above their first content', async ({ page }) => {
@@ -118,6 +125,9 @@ test('explorer pages reserve no invisible status line above their first content'
   for (const path of ['/data-spaces', '/dlos', '/dmos', '/mappings', '/data-streams', '/data-transforms', '/dictionary', '/audiences']) {
     await page.goto(path);
     await expect(page.locator('#main-content h1'), path).toBeVisible();
+    // The freshness pill only renders once inventory settles; waiting for it
+    // keeps the count assertion from passing against the loading skeleton.
+    await expect(page.locator('[data-testid="inventory-freshness"]'), path).toBeVisible();
     await expect.poll(
       () => page.locator('#main-content p[role="status"]').count(),
       { timeout: 10_000 },

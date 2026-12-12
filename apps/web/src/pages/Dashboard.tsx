@@ -230,7 +230,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                         not in a reserved line above the hero: that line plus the
                         stack gaps around it put 40px of dead space between the
                         page top (and any live-mode notice) and the hero. */}
-                    <p className={`mt-3 min-h-4 text-xs text-ink-soft${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
+                    <p className={`mt-3 min-h-[1.34em] text-xs text-ink-soft${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
                     <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-faint">
                       <span>Read-only metadata</span>
                       <span aria-hidden="true">·</span>

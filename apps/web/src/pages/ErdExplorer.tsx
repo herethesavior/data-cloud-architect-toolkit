@@ -964,7 +964,7 @@ function ErdExplorerView({
       </div>
       </Panel>
 
-      <p className={`graph-status-line mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+      <p className={`graph-status-line mb-2 min-h-[1.34em] text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
         {searchStatusText}
       </p>
       {/* In full screen the visible line collapses (display:none), which can

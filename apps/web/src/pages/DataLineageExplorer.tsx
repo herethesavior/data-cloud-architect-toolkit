@@ -950,7 +950,7 @@ function DataLineageExplorerView({
       </div>
       </Panel>
 
-      <p className={`graph-status-line mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+      <p className={`graph-status-line mb-2 min-h-[1.34em] text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
         {searchStatusText}
       </p>
       {/* In full screen the visible line collapses (display:none), which can
@@ -962,7 +962,7 @@ function DataLineageExplorerView({
           shifted the canvas by its full height (measured 44px in the guard
           state); truncating the text (full text in the title) keeps the
           row one line at any width. */}
-      <div className={`graph-status-line mb-2 flex min-h-4 items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}`}>
+      <div className={`graph-status-line mb-2 flex min-h-[1.34em] items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}`}>
         <p role="status" title={hiddenKinds.length > 0 ? `${hiddenKindsSummary} Exports always contain the full graph.` : undefined} className="min-w-0 flex-1 truncate">
           {hiddenKinds.length > 0 ? hiddenKindsSummary : null}
         </p>
