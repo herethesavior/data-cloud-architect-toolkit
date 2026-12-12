@@ -264,9 +264,10 @@ const navigationTips = [
   'The header picker switches the active org. Open Org Connections from the sidebar to authenticate a new alias.',
   'Search metadata from anywhere with Ctrl K (Cmd+K on Mac).',
   'Filter and search inside each explorer instead of scanning every row.',
+  'Pick a Data Space once in any explorer: the choice is shared by the DLO, DMO, Mapping, Stream, Transform, Audiences & Profiles, Data Dictionary, ERD, and Lineage pages for that org and remembered on this device. Lists hide objects with no recorded Data Space while a space is chosen (the graphs keep them visible); All data spaces clears it, and following a link to a specific item clears it too so the item is never hidden behind the filter.',
   'Use Change Impact Analyzer to review direct and all-path dependencies before a change; the result is limited to metadata named in the current snapshot.',
   'On the canvases, drag nodes, zoom, pan, and use Fit to frame the graph.',
-  'ERD and Lineage filters, layout, node positions, and viewport persist per org. Change Impact settings stay in the URL, so a copied link reopens the same review.',
+  'ERD and Lineage layouts, node positions, and viewports persist per org, and their Data Space filter follows the shared choice above. Change Impact settings stay in the URL, so a copied link reopens the same review.',
   'Adjust palette, text size, and density in Settings & Diagnostics without changing metadata.',
   'Exports are generated locally and only when you choose a format.',
 ];
@@ -333,7 +334,7 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
     terms: [
       {
         term: 'Data Space',
-        definition: 'A logical boundary that groups metadata objects and defines ownership in Data 360.',
+        definition: 'A logical boundary that groups metadata objects and defines ownership in Data 360. Most explorers share one Data Space choice per org: pick a space once and the list pages open filtered to it. A mapping takes its space from its target DMO (source DLO as fallback), and a Data Action Target — which carries no space of its own — from the data actions that use it.',
       },
       {
         term: 'Data Lake Object (DLO)',
@@ -697,7 +698,7 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
             <PanelTitle
               icon="graph"
               title="ERD objects, flow, and cardinality"
-              description="The ERD Objects selector switches between DMO only (the default), DLO only, and DLO + DMO, so medallion chains such as DLO → transform → cleaned DLO → mapping → DMO become visible. Dotted neutral arrows are flow — mappings and transforms moving data — and carry no cardinality; choosing a cardinality filter hides them. The legend under Relationship detail explains 1:1, 1:N, N:1, M:N, and Not provided; N:1 reads source → target. Above 150 objects the ERD asks you to narrow the view by Data Space or an API-name pattern instead of drawing everything at once. The Data Lineage Explorer shares the same guard above 200 visible steps. In both explorers, the API-name pattern filter (starts with, ends with, contains, is exactly, or does not contain) shows only the objects from one naming family — for example, starts with EDP_ — across the implementations sharing a Data Space; it matches API names only, case-insensitively, and applies to the current session."
+              description="The ERD Objects selector switches between DMO only (the default), DLO only, and DLO + DMO, so medallion chains such as DLO → transform → cleaned DLO → mapping → DMO become visible. Dotted neutral arrows are flow — mappings and transforms moving data — and carry no cardinality; choosing a cardinality filter hides them. The legend under Relationship detail explains 1:1, 1:N, N:1, M:N, and Not provided; N:1 reads source → target. The ERD toolbar Data Space filter narrows the drawn objects at any size (objects with no recorded Data Space stay visible); above 150 objects the ERD asks you to narrow the view by Data Space or an API-name pattern instead of drawing everything at once. The Data Lineage Explorer shares the same guard above 200 visible steps. In both explorers, the API-name pattern filter (starts with, ends with, contains, is exactly, or does not contain) shows only the objects from one naming family — for example, starts with EDP_ — across the implementations sharing a Data Space; it matches API names only, case-insensitively, and applies to the current session."
             />
           </Panel>
 

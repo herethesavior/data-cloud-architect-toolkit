@@ -16,6 +16,18 @@ by release train rather than by individual unpublished versions.
 
 ### Added
 
+- Shared Data Space filter: one per-org Data Space choice (persisted in
+  this browser per workspace) now filters every inventory explorer — DLO,
+  DMO, Mapping (space derived from the target DMO, falling back to the
+  source DLO), Data Stream, Data Transform, all Audiences & Profiles tabs
+  (Data Action Targets, which carry no space in the API, derive theirs
+  from the data actions that use them and say so in their drawer), Data
+  Dictionary, the ERD toolbar, and Data Lineage (its older per-page
+  preference now only seeds the shared choice). Lists hide rows with no
+  recorded space while a space is chosen; the graphs keep them visible.
+  Following a link to a specific item clears the choice so the item is
+  never hidden, the Dashboard stays org-wide, and the Data Spaces
+  catalogue itself is unfiltered by design.
 - ERD and Lineage draw-all graphs are measurably smoother: dagre layout
   uses the fast tight-tree ranker above the existing soft limits (measured
   ~6.5x faster on wide synthetic graphs with a near-identical bounding
