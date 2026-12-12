@@ -223,6 +223,18 @@ test('data space cards keep one height and chip paging does not shift the grid',
   expect(Math.max(...mobile.heights) - Math.min(...mobile.heights)).toBeLessThanOrEqual(2);
 });
 
+test('change impact inherits the shared Data Space choice', async ({ page }) => {
+  await mockDemo(page);
+  await page.goto('/dlos');
+  await expect(page.locator('h1')).toHaveText('DLO Explorer');
+  await page.getByLabel('Filter by data space').selectOption('sales_space');
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Change Impact Analyzer' }).click();
+  await expect(page.locator('h1')).toHaveText('Change Impact Analyzer');
+  await page.locator('[aria-label="Impact targets"] button').first().click();
+  await expect(page.getByLabel('Data Space')).toHaveValue('sales_space');
+  expect(page.url()).toContain('space=sales_space');
+});
+
 test('palette data-space result lands on its Data Spaces card', async ({ page }) => {
   await mockDemo(page);
   await page.goto('/');

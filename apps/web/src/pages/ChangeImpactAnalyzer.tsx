@@ -39,6 +39,7 @@ import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, CopyButton, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
 import { focusForImpactItem, focusHref, lineageFocusForImpactItem } from '../lib/focusLink.ts';
+import { canonicalDataSpace, loadDataSpacePreference, useDataSpacePreference } from '../lib/dataSpaceFilter.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
@@ -317,17 +318,28 @@ function ResultCard({
 }
 
 function AnalyzerView({
+  context,
   inventory,
   freshness,
   onNavigate,
   onFocusObject,
 }: {
+  context: WorkspaceContext | null;
   inventory: InventorySnapshot;
   freshness: ReactNode;
   onNavigate: (page: Page) => void;
   onFocusObject?: (target: FocusObject) => void;
 }) {
-  const [params, setParams] = useState<ImpactParams>(readImpactParams);
+  const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
+  // The URL space param wins when present (shared links stay exact); with
+  // none, the shared per-workspace choice seeds this filter, and the mount
+  // effect below writes it back so the shareable link matches the screen.
+  const [params, setParams] = useState<ImpactParams>(() => {
+    const parsed = readImpactParams();
+    if (parsed.dataSpace || !context) return parsed;
+    const stored = loadDataSpacePreference(context.contextId);
+    return stored ? { ...parsed, dataSpace: stored } : parsed;
+  });
   const [search, setSearch] = useState('');
   const [targetKind, setTargetKind] = useState<ImpactTargetKind | 'all'>('all');
   const [exportMessage, setExportMessage] = useState('');
@@ -355,6 +367,9 @@ function AnalyzerView({
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search);
     const patch: Partial<ImpactParams> = {};
+    // A space seeded from the shared preference is not in the URL yet;
+    // write it back so the copied link reopens the same filtered review.
+    if (params.dataSpace && !raw.has('space')) patch.dataSpace = params.dataSpace;
     for (const key of PARAM_KEYS) {
       const rawValues = raw.getAll(key);
       if (rawValues.length === 0) continue;
@@ -405,6 +420,12 @@ function AnalyzerView({
   }, [selectedId, selected, inventory]);
 
   const baseGraph = useMemo(() => buildLineageGraph(inventory), [inventory]);
+  // The lineage graph already dedupes spaces case-insensitively across
+  // inventory spaces and every node's space — reuse that list verbatim.
+  // The stored/URL casing may differ, so resolve to the canonical option
+  // (matching itself is case-insensitive either way).
+  const dataSpaceOptions = useMemo(() => baseGraph.dataSpaces, [baseGraph]);
+  const activeDataSpace = canonicalDataSpace(dataSpaceOptions, dataSpace) ?? dataSpace;
 
   // Typing in the results search updates the URL/input urgently; the
   // analysis itself catches up as a deferred transition.
@@ -418,12 +439,12 @@ function AnalyzerView({
       confidences,
       groups: groupFilter,
       exactFieldOnly: exactOnly,
-      dataSpace,
+      dataSpace: activeDataSpace,
       sort,
       query: deferredResultQuery,
       graph: baseGraph,
     });
-  }, [inventory, selected, direction, depth, maxHops, confidences, groupFilter, exactOnly, dataSpace, sort, deferredResultQuery, baseGraph]);
+  }, [inventory, selected, direction, depth, maxHops, confidences, groupFilter, exactOnly, activeDataSpace, sort, deferredResultQuery, baseGraph]);
 
   // Chip counts come from the same analysis's pre-filter scope counts, so
   // toggling a group or grounding off does not zero its own chip and make
@@ -453,6 +474,9 @@ function AnalyzerView({
 
   const updateParams = (patch: Partial<ImpactParams>, mode: 'push' | 'replace' = 'push') => {
     setExportMessage('');
+    // The Data Space select is an editor of the shared choice, like every
+    // other explorer's filter — changing or clearing it here updates it there.
+    if (patch.dataSpace !== undefined) setStoredSpace(patch.dataSpace);
     const effective = patch.depth === 'direct' && patch.maxHops === undefined
       ? { ...patch, maxHops: null }
       : patch;
@@ -504,9 +528,6 @@ function AnalyzerView({
   const incompleteFamilies = useMemo(() => impactIncompleteFamilies(inventory), [inventory]);
   const groups = analysis ? groupItems(analysis.items) : [];
   const complete = impactSnapshotComplete(inventory);
-  // The lineage graph already dedupes spaces case-insensitively across
-  // inventory spaces and every node's space — reuse that list verbatim.
-  const dataSpaceOptions = useMemo(() => baseGraph.dataSpaces, [baseGraph]);
 
   const download = (
     format: string,
@@ -607,7 +628,7 @@ function AnalyzerView({
       ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
-        <Panel className="space-y-3">
+        <Panel className="flex max-h-[calc(100vh-7rem)] flex-col gap-3 xl:sticky xl:top-24 xl:self-start">
           <SectionHeading title="Choose a target" description="Pick an object, field, or relationship from the current snapshot." />
           <SearchField
             value={search}
@@ -633,29 +654,27 @@ function AnalyzerView({
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Impact direction">
-            <span className="text-xs font-medium text-ink-soft">Direction</span>
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Impact direction">
             {directionOptions.map((option) => (
               <button
                 key={option.value}
                 type="button"
-                className={`btn-quiet px-2.5 text-xs ${direction === option.value ? 'text-brand' : ''}`}
                 aria-pressed={direction === option.value}
                 onClick={() => updateParams({ direction: option.value })}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${direction === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'}`}
               >
                 {option.label}
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Impact depth">
-            <span className="text-xs font-medium text-ink-soft">Depth</span>
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Impact depth">
             {depthOptions.map((option) => (
               <button
                 key={option.value}
                 type="button"
-                className={`btn-quiet px-2.5 text-xs ${depth === option.value ? 'text-brand' : ''}`}
                 aria-pressed={depth === option.value}
                 onClick={() => updateParams({ depth: option.value })}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${depth === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'}`}
               >
                 {option.label}
               </button>
@@ -684,7 +703,7 @@ function AnalyzerView({
             pageSize={25}
             getKey={(target) => target.id}
             container={(children) => (
-              <div className="max-h-[28rem] space-y-2 overflow-y-auto pr-1" aria-label="Impact targets">
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" aria-label="Impact targets">
                 {children}
               </div>
             )}
@@ -767,9 +786,9 @@ function AnalyzerView({
                   ))}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <p className="min-w-0 flex-1 text-xs text-ink-soft">
-                    Shareable link:{' '}
-                    <span className="mono break-all">{targetUrl(params)}</span>
+                  <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-ink-soft">
+                    <span className="shrink-0">Shareable link:</span>
+                    <span className="mono min-w-0 flex-1 truncate" title={targetUrl(params)}>{targetUrl(params)}</span>
                   </p>
                   <CopyButton value={`${window.location.origin}${targetUrl(params)}`} label="Copy link" disabled={searchPending} />
                   <CopyButton value={copySummaryText} label="Copy summary" disabled={searchPending} />
@@ -821,13 +840,13 @@ function AnalyzerView({
                       <select
                         id="impact-data-space"
                         className="input h-9 w-full py-0 text-xs"
-                        value={dataSpace ?? ''}
+                        value={activeDataSpace ?? ''}
                         onChange={(event) => updateParams({ dataSpace: event.target.value || null })}
                       >
                         <option value="">All data spaces</option>
                         {dataSpaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
-                        {dataSpace && !dataSpaceOptions.includes(dataSpace) ? (
-                          <option value={dataSpace}>{dataSpace}</option>
+                        {activeDataSpace && !dataSpaceOptions.includes(activeDataSpace) ? (
+                          <option value={activeDataSpace}>{activeDataSpace}</option>
                         ) : null}
                       </select>
                     </div>
@@ -1000,6 +1019,7 @@ export function ChangeImpactAnalyzer({ context, onNavigate, onFocusObject }: Cha
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => (
         <AnalyzerView
+          context={context}
           inventory={inventory}
           freshness={freshness}
           onNavigate={onNavigate}

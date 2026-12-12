@@ -208,6 +208,7 @@ function DataLineageExplorerView({
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [controlsCollapsed, setControlsCollapsed] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const layoutKeyRef = useRef<string | null>(null);
@@ -421,7 +422,12 @@ function DataLineageExplorerView({
   }, [flowBase, direction, setNodes, setEdges]);
 
   useEffect(() => {
-    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === canvasRef.current);
+    const syncFullscreen = () => {
+      const active = document.fullscreenElement === canvasRef.current;
+      setIsFullscreen(active);
+      // Collapsing is a fullscreen-only convenience; leaving restores controls.
+      if (!active) setControlsCollapsed(false);
+    };
     document.addEventListener('fullscreenchange', syncFullscreen);
     return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
@@ -833,7 +839,7 @@ function DataLineageExplorerView({
       {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
       <div ref={canvasRef} className="lineage-fullscreen-shell">
-      <Panel padded={false} aria-label="Lineage filters and view controls" className="graph-control-panel mb-3 p-3">
+      <Panel padded={false} aria-label="Lineage filters and view controls" className={`graph-control-panel mb-3 p-3${controlsCollapsed ? ' hidden' : ''}`}>
       <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
         <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
           <label htmlFor="lineage-search" className="label-xs mb-1.5 block">Find a step</label>
@@ -976,7 +982,7 @@ function DataLineageExplorerView({
       </div>
       </Panel>
 
-      <p className={`graph-status-line mb-2 min-h-[1.34em] text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+      <p className={`graph-status-line mb-2 min-h-[1.34em] text-xs text-ink-soft${search ? '' : ' invisible'}${controlsCollapsed ? ' hidden' : ''}`} role="status">
         {searchStatusText}
       </p>
       {/* In full screen the visible line collapses (display:none), which can
@@ -988,7 +994,7 @@ function DataLineageExplorerView({
           shifted the canvas by its full height (measured 44px in the guard
           state); truncating the text (full text in the title) keeps the
           row one line at any width. */}
-      <div className={`graph-status-line mb-2 flex min-h-[1.34em] items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}`}>
+      <div className={`graph-status-line mb-2 flex min-h-[1.34em] items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}${controlsCollapsed ? ' hidden' : ''}`}>
         <p role="status" title={hiddenKinds.length > 0 ? `${hiddenKindsSummary} Exports always contain the full graph.` : undefined} className="min-w-0 flex-1 truncate">
           {hiddenKinds.length > 0 ? hiddenKindsSummary : null}
         </p>
@@ -1167,6 +1173,19 @@ function DataLineageExplorerView({
                 <span className="lineage-legend-line lineage-legend-dotted" aria-hidden="true" />
                 <span>Missing</span>
               </FlowPanel>
+              {isFullscreen ? (
+                <FlowPanel position="top-right">
+                  <button
+                    type="button"
+                    className="btn-secondary px-2.5 text-xs"
+                    aria-expanded={!controlsCollapsed}
+                    aria-label={controlsCollapsed ? 'Show controls' : 'Hide controls'}
+                    onClick={() => setControlsCollapsed((current) => !current)}
+                  >
+                    {controlsCollapsed ? 'Show controls' : 'Hide controls'}
+                  </button>
+                </FlowPanel>
+              ) : null}
             </ReactFlow>
           )}
         </div>
