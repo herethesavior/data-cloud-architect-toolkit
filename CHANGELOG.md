@@ -16,6 +16,14 @@ by release train rather than by individual unpublished versions.
 
 ### Added
 
+- Change Impact Analyzer shares the Data Space choice and both graph
+  toolbars align: the analyzer's Data Space filter seeds from the shared
+  per-org preference (explicit URL values still win) and writes changes
+  back; its target picker is now a sticky compact column with segmented
+  Direction/Depth controls above a flexing list and a one-line shareable
+  link; the ERD toolbar mirrors the Lineage anatomy (Find | Data Space |
+  API-name pattern, then feature filters); and both explorers can hide
+  their controls in full screen for a near-full-window canvas (#125).
 - ERD Explorer fixes: duplicate connectors collapsed (confirmed
   relationships win over inferred duplicates of the same pair and join
   field; mapping/transform flows aggregate into one connector per pair
