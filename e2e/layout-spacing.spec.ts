@@ -93,6 +93,21 @@ test('Help intro sits one rhythm gap above its panel, owned by the stack', async
   expect(gap).toBeLessThanOrEqual(21);
 });
 
+test('Dashboard hero starts at the standard page padding below the header', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.locator('#main-content h1')).toBeVisible();
+  const gap = await page.evaluate(() => {
+    const header = document.querySelector('header')!;
+    const hero = document.querySelector('#main-content section.hero-glow')!;
+    return Math.round(hero.getBoundingClientRect().top - header.getBoundingClientRect().bottom);
+  });
+  // Main top padding at this width is 28px; anything more is dead space
+  // (the pre-fix reserved export-status line above the hero added 40px).
+  expect(gap).toBeGreaterThanOrEqual(24);
+  expect(gap).toBeLessThanOrEqual(32);
+});
+
 test('table sort buttons carry a padded hit area without growing the header row', async ({ page }) => {
   await page.goto('/dlos');
   const sort = page.locator('thead th button').first();
