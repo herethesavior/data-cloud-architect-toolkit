@@ -26,7 +26,7 @@ by release train rather than by individual unpublished versions.
   to clear, and every filter lives in the URL so a copied link reopens the
   same review. The analyzer engine (`analyzeImpact`) gained the matching
   options plus a count summary (including pre-filter scope counts) and
-  `impactSnapshotSettled`.
+  `impactSnapshotSettled` (#121).
 - Lineage large-graph guard and a shared API-name pattern filter for ERD +
   Lineage (#102).
 - Colorized bridge and local-connector terminal logs for scanning: dimmed
@@ -49,7 +49,7 @@ by release train rather than by individual unpublished versions.
   insights/audiences/profile/action families the analysis depends on, the
   partial-snapshot banner names the unavailable families, and in-flight
   progress on the excluded data-spaces family no longer blocks
-  completeness.
+  completeness (#121).
 - ERD and Data Lineage filter bars rebuilt as one grouped panel each. The
   API-name pattern control previously sat in the same wrapping toolbar row
   as every neighbouring control, with its Clear button, status sentence, and
