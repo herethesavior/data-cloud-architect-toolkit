@@ -605,7 +605,8 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                 </div>
               ))}
             </dl>
-            <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
+            {/* Rendered only when present — reserving this line taxed every load with 32px of dead space above the results. */}
+            {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {capability && capability.status !== 'available' && capability.status !== 'not-started' ? (
               <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-ink-soft" role="note">

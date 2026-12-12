@@ -126,7 +126,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
               }
               meta={<Badge tone="brand">{shownFamilyCountLabel(inventory, 'data-spaces', spaces.length, inventory.dataSpaces.length, 'spaces')}</Badge>}
             />
-            <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
+            {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
             {spaces.length === 0 ? (
               <EmptyState

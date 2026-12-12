@@ -611,7 +611,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                 </>
               )}
             />
-            <p className={`mb-4 text-xs text-ink-soft min-h-4${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
+            {exportMessage ? <p className="mb-4 text-xs text-ink-soft" role="status">{exportMessage}</p> : null}
 
             {capability && (capability.status === 'error' || capability.status === 'forbidden' || capability.status === 'unsupported') ? (
               <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft px-4 py-3 text-sm text-ink-soft" role="note">

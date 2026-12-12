@@ -804,7 +804,7 @@ function DataLineageExplorerView({
         }
       />
 
-      <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
+      {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
       <div ref={canvasRef} className="lineage-fullscreen-shell">
       <Panel padded={false} aria-label="Lineage filters and view controls" className="graph-control-panel mb-3 p-3">
