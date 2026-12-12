@@ -165,6 +165,7 @@ function ErdExplorerView({
   const [objectType, setObjectType] = useState<ErdObjectType>(initial.objectType);
   const [traceMode, setTraceMode] = useState<ErdTraceMode>(initial.traceMode);
   const [draggingNode, setDraggingNode] = useState(false);
+  const [controlsCollapsed, setControlsCollapsed] = useState(false);
   const [drawAllAnyway, setDrawAllAnyway] = useState(false);
   // The Data Space choice is the shared per-workspace preference, with a
   // visible toolbar select below; unlike the name pattern it persists, so
@@ -407,7 +408,12 @@ function ErdExplorerView({
   }, [filteredGraph, filter, cardinalityFilter, direction, sortMode, setNodes, setEdges]);
 
   useEffect(() => {
-    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === canvasRef.current);
+    const syncFullscreen = () => {
+      const active = document.fullscreenElement === canvasRef.current;
+      setIsFullscreen(active);
+      // Collapsing is a fullscreen-only convenience; leaving restores controls.
+      if (!active) setControlsCollapsed(false);
+    };
     document.addEventListener('fullscreenchange', syncFullscreen);
     return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
@@ -850,7 +856,7 @@ function ErdExplorerView({
       {message ? <p className="mb-4 text-xs text-ink-soft" role="status">{message}</p> : null}
 
       <div ref={canvasRef} className="erd-fullscreen-shell">
-      <Panel padded={false} aria-label="ERD filters and view controls" className="graph-control-panel mb-3 p-3">
+      <Panel padded={false} aria-label="ERD filters and view controls" className={`graph-control-panel mb-3 p-3${controlsCollapsed ? ' hidden' : ''}`}>
       <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
         <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
           <label htmlFor="erd-search" className="label-xs mb-1.5 block">Find an object</label>
@@ -880,21 +886,6 @@ function ErdExplorerView({
           </div>
         </div>
 
-        <NamePatternFilterControl
-          liveRegion={!showGuardPanel}
-          idPrefix="erd-toolbar"
-          filter={nameFilter}
-          onChange={handleNameFilterChange}
-          matchCount={namePatternMatchCount}
-          totalCount={narrowed.afterSpaceCount}
-          onEnter={fitDrawnView}
-          belowStatus={connectedOnly && narrowed.afterConnectedCount < narrowed.afterPatternCount ? (
-            <span className="text-xs text-ink-soft">
-              {narrowed.afterPatternCount - narrowed.afterConnectedCount} unconnected hidden
-            </span>
-          ) : undefined}
-        />
-
         <div className="min-w-0 flex-[1_1_12rem] sm:max-w-56">
           <label htmlFor="erd-data-space" className="label-xs mb-1.5 block">Data Space</label>
           <select
@@ -916,25 +907,24 @@ function ErdExplorerView({
           </select>
         </div>
 
-        <div className="graph-segmented inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace mode">
-          {traceOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => handleTraceMode(option.value)}
-              aria-pressed={traceMode === option.value}
-              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                traceMode === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <NamePatternFilterControl
+          liveRegion={!showGuardPanel}
+          idPrefix="erd-toolbar"
+          filter={nameFilter}
+          onChange={handleNameFilterChange}
+          matchCount={namePatternMatchCount}
+          totalCount={narrowed.afterSpaceCount}
+          onEnter={fitDrawnView}
+          belowStatus={connectedOnly && narrowed.afterConnectedCount < narrowed.afterPatternCount ? (
+            <span className="text-xs text-ink-soft">
+              {narrowed.afterPatternCount - narrowed.afterConnectedCount} unconnected hidden
+            </span>
+          ) : undefined}
+        />
+
       </div>
 
       <div className="graph-controls-row mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
-        <div className="flex flex-wrap items-center gap-2">
           <ConnectedOnlyToggle
             id="erd-connected-only"
             checked={connectedOnly}
@@ -959,22 +949,6 @@ function ErdExplorerView({
               ))}
             </div>
           ) : null}
-          <div className="graph-segmented inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
-            <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
-            {objectTypeOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => handleObjectType(option.value)}
-                aria-pressed={objectType === option.value}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  objectType === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
           {objectType !== 'dlo' ? (
             <div className="graph-segmented inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
               {cardinalityFilters.map((option) => (
@@ -992,7 +966,38 @@ function ErdExplorerView({
               ))}
             </div>
           ) : null}
+        <div className="graph-segmented inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace mode">
+          {traceOptions.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => handleTraceMode(option.value)}
+              aria-pressed={traceMode === option.value}
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                traceMode === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
+        <div className="inline-flex basis-full flex-wrap items-center gap-2">
+          <div className="graph-segmented inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
+            <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
+            {objectTypeOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => handleObjectType(option.value)}
+                aria-pressed={objectType === option.value}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  objectType === option.value ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface-alt'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:ml-auto">
         <label className="flex items-center gap-2 text-xs text-ink-soft">
           <span>Arrange</span>
@@ -1062,17 +1067,18 @@ function ErdExplorerView({
           </button>
         </div>
         </div>
+        </div>
       </div>
       </Panel>
 
-      <p className={`graph-status-line mb-2 min-h-[1.34em] text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+      <p className={`graph-status-line mb-2 min-h-[1.34em] text-xs text-ink-soft${search ? '' : ' invisible'}${controlsCollapsed ? ' hidden' : ''}`} role="status">
         {searchStatusText}
       </p>
       {/* In full screen the visible line collapses (display:none), which can
           swallow the live-region announcement; mirror it for screen readers. */}
       {isFullscreen && searchStatusText ? <p className="sr-only" role="status">{searchStatusText}</p> : null}
 
-      {guardDataSpace !== 'all' && !showGuardPanel ? (
+      {guardDataSpace !== 'all' && !showGuardPanel && !controlsCollapsed ? (
         <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
           Showing {narrowed.narrowedCount} of {narrowed.typeCount} objects in {guardDataSpace}.
           <button
@@ -1089,7 +1095,7 @@ function ErdExplorerView({
         </p>
       ) : null}
 
-      {traceActive ? (
+      {traceActive && !controlsCollapsed ? (
         <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
           Tracing {traceMode} from{' '}
           {selectedEdge
@@ -1288,6 +1294,19 @@ function ErdExplorerView({
                   </>
                 ) : null}
               </FlowPanel>
+              {isFullscreen ? (
+                <FlowPanel position="top-right">
+                  <button
+                    type="button"
+                    className="btn-secondary px-2.5 text-xs"
+                    aria-expanded={!controlsCollapsed}
+                    aria-label={controlsCollapsed ? 'Show controls' : 'Hide controls'}
+                    onClick={() => setControlsCollapsed((current) => !current)}
+                  >
+                    {controlsCollapsed ? 'Show controls' : 'Hide controls'}
+                  </button>
+                </FlowPanel>
+              ) : null}
             </ReactFlow>
           )}
         </div>

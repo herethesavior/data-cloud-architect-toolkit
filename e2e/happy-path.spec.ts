@@ -1446,6 +1446,39 @@ test('ERD trace highlights downstream and upstream paths from the selected objec
   await expect(page.getByText(/Tracing upstream from/)).toHaveCount(0);
 });
 
+test('ERD and Lineage full screen can hide and restore their controls', async ({ page }) => {
+  await openDemo(page);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'ERD Explorer' }).click();
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+  const erdPanel = page.getByLabel('ERD filters and view controls');
+  await expect(erdPanel).toBeVisible();
+  const erdStageBefore = await page.locator('.erd-stage').evaluate((el) => el.getBoundingClientRect().height);
+  await page.getByRole('button', { name: 'Hide controls' }).click();
+  await expect(erdPanel).toBeHidden();
+  const erdStageAfter = await page.locator('.erd-stage').evaluate((el) => el.getBoundingClientRect().height);
+  expect(erdStageAfter).toBeGreaterThan(erdStageBefore + 50);
+  await page.getByRole('button', { name: 'Show controls' }).click();
+  await expect(erdPanel).toBeVisible();
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Data Lineage Explorer' }).click();
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+  const lineagePanel = page.getByLabel('Lineage filters and view controls');
+  await expect(lineagePanel).toBeVisible();
+  const lineageStageBefore = await page.locator('.lineage-stage').evaluate((el) => el.getBoundingClientRect().height);
+  await page.getByRole('button', { name: 'Hide controls' }).click();
+  await expect(lineagePanel).toBeHidden();
+  const lineageStageAfter = await page.locator('.lineage-stage').evaluate((el) => el.getBoundingClientRect().height);
+  expect(lineageStageAfter).toBeGreaterThan(lineageStageBefore + 50);
+  // Leaving full screen while collapsed restores the controls.
+  await page.evaluate(() => document.exitFullscreen());
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
+  await expect(lineagePanel).toBeVisible();
+});
+
 test('ERD selection does not resurrect after the object is filtered out and back', async ({ page }) => {
   await openDemo(page);
   await page.locator('#desktop-sidebar').getByRole('link', { name: 'ERD Explorer' }).click();
