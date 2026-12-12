@@ -1242,6 +1242,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
   return (
     <div className="space-y-5">
       <PageIntro
+        className=""
         title="About DCAT"
         description="Scroll through the story below, or open the full-screen deck."
         meta={<Badge tone="brand" dot>Read-only · Local-first</Badge>}
@@ -1263,7 +1264,7 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
         </p>
       ) : null}
 
-      <Panel className="p-4 sm:p-5">
+      <Panel>
         <p className="label-xs mb-3">Jump to a chapter</p>
         <nav className="chapter-index" aria-label="Chapters">
           {chapters.map((chapter, index) => (

@@ -771,6 +771,15 @@ function DataLineageExplorerView({
       : null;
   const gaps = visibleGraph.gaps;
   const warningGaps = gaps.filter((gap) => gap.severity === 'warning').length;
+  const searchStatusText = !search
+    ? null
+    : showLineageGuard
+      ? searchMatches === 0
+        ? `No steps match “${search}”.`
+        : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space, step types, or API name pattern.`
+      : searchMatches === 0
+        ? `No steps match “${search}”.`
+        : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`;
 
   return (
     <>
@@ -798,7 +807,7 @@ function DataLineageExplorerView({
       <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
       <div ref={canvasRef} className="lineage-fullscreen-shell">
-      <Panel padded={false} aria-label="Lineage filters and view controls" className="mb-3 p-3 sm:p-4">
+      <Panel padded={false} aria-label="Lineage filters and view controls" className="graph-control-panel mb-3 p-3">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
         <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
           <label htmlFor="lineage-search" className="label-xs mb-1.5 block">Find a step</label>
@@ -852,13 +861,13 @@ function DataLineageExplorerView({
         />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      <div className="graph-controls-row mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
         <ConnectedOnlyToggle
           id="lineage-connected-only"
           checked={connectedOnly}
           onChange={handleConnectedOnlyChange}
         />
-        <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">
+        <div className="graph-segmented inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter links by grounding">
           {([
             { value: 'all' as const, label: 'All links' },
             ...ALL_LINEAGE_CONFIDENCES.map((value) => ({ value, label: confidenceLabels[value] })),
@@ -876,7 +885,7 @@ function DataLineageExplorerView({
             </button>
           ))}
         </div>
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace mode">
+        <div className="graph-segmented inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Trace mode">
           {traceLabels.map((option) => (
             <button
               key={option.value}
@@ -941,24 +950,19 @@ function DataLineageExplorerView({
       </div>
       </Panel>
 
-      <p className={`mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
-        {search
-          ? showLineageGuard
-            ? (searchMatches === 0
-              ? `No steps match “${search}”.`
-              : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space, step types, or API name pattern.`)
-            : searchMatches === 0
-              ? `No steps match “${search}”.`
-              : `${searchMatches} matching step${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`
-          : null}
+      <p className={`graph-status-line mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+        {searchStatusText}
       </p>
+      {/* In full screen the visible line collapses (display:none), which can
+          swallow the live-region announcement; mirror it for screen readers. */}
+      {isFullscreen && searchStatusText ? <p className="sr-only" role="status">{searchStatusText}</p> : null}
       {/* Reserved single line in every state: the summary appears when auto
           mode hides kinds above the soft limit and disappears on the first
           manual kind toggle (switch to custom mode). Mounting it on demand
           shifted the canvas by its full height (measured 44px in the guard
           state); truncating the text (full text in the title) keeps the
           row one line at any width. */}
-      <div className={`mb-2 flex min-h-4 items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}`}>
+      <div className={`graph-status-line mb-2 flex min-h-4 items-center gap-1.5 text-xs text-ink-soft${hiddenKinds.length > 0 ? '' : ' invisible'}`}>
         <p role="status" title={hiddenKinds.length > 0 ? `${hiddenKindsSummary} Exports always contain the full graph.` : undefined} className="min-w-0 flex-1 truncate">
           {hiddenKinds.length > 0 ? hiddenKindsSummary : null}
         </p>

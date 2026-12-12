@@ -650,7 +650,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
                     if (group.id === tabGroup.id) return;
                     changeTab(lastTabByGroup[tabGroup.id] ?? tabGroup.tabs[0]!);
                   }}
-                  className={`inline-flex min-h-6 min-w-6 items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  className={`inline-flex min-h-9 min-w-6 items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
                     group.id === tabGroup.id ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-surface hover:text-ink'
                   }`}
                 >

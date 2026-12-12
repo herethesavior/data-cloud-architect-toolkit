@@ -340,20 +340,20 @@ export function Settings({
                   setRefreshError('');
                   refreshCli.mutate();
                 }}
-                className="font-semibold underline underline-offset-2"
+                className="btn-quiet -my-1 px-2 font-semibold underline underline-offset-2"
               >
                 Try again
               </button>
             </div>
           ) : null}
           {diagnosticsEnabled && bridgeQuery.isError && bridge ? (
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-sm text-warning" role="alert">
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-warning/20 bg-warning-soft px-4 py-2.5 text-sm text-warning" role="alert">
               <Icon name="warning" size={16} />
               <span>Diagnostics refresh failed: {describeError(bridgeQuery.error, 'bridge').message} Showing the last successful check.</span>
               <button
                 type="button"
                 onClick={() => void bridgeQuery.refetch()}
-                className="font-semibold underline underline-offset-2"
+                className="btn-quiet -my-1 px-2 font-semibold underline underline-offset-2"
               >
                 Try again
               </button>
@@ -361,7 +361,7 @@ export function Settings({
           ) : null}
           <dl className="divide-y divide-line rounded-lg border border-line text-sm">
             {facts.map((fact) => (
-              <div key={fact.label} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+              <div key={fact.label} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <dt className="text-ink-soft">{fact.label}</dt>
                 <dd className="min-w-0 break-words text-right font-medium text-ink">{fact.value}</dd>
               </div>
@@ -437,8 +437,8 @@ export function Settings({
             {theme.preference === 'system' ? ' Follows your device preference automatically.' : ''}
           </p>
           <div className="mt-4 divide-y divide-line rounded-lg border border-line">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-sm font-medium text-ink">Dark palette</p>
                 <p className="mt-1 text-xs text-ink-soft">
                   Applies whenever dark mode is active, including a dark system preference.
@@ -455,7 +455,7 @@ export function Settings({
                     type="button"
                     onClick={() => theme.choosePalette(option.value)}
                     aria-pressed={theme.palette === option.value}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-colors ${
+                    className={`btn-quiet rounded-md px-2.5 text-xs capitalize ${
                       theme.palette === option.value
                         ? 'bg-brand-soft text-brand'
                         : 'text-ink-soft hover:bg-surface hover:text-ink'
@@ -466,8 +466,8 @@ export function Settings({
                 ))}
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 sm:flex-1">
                 <label htmlFor="appearance-font-size" className="text-sm font-medium text-ink">Font size</label>
                 <p className="mt-1 text-xs text-ink-soft">
                   Scales text across the workbench, not just this page.
@@ -482,8 +482,8 @@ export function Settings({
                 {fontSizeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 sm:flex-1">
                 <label htmlFor="appearance-density" className="text-sm font-medium text-ink">Interface density</label>
                 <p className="mt-1 text-xs text-ink-soft">
                   Adjusts panel and control spacing throughout DCAT.
@@ -522,8 +522,8 @@ export function Settings({
             </p>
           ) : null}
           <div className="mt-4 divide-y divide-line rounded-lg border border-line">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 sm:flex-1">
                 <label htmlFor="settings-optional-families" className="text-sm font-medium text-ink">
                   Load audience and profile definitions
                 </label>
@@ -548,8 +548,8 @@ export function Settings({
                 }}
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-sm font-medium text-ink">Clear cached metadata</p>
                 <p className="mt-1 text-xs text-ink-soft">
                   Deletes saved org lists and inventory snapshots. DCAT fetches fresh metadata for the current workspace;
@@ -560,8 +560,8 @@ export function Settings({
                 Clear cached metadata
               </Button>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-sm font-medium text-ink">Reset saved layouts</p>
                 <p className="mt-1 text-xs text-ink-soft">
                   Deletes ERD and Lineage filters, node positions, and viewports for every org. Metadata and other
@@ -572,8 +572,8 @@ export function Settings({
                 Reset saved layouts
               </Button>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-sm font-medium text-ink">Erase all local data</p>
                 <p className="mt-1 text-xs text-ink-soft">
                   Deletes cached metadata and every DCAT preference in this browser. If this browser paired a

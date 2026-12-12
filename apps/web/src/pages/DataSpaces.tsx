@@ -160,7 +160,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
 
                   return (
                     <Panel key={space.apiName} padded={false} className={`h-full overflow-hidden [grid-row:span_3] [display:grid] [grid-template-rows:subgrid] ${highlighted === space.apiName ? 'ring-2 ring-brand' : ''}`}>
-                      <div className="p-5">
+                      <div className="p-5 sm:p-6">
                         <div className="flex items-start justify-between gap-3">
                           <Badge tone={space.isDefault ? 'brand' : 'neutral'} dot>
                             {space.isDefault ? 'Default space' : 'Data space'}
@@ -187,7 +187,7 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                           </div>
                         ))}
                       </div>
-                      <div className="p-5">
+                      <div className="p-5 sm:p-6">
                         <SectionHeading title="Linked objects" as="h4" />
                         {linkedObjects.length === 0 ? (
                           <p className="text-sm text-ink-soft">

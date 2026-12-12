@@ -195,7 +195,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
 
         return (
           <div className="space-y-6">
-            <ExportNotice mode={mode} />
+            <ExportNotice mode={mode} className="" />
             <p className={`text-xs text-ink-soft min-h-4${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
             <section className="panel hero-glow overflow-hidden">
               <div className="p-5 sm:p-6 lg:p-7">

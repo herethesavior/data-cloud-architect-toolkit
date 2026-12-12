@@ -753,6 +753,15 @@ function ErdExplorerView({
     ? edges.filter((edge) => edge.source === selectedNodeId || edge.target === selectedNodeId)
     : [];
   const selectedEdge = selectedEdgeId ? edges.find((edge) => edge.id === selectedEdgeId) : null;
+  const searchStatusText = !search
+    ? null
+    : showGuardPanel
+      ? searchMatches === 0
+        ? `No objects or fields match “${search}”.`
+        : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space or API name pattern.`
+      : searchMatches === 0
+        ? `No objects or fields match “${search}”.`
+        : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`;
 
   return (
     <>
@@ -777,7 +786,7 @@ function ErdExplorerView({
       <p className={`mb-4 text-xs text-ink-soft min-h-4${message ? '' : ' invisible'}`} role="status">{message}</p>
 
       <div ref={canvasRef} className="erd-fullscreen-shell">
-      <Panel padded={false} aria-label="ERD filters and view controls" className="mb-3 p-3 sm:p-4">
+      <Panel padded={false} aria-label="ERD filters and view controls" className="graph-control-panel mb-3 p-3">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
         <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
           <label htmlFor="erd-search" className="label-xs mb-1.5 block">Find an object</label>
@@ -823,7 +832,7 @@ function ErdExplorerView({
         />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      <div className="graph-controls-row mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
         <div className="flex flex-wrap items-center gap-2">
           <ConnectedOnlyToggle
             id="erd-connected-only"
@@ -833,7 +842,7 @@ function ErdExplorerView({
           {/* Certainty/cardinality filters describe relationships only; in
               DLO-only mode every edge is flow, so both groups are hidden. */}
           {objectType !== 'dlo' ? (
-            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
+            <div className="graph-segmented inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by certainty">
               {filters.map((option) => (
                 <button
                   key={option.value}
@@ -849,7 +858,7 @@ function ErdExplorerView({
               ))}
             </div>
           ) : null}
-          <div className="inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
+          <div className="graph-segmented inline-flex flex-wrap items-center rounded-lg border border-line bg-surface p-1" role="group" aria-label="Objects">
             <span className="px-2 text-xs font-medium text-ink-soft">Objects:</span>
             {objectTypeOptions.map((option) => (
               <button
@@ -866,7 +875,7 @@ function ErdExplorerView({
             ))}
           </div>
           {objectType !== 'dlo' ? (
-            <div className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
+            <div className="graph-segmented inline-flex flex-wrap rounded-lg border border-line bg-surface p-1" role="group" aria-label="Filter relationships by cardinality">
               {cardinalityFilters.map((option) => (
                 <button
                   key={option.value}
@@ -955,17 +964,12 @@ function ErdExplorerView({
       </div>
       </Panel>
 
-      <p className={`mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
-        {search
-          ? showGuardPanel
-            ? (searchMatches === 0
-              ? `No objects or fields match “${search}”.`
-              : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}, but still too many to draw. Narrow further by Data Space or API name pattern.`)
-            : searchMatches === 0
-              ? `No objects or fields match “${search}”.`
-              : `${searchMatches} matching object${searchMatches === 1 ? '' : 's'}. Press Enter to focus the first match.`
-          : null}
+      <p className={`graph-status-line mb-2 min-h-4 text-xs text-ink-soft${search ? '' : ' invisible'}`} role="status">
+        {searchStatusText}
       </p>
+      {/* In full screen the visible line collapses (display:none), which can
+          swallow the live-region announcement; mirror it for screen readers. */}
+      {isFullscreen && searchStatusText ? <p className="sr-only" role="status">{searchStatusText}</p> : null}
 
       {guardDataSpace !== 'all' && !showGuardPanel ? (
         <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
