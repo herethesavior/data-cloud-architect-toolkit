@@ -3,18 +3,40 @@ import type { MouseEvent, ReactNode } from 'react';
 import {
   analyzeImpact,
   buildImpactTargets,
+  buildLineageGraph,
+  downloadTextFile,
+  exportImpactCsv,
+  exportImpactJson,
+  exportImpactMarkdown,
+  exportImpactText,
   IMPACT_CONFIDENCE_LABELS,
   IMPACT_GROUP_LABELS,
+  impactIncompleteFamilies,
+  impactReviewChecklist,
   impactSnapshotComplete,
+  impactSnapshotSettled,
   resolveImpactTarget,
 } from '@dcat/exporters';
-import type { ImpactAnalysis, ImpactDirection, ImpactDepth, ImpactItem, ImpactTarget } from '@dcat/exporters';
+import type {
+  ImpactAnalysis,
+  ImpactDirection,
+  ImpactDepth,
+  ImpactGroup,
+  ImpactItem,
+  ImpactSort,
+  ImpactTarget,
+  ImpactTargetKind,
+  LineageConfidence,
+} from '@dcat/exporters';
 import { cardinalityLabel } from '@dcat/core';
 import type { InventorySnapshot } from '@dcat/core';
 import { EmptyState } from '../components/DataStates.tsx';
+import { ExportMenu } from '../components/ExportMenu.tsx';
+import type { ExportMenuItem } from '../components/ExportMenu.tsx';
+import { ExportNotice } from '../components/ExportNotice.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
-import { Badge, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
+import { Badge, CopyButton, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
 import { focusForImpactItem, focusHref, lineageFocusForImpactItem } from '../lib/focusLink.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
@@ -23,20 +45,97 @@ import type { WorkspaceContext } from '../lib/workspace.ts';
 import { PAGE_TITLES, pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
 
+const ALL_CONFIDENCES: LineageConfidence[] = ['source', 'derived', 'missing'];
+const GROUP_ORDER: ImpactGroup[] = [
+  'mappings', 'transforms', 'streams', 'objects', 'relationships', 'insights',
+  'audiences', 'profiles', 'actions', 'gaps',
+];
+const SORT_OPTIONS: { value: ImpactSort; label: string }[] = [
+  { value: 'group', label: 'Review group' },
+  { value: 'hop', label: 'Nearest first' },
+  { value: 'label', label: 'Name A–Z' },
+  { value: 'confidence', label: 'Grounding' },
+];
+const MAX_HOP_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: 'All paths (unbounded)' },
+  { value: '2', label: 'Up to 2 hops' },
+  { value: '3', label: 'Up to 3 hops' },
+  { value: '5', label: 'Up to 5 hops' },
+  { value: '10', label: 'Up to 10 hops' },
+];
+
 interface ImpactParams {
   target: string | null;
   direction: ImpactDirection;
   depth: ImpactDepth;
+  maxHops: number | null;
+  confidences: LineageConfidence[];
+  groups: ImpactGroup[];
+  exactOnly: boolean;
+  dataSpace: string | null;
+  sort: ImpactSort;
+  query: string;
+}
+
+function readListParam<T extends string>(value: string | null, allowed: readonly T[]): T[] {
+  if (value === null) return [...allowed];
+  const wanted = new Set(value.split(',').map((token) => token.trim()));
+  const parsed = allowed.filter((entry) => wanted.has(entry));
+  return parsed.length > 0 ? parsed : [...allowed];
+}
+
+/**
+ * Absent means unbounded. A present-but-invalid value clamps to the safest
+ * bound (1 hop) instead of silently becoming unbounded; mount coercion
+ * then rewrites the URL to the clamped canonical value.
+ */
+function readMaxHops(value: string | null): number | null {
+  if (value === null) return null;
+  if (!/^-?\d+(\.\d+)?$/.test(value)) return 1;
+  return Math.min(50, Math.max(1, Math.floor(Number.parseFloat(value))));
+}
+
+function readSort(value: string | null): ImpactSort {
+  const options: ImpactSort[] = ['group', 'hop', 'label', 'confidence'];
+  return value !== null && (options as string[]).includes(value) ? (value as ImpactSort) : 'group';
 }
 
 function readImpactParams(): ImpactParams {
   const params = new URLSearchParams(window.location.search);
+  const depth = readDepth(params.get('depth'));
   return {
     target: params.get('target'),
     direction: readDirection(params.get('direction')),
-    depth: readDepth(params.get('depth')),
+    depth,
+    // A hop cap is meaningless for direct depth; drop it so it cannot
+    // linger invisibly in state and reactivate later.
+    maxHops: depth === 'direct' ? null : readMaxHops(params.get('hops')),
+    confidences: readListParam(params.get('conf'), ALL_CONFIDENCES),
+    groups: readListParam(params.get('groups'), GROUP_ORDER),
+    exactOnly: params.get('exact') === '1',
+    dataSpace: params.get('space')?.trim() || null,
+    sort: readSort(params.get('sort')),
+    query: params.get('q') ?? '',
   };
 }
+
+/** Canonical query value for a param, or null when it is the default (omitted). */
+function canonicalParamValue(key: string, params: ImpactParams): string | null {
+  switch (key) {
+    case 'direction': return params.direction;
+    case 'depth': return params.depth;
+    case 'hops': return params.depth === 'direct' || params.maxHops === null ? null : String(params.maxHops);
+    case 'conf': return params.confidences.length === ALL_CONFIDENCES.length ? null : params.confidences.join(',');
+    case 'groups': return params.groups.length === GROUP_ORDER.length ? null : params.groups.join(',');
+    case 'exact': return params.exactOnly ? '1' : null;
+    case 'space': return params.dataSpace;
+    case 'sort': return params.sort === 'group' ? null : params.sort;
+    case 'q': return params.query ? params.query : null;
+    default: return null;
+  }
+}
+
+const PARAM_KEYS = ['direction', 'depth', 'hops', 'conf', 'groups', 'exact', 'space', 'sort', 'q'] as const;
 
 function writeImpactParams(patch: Partial<ImpactParams>, mode: 'push' | 'replace' = 'push') {
   const url = new URL(window.location.href);
@@ -46,8 +145,14 @@ function writeImpactParams(patch: Partial<ImpactParams>, mode: 'push' | 'replace
     if (patch.target) url.searchParams.set('target', patch.target);
     else url.searchParams.delete('target');
   }
-  if (patch.direction !== undefined) url.searchParams.set('direction', patch.direction);
-  if (patch.depth !== undefined) url.searchParams.set('depth', patch.depth);
+  const merged: ImpactParams = { ...readImpactParams(), ...patch };
+  for (const key of Object.keys(patch) as (keyof ImpactParams)[]) {
+    if (key === 'target') continue;
+    const urlKey = { maxHops: 'hops', confidences: 'conf', exactOnly: 'exact', dataSpace: 'space', query: 'q' }[key as string] ?? key;
+    const canonical = canonicalParamValue(urlKey, merged);
+    if (canonical === null) url.searchParams.delete(urlKey);
+    else url.searchParams.set(urlKey, canonical);
+  }
   const next = `${url.pathname}${url.search}`;
   const current = `${window.location.pathname}${window.location.search}`;
   if (next === current) return;
@@ -92,12 +197,16 @@ function targetKindLabel(target: ImpactTarget): string {
   return target.objectKind === 'dmo' ? 'DMO' : 'DLO';
 }
 
-function targetUrl(targetId: string, direction: ImpactDirection, depth: ImpactDepth): string {
-  const params = new URLSearchParams();
-  params.set('target', targetId);
-  params.set('direction', direction);
-  params.set('depth', depth);
-  return `${pagePath('change-impact')}?${params.toString()}`;
+function targetUrl(params: ImpactParams): string {
+  // Built from scratch with only known params: inheriting the current
+  // query string would leak unrelated params into copied share links.
+  const search = new URLSearchParams();
+  if (params.target) search.set('target', params.target);
+  for (const key of PARAM_KEYS) {
+    const canonical = canonicalParamValue(key, params);
+    if (canonical !== null) search.set(key, canonical);
+  }
+  return `${pagePath('change-impact')}?${search.toString()}`;
 }
 
 function readDirection(value: string | null): ImpactDirection {
@@ -109,13 +218,14 @@ function readDepth(value: string | null): ImpactDepth {
 }
 
 function groupItems(items: ImpactItem[]): { group: ImpactItem['group']; label: string; items: ImpactItem[] }[] {
-  const order: ImpactItem['group'][] = [
-    'mappings', 'transforms', 'streams', 'objects', 'relationships', 'insights',
-    'audiences', 'profiles', 'actions', 'gaps',
-  ];
-  return order
+  return GROUP_ORDER
     .map((group) => ({ group, label: IMPACT_GROUP_LABELS[group], items: items.filter((item) => item.group === group) }))
     .filter((entry) => entry.items.length > 0);
+}
+
+function slugForFilename(value: string, fallback = 'target'): string {
+  const slug = value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  return slug || fallback;
 }
 
 function ResultCard({
@@ -154,7 +264,9 @@ function ResultCard({
             <Badge tone="neutral">{certainty}</Badge>
           ) : null}
           <Badge tone="neutral">{item.direction === 'downstream' ? 'Downstream' : 'Upstream'}</Badge>
-          <Badge tone="neutral">{item.hop === 1 ? 'Direct' : `${item.hop} hops`}</Badge>
+          <Badge tone="neutral">
+            {item.hop === 0 ? 'At target' : item.hop === 1 ? 'Direct' : `${item.hop} hops`}
+          </Badge>
         </div>
       </div>
       <p className="mt-2 text-xs text-ink-soft">{item.why}</p>
@@ -213,68 +325,240 @@ function AnalyzerView({
 }) {
   const [params, setParams] = useState<ImpactParams>(readImpactParams);
   const [search, setSearch] = useState('');
+  const [targetKind, setTargetKind] = useState<ImpactTargetKind | 'all'>('all');
+  const [exportMessage, setExportMessage] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<ImpactGroup>>(new Set());
   const targets = useMemo(() => buildImpactTargets(inventory), [inventory]);
-  const { target: selectedId, direction, depth } = params;
+  const {
+    target: selectedId, direction, depth, maxHops, confidences, groups: groupFilter,
+    exactOnly, dataSpace, sort, query: resultQuery,
+  } = params;
   const selected = useMemo(() => resolveImpactTarget(inventory, selectedId), [inventory, selectedId]);
 
   useEffect(() => {
-    const sync = () => setParams(readImpactParams());
+    const sync = () => {
+      setParams(readImpactParams());
+      setExportMessage('');
+    };
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
 
-  // A shared link with a mistyped direction/depth is coerced for display;
-  // rewrite those values in place so the address bar matches what is on
-  // screen (and the page's own shareable link) instead of keeping the bogus
-  // values. Missing params stay missing.
+  // A shared link with mistyped values is coerced for display; rewrite those
+  // values in place so the address bar matches what is on screen (and the
+  // page's own shareable link) instead of keeping the bogus values. Missing
+  // params stay missing, and defaults stay omitted.
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search);
     const patch: Partial<ImpactParams> = {};
-    const rawDirection = raw.get('direction');
-    if (rawDirection !== null && rawDirection !== direction) patch.direction = direction;
-    const rawDepth = raw.get('depth');
-    if (rawDepth !== null && rawDepth !== depth) patch.depth = depth;
+    for (const key of PARAM_KEYS) {
+      const rawValues = raw.getAll(key);
+      if (rawValues.length === 0) continue;
+      // Duplicated params collapse to the single canonical value as well.
+      if (rawValues.length === 1 && rawValues[0] === canonicalParamValue(key, params)) continue;
+      switch (key) {
+        case 'direction': patch.direction = params.direction; break;
+        case 'depth': patch.depth = params.depth; break;
+        case 'hops': patch.maxHops = params.maxHops; break;
+        case 'conf': patch.confidences = params.confidences; break;
+        case 'groups': patch.groups = params.groups; break;
+        case 'exact': patch.exactOnly = params.exactOnly; break;
+        case 'space': patch.dataSpace = params.dataSpace; break;
+        case 'sort': patch.sort = params.sort; break;
+        case 'q': patch.query = params.query; break;
+      }
+    }
     if (Object.keys(patch).length > 0) writeImpactParams(patch, 'replace');
     // Run once on mount; the coerced values are already in state.
   }, []);
 
+  const kindCounts = useMemo(() => {
+    const counts: Record<ImpactTargetKind, number> = { object: 0, field: 0, relationship: 0 };
+    for (const target of targets) counts[target.kind] += 1;
+    return counts;
+  }, [targets]);
+
   const filteredTargets = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return targets;
-    return targets.filter((target) =>
-      [target.label, target.anchorLabel, target.subtitle, target.apiName].some((value) => value.toLowerCase().includes(q)),
-    );
-  }, [targets, search]);
+    return targets.filter((target) => {
+      if (targetKind !== 'all' && target.kind !== targetKind) return false;
+      if (!q) return true;
+      return [target.label, target.anchorLabel, target.subtitle, target.apiName]
+        .some((value) => value.toLowerCase().includes(q));
+    });
+  }, [targets, search, targetKind]);
 
   useEffect(() => {
     if (!selectedId || selected) return;
     // A progressive snapshot may simply not have delivered the target yet;
-    // only drop the id once the snapshot is settled enough to know it is gone.
-    if (!impactSnapshotComplete(inventory)) return;
+    // only drop the id once loading has settled. A permanently failed
+    // family counts as settled here (unlike completeness), so a stale id
+    // is not kept alive forever waiting for rows that will never arrive.
+    if (!impactSnapshotSettled(inventory)) return;
     // Drop a stale target id so the page does not claim impact for an object that is no longer in the snapshot.
     writeImpactParams({ target: null }, 'replace');
     setParams(readImpactParams());
   }, [selectedId, selected, inventory]);
 
+  const baseGraph = useMemo(() => buildLineageGraph(inventory), [inventory]);
+
   const analysis: ImpactAnalysis | null = useMemo(() => {
     if (!selected) return null;
-    return analyzeImpact(inventory, selected, { direction, depth });
-  }, [inventory, selected, direction, depth]);
+    return analyzeImpact(inventory, selected, {
+      direction,
+      depth,
+      maxHops,
+      confidences,
+      groups: groupFilter,
+      exactFieldOnly: exactOnly,
+      dataSpace,
+      sort,
+      query: resultQuery,
+      graph: baseGraph,
+    });
+  }, [inventory, selected, direction, depth, maxHops, confidences, groupFilter, exactOnly, dataSpace, sort, resultQuery, baseGraph]);
 
-  const updateParams = (patch: Partial<ImpactParams>) => {
-    writeImpactParams(patch);
-    setParams((current) => ({ ...current, ...patch }));
+  // Chip counts come from the same analysis's pre-filter scope counts, so
+  // toggling a group or grounding off does not zero its own chip and make
+  // it impossible to toggle back on — without a second traversal.
+  const scopeCounts = analysis?.summary.scope ?? null;
+  const checklistLines = useMemo(
+    () => (analysis ? impactReviewChecklist(analysis) : []),
+    [analysis],
+  );
+  const copySummaryText = useMemo(
+    () => (analysis ? exportImpactText(analysis) : ''),
+    [analysis],
+  );
+
+  useEffect(() => {
+    setCollapsedGroups(new Set());
+  }, [selected?.id]);
+
+  // Exact-only is a field-target filter; clear it rather than letting it
+  // linger invisibly in the URL for object/relationship targets.
+  useEffect(() => {
+    if (selected && selected.kind !== 'field' && exactOnly) {
+      writeImpactParams({ exactOnly: false }, 'replace');
+      setParams((current) => ({ ...current, exactOnly: false }));
+    }
+  }, [selected, exactOnly]);
+
+  const updateParams = (patch: Partial<ImpactParams>, mode: 'push' | 'replace' = 'push') => {
+    setExportMessage('');
+    const effective = patch.depth === 'direct' && patch.maxHops === undefined
+      ? { ...patch, maxHops: null }
+      : patch;
+    writeImpactParams(effective, mode);
+    setParams((current) => ({ ...current, ...effective }));
   };
 
+  const toggleInList = <T extends string>(list: T[], value: T): T[] => {
+    if (list.includes(value)) {
+      // Keep at least one active so the view never collapses to an
+      // unrepresentable empty selection.
+      return list.length > 1 ? list.filter((entry) => entry !== value) : list;
+    }
+    return [...list, value];
+  };
+
+  const hasActiveFilters = Boolean(
+    confidences.length < ALL_CONFIDENCES.length
+    || groupFilter.length < GROUP_ORDER.length
+    || (exactOnly && selected?.kind === 'field')
+    || dataSpace
+    || maxHops !== null
+    || resultQuery.trim(),
+  );
+
+  const clearFilters = () => {
+    updateParams({
+      confidences: [...ALL_CONFIDENCES],
+      groups: [...GROUP_ORDER],
+      exactOnly: false,
+      dataSpace: null,
+      maxHops: null,
+      query: '',
+    });
+  };
+
+  const incompleteFamilies = useMemo(() => impactIncompleteFamilies(inventory), [inventory]);
   const groups = analysis ? groupItems(analysis.items) : [];
   const complete = impactSnapshotComplete(inventory);
+  // The lineage graph already dedupes spaces case-insensitively across
+  // inventory spaces and every node's space — reuse that list verbatim.
+  const dataSpaceOptions = useMemo(() => baseGraph.dataSpaces, [baseGraph]);
+
+  const download = (
+    format: string,
+    contents: string,
+    extension: string,
+    mimeType: string,
+  ) => {
+    if (!selected) return;
+    const stem = `dcat-impact-${slugForFilename(selected.anchorLabel)}-${slugForFilename(inventory.org.alias, 'org')}`
+      .slice(0, 140);
+    downloadTextFile(`${stem}.${extension}`, contents, mimeType);
+    setExportMessage(`${format} export downloaded.`);
+  };
+
+  const exportItems: ExportMenuItem[] = analysis ? [
+    {
+      id: 'markdown',
+      label: 'Markdown report',
+      description: `Review checklist and ${analysis.totalCount} visible items`,
+      icon: 'book',
+      onSelect: () => download('Markdown', exportImpactMarkdown(analysis), 'md', 'text/markdown'),
+    },
+    {
+      id: 'csv',
+      label: 'CSV',
+      description: `${analysis.totalCount} visible items`,
+      icon: 'download',
+      onSelect: () => download('CSV', exportImpactCsv(analysis), 'csv', 'text/csv'),
+    },
+    {
+      id: 'json',
+      label: 'JSON',
+      description: 'Structured analysis with evidence chains',
+      icon: 'layers',
+      onSelect: () => download('JSON', exportImpactJson(analysis), 'json', 'application/json'),
+    },
+    {
+      id: 'text',
+      label: 'Plain text',
+      description: 'Paste into a change ticket or PR',
+      icon: 'copy',
+      onSelect: () => download('Plain text', exportImpactText(analysis), 'txt', 'text/plain'),
+    },
+  ] : [];
+
+  const targetEmptyMessage = (() => {
+    const running = inventory.progress?.state === 'running';
+    const kindText = targetKind === 'all' ? null : targetKind === 'object' ? 'Object' : targetKind === 'field' ? 'Field' : 'Relationship';
+    if (running) {
+      if (search) return `No targets match “${search}” yet — inventory is still loading.`;
+      return kindText
+        ? `No ${kindText.toLowerCase()} targets are available yet — inventory is still loading.`
+        : 'No targets are available yet — inventory is still loading.';
+    }
+    if (search) return `No targets match “${search}”.`;
+    if (kindText) return `No ${kindText.toLowerCase()} targets are available in this snapshot.`;
+    return 'No targets are available in this snapshot.';
+  })();
 
   return (
     <>
+      <ExportNotice mode={inventory.mode} />
       <PageIntro
         title="Change Impact Analyzer"
-        description="Select a Data Lake Object (DLO), Data Model Object (DMO), field, or relationship and see its upstream and downstream dependencies. Results are grounded in the current snapshot: direct and all-path counts are separate, inferred links stay labelled, and missing references appear as gaps."
-        actions={freshness}
+        description="Select a Data Lake Object (DLO), Data Model Object (DMO), field, or relationship and see its upstream and downstream dependencies. Results are grounded in the current snapshot: direct and all-path counts are separate, inferred links stay labelled, and missing references appear as gaps. Filter by grounding, group, data space, and hop depth, then export a review report."
+        actions={(
+          <>
+            {freshness}
+            <ExportMenu items={exportItems} disabled={!analysis} />
+          </>
+        )}
         meta={selected && analysis ? (
           <>
             <Badge tone="brand">{analysis.totalCount} reviewed</Badge>
@@ -290,10 +574,15 @@ function AnalyzerView({
         )}
       />
 
+      {exportMessage ? <p className="mb-4 text-xs text-ink-soft" role="status">{exportMessage}</p> : null}
+
       {!complete ? (
         <Panel className="mb-4 border-warning/25 bg-warning-soft">
           <p className="text-sm text-ink-soft">
             <strong className="text-ink">Partial snapshot.</strong> One or more metadata families this analysis depends on are unavailable or incomplete. Review the gaps and discovery status before treating the result as exhaustive.
+            {incompleteFamilies.length > 0 ? (
+              <> Unavailable or still loading: <span className="mono">{incompleteFamilies.join(', ')}</span>.</>
+            ) : null}
           </p>
         </Panel>
       ) : null}
@@ -307,6 +596,24 @@ function AnalyzerView({
             label="Search impact targets"
             placeholder="Search objects, fields, relationships"
           />
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Target kind">
+            {([
+              { value: 'all' as const, label: 'All kinds', count: targets.length },
+              { value: 'object' as const, label: 'Objects', count: kindCounts.object },
+              { value: 'field' as const, label: 'Fields', count: kindCounts.field },
+              { value: 'relationship' as const, label: 'Relationships', count: kindCounts.relationship },
+            ]).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`btn-quiet px-2.5 text-xs ${targetKind === option.value ? 'text-brand' : ''}`}
+                aria-pressed={targetKind === option.value}
+                onClick={() => setTargetKind(option.value)}
+              >
+                {option.label} ({option.count})
+              </button>
+            ))}
+          </div>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Impact direction">
             {directionOptions.map((option) => (
               <button
@@ -333,6 +640,24 @@ function AnalyzerView({
               </button>
             ))}
           </div>
+          {depth === 'all' ? (
+            <div className="min-w-0">
+              <label htmlFor="impact-max-hops" className="label-xs mb-1.5 block">Path length</label>
+              <select
+                id="impact-max-hops"
+                className="input h-9 w-full py-0 text-xs"
+                value={maxHops === null ? '' : String(maxHops)}
+                onChange={(event) => updateParams({ maxHops: event.target.value ? Number.parseInt(event.target.value, 10) : null })}
+              >
+                {MAX_HOP_OPTIONS.map((option) => (
+                  <option key={option.label} value={option.value}>{option.label}</option>
+                ))}
+                {maxHops !== null && !MAX_HOP_OPTIONS.some((option) => option.value === String(maxHops)) ? (
+                  <option value={String(maxHops)}>Up to {maxHops} hop{maxHops === 1 ? '' : 's'}</option>
+                ) : null}
+              </select>
+            </div>
+          ) : null}
           <PaginatedList
             items={filteredTargets}
             pageSize={25}
@@ -342,13 +667,7 @@ function AnalyzerView({
                 {children}
               </div>
             )}
-            emptyMessage={inventory.progress?.state === 'running'
-              ? search
-                ? `No targets match “${search}” yet — inventory is still loading.`
-                : 'No targets are available yet — inventory is still loading.'
-              : search
-                ? `No targets match “${search}”.`
-                : 'No targets are available in this snapshot.'}
+            emptyMessage={targetEmptyMessage}
             render={(target) => (
               <button
                 type="button"
@@ -383,10 +702,13 @@ function AnalyzerView({
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="brand">{targetKindLabel(selected)}</Badge>
                   <Badge tone="neutral">{directionOptions.find((option) => option.value === direction)?.label}</Badge>
-                  <Badge tone="neutral">{depth === 'direct' ? '1 hop' : 'All paths'}</Badge>
+                  <Badge tone="neutral">
+                    {depth === 'direct' ? '1 hop' : analysis.maxHops === null ? 'All paths' : `Up to ${analysis.maxHops} hop${analysis.maxHops === 1 ? '' : 's'}`}
+                  </Badge>
                   {selected.dataSpace ? <Badge tone="neutral">{selected.dataSpace}</Badge> : null}
+                  {!analysis.snapshotComplete ? <Badge tone="warning">Partial snapshot</Badge> : null}
                 </div>
-                <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
                     <dt className="text-xs text-ink-soft">Direct dependencies</dt>
                     <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{analysis.directCount}</dd>
@@ -403,32 +725,227 @@ function AnalyzerView({
                     <dt className="text-xs text-ink-soft">Exact field links</dt>
                     <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{analysis.exactFieldMatchCount}</dd>
                   </div>
+                  <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
+                    <dt className="text-xs text-ink-soft">Integrity gaps</dt>
+                    <dd className={`mt-1 text-lg font-semibold tabular-nums ${analysis.summary.gapCount > 0 ? 'text-danger' : 'text-ink'}`}>
+                      {analysis.summary.gapCount}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
+                    <dt className="text-xs text-ink-soft">Longest path</dt>
+                    <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">
+                      {analysis.summary.maxHop === 0 ? '—' : `${analysis.summary.maxHop} hop${analysis.summary.maxHop === 1 ? '' : 's'}`}
+                    </dd>
+                  </div>
                 </dl>
                 <p className="mt-3 text-xs text-ink-soft">
-                  Shareable link: <span className="mono break-all">{targetUrl(selected.id, direction, depth)}</span>
+                  Grounding in view: {ALL_CONFIDENCES.map((confidence) => (
+                    <span key={confidence} className="mr-3">
+                      {IMPACT_CONFIDENCE_LABELS[confidence]}: <span className="font-semibold tabular-nums text-ink">{analysis.summary.byConfidence[confidence]}</span>
+                    </span>
+                  ))}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <p className="min-w-0 flex-1 text-xs text-ink-soft">
+                    Shareable link:{' '}
+                    <span className="mono break-all">{targetUrl(params)}</span>
+                  </p>
+                  <CopyButton value={`${window.location.origin}${targetUrl(params)}`} label="Copy link" />
+                  <CopyButton value={copySummaryText} label="Copy summary" />
+                </div>
+              </Panel>
+
+              <Panel id="impact-filters" tabIndex={-1} className="space-y-4">
+                <SectionHeading
+                  title="Filter and order results"
+                  description={`${analysis.totalCount} item${analysis.totalCount === 1 ? '' : 's'} in view. Filters narrow what is reviewed without severing paths; exports use the same view.`}
+                  action={(
+                    <button
+                      type="button"
+                      className="btn-quiet px-2.5 text-xs disabled:opacity-40"
+                      disabled={!hasActiveFilters}
+                      onClick={() => {
+                        clearFilters();
+                        document.getElementById('impact-filters')?.focus();
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                />
+                <SearchField
+                  value={resultQuery}
+                  onChange={(value) => updateParams({ query: value }, 'replace')}
+                  label="Search impact results"
+                  placeholder="Search label, evidence, data space"
+                />
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by grounding">
+                  <span className="text-xs font-medium text-ink-soft">Grounding</span>
+                  {ALL_CONFIDENCES.map((confidence) => {
+                    const active = confidences.includes(confidence);
+                    const soleActive = active && confidences.length === 1;
+                    return (
+                      <button
+                        key={confidence}
+                        type="button"
+                        disabled={soleActive}
+                        title={soleActive ? 'At least one grounding must remain selected' : undefined}
+                        className={`btn-quiet px-2.5 text-xs disabled:opacity-40 ${active ? 'text-brand' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => updateParams({ confidences: toggleInList(confidences, confidence) })}
+                      >
+                        {IMPACT_CONFIDENCE_LABELS[confidence]} ({scopeCounts?.byConfidence[confidence] ?? 0})
+                      </button>
+                    );
+                  })}
+                  {selected.kind === 'field' ? (
+                    <button
+                      type="button"
+                      className={`btn-quiet px-2.5 text-xs ${exactOnly ? 'text-brand' : ''}`}
+                      aria-pressed={exactOnly}
+                      onClick={() => updateParams({ exactOnly: !exactOnly })}
+                    >
+                      Exact field links only
+                    </button>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by review group">
+                  <span className="text-xs font-medium text-ink-soft">Groups</span>
+                  {GROUP_ORDER.map((group) => {
+                    const count = scopeCounts?.byGroup[group] ?? 0;
+                    const active = groupFilter.includes(group);
+                    const soleActive = active && groupFilter.length === 1;
+                    // An active chip stays operable even at zero scope count;
+                    // a sole-active chip is disabled with an explanation
+                    // instead of silently doing nothing when clicked.
+                    const disabled = soleActive || (count === 0 && !active);
+                    return (
+                      <button
+                        key={group}
+                        type="button"
+                        disabled={disabled}
+                        title={soleActive
+                          ? 'At least one group must remain selected'
+                          : count === 0 && !active ? 'No items in this group in the current scope' : undefined}
+                        className={`btn-quiet px-2.5 text-xs disabled:opacity-40 ${active ? 'text-brand' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => updateParams({ groups: toggleInList(groupFilter, group) })}
+                      >
+                        {IMPACT_GROUP_LABELS[group]} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-end gap-x-3 gap-y-3">
+                  {dataSpaceOptions.length > 0 || dataSpace ? (
+                    <div className="min-w-0 flex-[1_1_12rem] sm:max-w-56">
+                      <label htmlFor="impact-data-space" className="label-xs mb-1.5 block">Data Space</label>
+                      <select
+                        id="impact-data-space"
+                        className="input h-9 w-full py-0 text-xs"
+                        value={dataSpace ?? ''}
+                        onChange={(event) => updateParams({ dataSpace: event.target.value || null })}
+                      >
+                        <option value="">All data spaces</option>
+                        {dataSpaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
+                        {dataSpace && !dataSpaceOptions.includes(dataSpace) ? (
+                          <option value={dataSpace}>{dataSpace}</option>
+                        ) : null}
+                      </select>
+                    </div>
+                  ) : null}
+                  <div className="min-w-0 flex-[1_1_12rem] sm:max-w-56">
+                    <label htmlFor="impact-sort" className="label-xs mb-1.5 block">Order</label>
+                    <select
+                      id="impact-sort"
+                      className="input h-9 w-full py-0 text-xs"
+                      value={sort}
+                      onChange={(event) => updateParams({ sort: event.target.value as ImpactSort })}
+                    >
+                      {SORT_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <p className="text-xs text-ink-faint">
+                  Data Space and hop-depth filters bound the traversal itself; grounding, group, exact-link, and search filters narrow the reviewed items.
                 </p>
               </Panel>
 
+              <Panel>
+                <SectionHeading title="Before you change" description="Derived from the items currently in view." />
+                <ul className="space-y-1.5">
+                  {checklistLines.map((line, index) => (
+                    <li key={`${index}:${line}`} className="flex gap-2 text-sm text-ink-soft">
+                      <span aria-hidden="true" className="mt-0.5 text-brand">•</span>
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+
               {groups.length === 0 ? (
-                <EmptyState
-                  title="No grounded dependencies found"
-                  description="No grounded dependencies were found in the current snapshot for this selection and scope. This can mean the object is isolated, the direction/depth excludes relevant paths, or the snapshot does not record the linkage."
-                  icon="route"
-                />
-              ) : groups.map((group) => (
-                <Panel key={group.group}>
-                  <SectionHeading title={group.label} description={`${group.items.length} item${group.items.length === 1 ? '' : 's'} to review`} />
-                  <PaginatedList
-                    items={group.items}
-                    pageSize={25}
-                    getKey={(item) => `${item.group}:${item.id}:${item.direction}`}
-                    container={(children) => <ul className="space-y-3">{children}</ul>}
-                    render={(item) => (
-                      <ResultCard item={item} onNavigate={onNavigate} onFocusObject={onFocusObject} />
-                    )}
+                hasActiveFilters ? (
+                  <Panel>
+                    <SectionHeading title="No items match the current filters" description="The traversal found dependencies, but the active grounding, group, exact-link, data-space, hop-depth, or search filters exclude all of them." />
+                    <button
+                      type="button"
+                      className="btn-secondary px-3 py-2 text-xs"
+                      onClick={() => {
+                        clearFilters();
+                        document.getElementById('impact-filters')?.focus();
+                      }}
+                    >
+                      Show all items
+                    </button>
+                  </Panel>
+                ) : (
+                  <EmptyState
+                    title="No grounded dependencies found"
+                    description="No grounded dependencies were found in the current snapshot for this selection and scope. This can mean the object is isolated, the direction/depth excludes relevant paths, or the snapshot does not record the linkage."
+                    icon="route"
                   />
-                </Panel>
-              ))}
+                )
+              ) : groups.map((group) => {
+                const collapsed = collapsedGroups.has(group.group);
+                return (
+                  <Panel key={group.group} id={`impact-group-${group.group}`}>
+                    <SectionHeading
+                      title={group.label}
+                      description={`${group.items.length} item${group.items.length === 1 ? '' : 's'} to review`}
+                      action={(
+                        <button
+                          type="button"
+                          className="btn-quiet px-2.5 text-xs"
+                          aria-expanded={!collapsed}
+                          aria-controls={`impact-group-${group.group}`}
+                          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${group.label}`}
+                          onClick={() => setCollapsedGroups((current) => {
+                            const next = new Set(current);
+                            if (next.has(group.group)) next.delete(group.group);
+                            else next.add(group.group);
+                            return next;
+                          })}
+                        >
+                          {collapsed ? 'Expand' : 'Collapse'}
+                        </button>
+                      )}
+                    />
+                    {!collapsed ? (
+                      <PaginatedList
+                        items={group.items}
+                        pageSize={25}
+                        getKey={(item) => `${item.group}:${item.id}:${item.direction}`}
+                        container={(children) => <ul className="space-y-3">{children}</ul>}
+                        render={(item) => (
+                          <ResultCard item={item} onNavigate={onNavigate} onFocusObject={onFocusObject} />
+                        )}
+                      />
+                    ) : null}
+                  </Panel>
+                );
+              })}
             </>
           ) : null}
         </div>
