@@ -108,6 +108,23 @@ test('Dashboard hero starts at the standard page padding below the header', asyn
   expect(gap).toBeLessThanOrEqual(32);
 });
 
+test('explorer pages reserve no invisible status line above their first content', async ({ page }) => {
+  // These pages carried an always-rendered invisible role=status paragraph
+  // (16px line + 16px margin) between the intro and the first content for
+  // messages that arrive only on deep-link focus misses and completed
+  // exports. The line now renders only when it has text; Dashboard's export
+  // status lives inside the hero and graph search statuses stay reserved
+  // in-canvas, so they are not part of this assertion.
+  for (const path of ['/data-spaces', '/dlos', '/dmos', '/mappings', '/data-streams', '/data-transforms', '/dictionary', '/audiences']) {
+    await page.goto(path);
+    await expect(page.locator('#main-content h1'), path).toBeVisible();
+    await expect.poll(
+      () => page.locator('#main-content p[role="status"]').count(),
+      { timeout: 10_000 },
+    ).toBe(0);
+  }
+});
+
 test('table sort buttons carry a padded hit area without growing the header row', async ({ page }) => {
   await page.goto('/dlos');
   const sort = page.locator('thead th button').first();
