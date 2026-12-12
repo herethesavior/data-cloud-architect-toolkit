@@ -98,6 +98,8 @@ test('Dashboard hero starts at the standard page padding below the header', asyn
     await page.setViewportSize({ width, height });
     await page.goto('/');
     await expect(page.locator('#main-content h1')).toBeVisible();
+    // The h1 can render in the loading state before the hero section does.
+    await expect(page.locator('#main-content section.hero-glow')).toBeVisible();
     return page.evaluate(() => {
       const header = document.querySelector('header')!;
       const hero = document.querySelector('#main-content section.hero-glow')!;
