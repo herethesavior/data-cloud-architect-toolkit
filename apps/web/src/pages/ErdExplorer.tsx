@@ -169,7 +169,7 @@ function ErdExplorerView({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
-  const layoutKeyRef = useRef(`${initial.direction}:${initial.sortMode}`);
+  const layoutKeyRef = useRef<string | null>(null);
   const flow = useReactFlow<ErdObjectNode, ErdRelationshipEdge>();
   const [initialGraph] = useState(() => (exceedsErdSoftLimit(erdObjectCount(inventory, initial.objectType))
     ? EMPTY_ERD_GRAPH
@@ -352,8 +352,11 @@ function ErdExplorerView({
   const savedPositionsRef = useRef(initial.positions);
 
   useEffect(() => {
-    const layoutKey = `${direction}:${sortMode}`;
-    const reapplyLayout = layoutKeyRef.current !== layoutKey;
+    // The key includes the layout ranker tier: crossing the soft limit
+    // changes the dagre ranker, so positions from the other tier's
+    // coordinate system must not be preserved for existing nodes.
+    const layoutKey = `${direction}:${sortMode}:${exceedsErdSoftLimit(filteredGraph.nodes.length)}`;
+    const reapplyLayout = layoutKeyRef.current !== null && layoutKeyRef.current !== layoutKey;
     layoutKeyRef.current = layoutKey;
 
     setNodes((current) => {

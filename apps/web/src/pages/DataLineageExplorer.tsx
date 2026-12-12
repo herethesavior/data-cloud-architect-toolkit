@@ -205,7 +205,7 @@ function DataLineageExplorerView({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
-  const layoutKeyRef = useRef(initial.direction);
+  const layoutKeyRef = useRef<string | null>(null);
   const flow = useReactFlow<LineageFlowNode, LineageFlowEdge>();
 
   const fullGraph = useMemo(() => buildLineageGraph(inventory), [inventory]);
@@ -376,8 +376,12 @@ function DataLineageExplorerView({
   const savedPositionsRef = useRef(initial.positions);
 
   useEffect(() => {
-    const reapplyLayout = layoutKeyRef.current !== direction;
-    layoutKeyRef.current = direction;
+    // Key includes the ranker tier (see ERD explorer): crossing the soft
+    // limit switches dagre rankers, so the other tier's coordinates must
+    // not be preserved for existing nodes.
+    const layoutKey = `${direction}:${exceedsLineageSoftLimit(flowBase.nodes.length)}`;
+    const reapplyLayout = layoutKeyRef.current !== null && layoutKeyRef.current !== layoutKey;
+    layoutKeyRef.current = layoutKey;
     setNodes((current) => {
       const byId = new Map(current.map((node) => [node.id, node]));
       return flowBase.nodes.map((node) => {

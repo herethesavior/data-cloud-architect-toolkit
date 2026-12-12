@@ -112,7 +112,7 @@ export function DataTable<T>({
         sortDirection,
       ))
     : rows), // eslint-disable-line react-hooks/exhaustive-deps -- sortValueOf identity is intentionally excluded: callers recreate column closures per render with equivalent logic.
-    [rows, sortKey, sortDirection]);
+    [rows, sortKey, sortDirection, Boolean(sortValueOf)]);
   const defaultResetSignal = useRowSetResetSignal(rows[0] ? getRowKey(rows[0]) : '', rows.length);
   const rowsSignature = defaultResetSignal;
   const { page, totalPages, goPrevious, goNext } = usePagination(

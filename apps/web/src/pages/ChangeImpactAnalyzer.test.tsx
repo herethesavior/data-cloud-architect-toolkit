@@ -234,6 +234,22 @@ describe('ChangeImpactAnalyzer', () => {
     expect(await screen.findAllByText('Derived by DCAT')).not.toHaveLength(0);
   });
 
+  it('keeps a sole-active grounding chip focusable but inert with an explained hint', async () => {
+    window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct&conf=source');
+    renderAnalyzer();
+    expect(await screen.findByText('Direct dependencies')).toBeInTheDocument();
+
+    const soleChip = screen.getByRole('button', { name: /Named in metadata/ });
+    // aria-disabled (focusable, like the pagination pattern), not native
+    // disabled, with the reason announced via the shared hint.
+    expect(soleChip).not.toBeDisabled();
+    expect(soleChip).toHaveAttribute('aria-disabled', 'true');
+    expect(soleChip).toHaveAttribute('aria-describedby', 'impact-chip-hint');
+    fireEvent.click(soleChip);
+    expect(screen.getByRole('button', { name: /Named in metadata/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.location.search).toContain('conf=source');
+  });
+
   it('filters by review group and clears every filter back to defaults', async () => {
     window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct&groups=mappings');
     renderAnalyzer();

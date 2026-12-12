@@ -205,7 +205,9 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
       row.field.description ?? '',
     ].join(' ').toLowerCase());
     return { rows, haystacks };
-  }, [query.data]);
+  // Keyed on the consumed family arrays (see ObjectExplorer): merges that
+  // preserve array identity do not rebuild the row set.
+  }, [query.data?.dlos, query.data?.dmos]);
 
   return (
     <InventoryBoundary query={query} context={context}>

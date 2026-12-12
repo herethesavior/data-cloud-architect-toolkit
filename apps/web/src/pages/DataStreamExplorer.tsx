@@ -309,7 +309,8 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
           .filter((value): value is string => Boolean(value)),
       )].sort((left, right) => left.localeCompare(right)),
     };
-  }, [query.data]);
+  // Keyed on the consumed family arrays (see ObjectExplorer).
+  }, [query.data?.dlos, query.data?.dataStreams]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [spaceFilter, setSpaceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -357,7 +358,9 @@ export function DataStreamExplorer({ context, focusObject, onFocusHandled, onFoc
           || activeStatusFilter !== 'all'
           || activeSpaceFilter !== 'all';
         const streams = filterByQuery(inventory.dataStreams, deferredSearch, (stream) =>
-          useMemoized ? [streamData.haystacks.get(stream) ?? ''] : streamSearchValues(inventory, stream),
+          useMemoized
+            ? [streamData.haystacks.get(stream) ?? streamSearchValues(inventory, stream).join(' ').toLowerCase()]
+            : streamSearchValues(inventory, stream),
         )
           .filter((stream) => activeStatusFilter === 'all' || streamValue(stream.status, 'Status unknown') === activeStatusFilter)
           .filter((stream) => activeSpaceFilter === 'all' || spaceOfStream(stream) === activeSpaceFilter);

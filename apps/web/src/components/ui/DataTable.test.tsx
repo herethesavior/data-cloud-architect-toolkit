@@ -293,6 +293,33 @@ describe('DataTable', () => {
     expect(sortValue.mock.calls.length).toBeGreaterThan(callsAfterMount);
   });
 
+  it('drops the cached order when the sortable column loses its sortValue', () => {
+    const unsorted: Row[] = [
+      { name: 'Zulu', count: 2 },
+      { name: 'Alpha', count: 10 },
+    ];
+    const sort: DataTableSortState = { key: 'name', direction: 'asc' };
+    const withSort = [
+      { key: 'name', header: 'Name', render: (row: Row) => row.name, sortValue: (row: Row) => row.name },
+    ];
+    const withoutSort = [
+      { key: 'name', header: 'Name', render: (row: Row) => row.name },
+    ];
+    const { rerender } = render(
+      <DataTable columns={withSort} rows={unsorted} getRowKey={(row) => row.name} ariaLabel="Swap rows" sort={sort} onSortChange={() => undefined} />,
+    );
+    const names = () => within(screen.getByRole('table', { name: 'Swap rows' }))
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0]!.textContent);
+    expect(names()).toEqual(['Alpha', 'Zulu']);
+
+    rerender(
+      <DataTable columns={withoutSort} rows={unsorted} getRowKey={(row) => row.name} ariaLabel="Swap rows" sort={sort} onSortChange={() => undefined} />,
+    );
+    expect(names()).toEqual(['Zulu', 'Alpha']);
+  });
+
   it('leaves columns without a sort key as plain headers', () => {
     render(<DataTable columns={columns} rows={rows} getRowKey={(row) => row.name} ariaLabel="Plain rows" />);
 

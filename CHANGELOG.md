@@ -58,6 +58,20 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Final-review follow-ups to the analyzer/graph/inventory performance
+  work (#122): the analyzer now derives its filter state, empty branch,
+  and exports consistently from the deferred search value (export/copy
+  actions disable while a search is still catching up instead of acting
+  on the previous query), sole-active filter chips use the focusable
+  `aria-disabled` pattern with a screen-reader hint, hidden zero-count
+  groups are announced to assistive tech, the total stat reads "Paths
+  within hop cap" under a hop cap, mapping deep-links retry scrolling
+  until the focused row renders under deferred filtering, `DataTable`'s
+  sort memo re-sorts when a column gains or loses `sortValue`, per-
+  snapshot indexes key on the consumed family arrays so unrelated
+  inventory batches don't rebuild them, haystack lookups compute on miss
+  instead of silently excluding rows, and crossing the layout soft
+  limit re-applies dagre positions instead of mixing ranker tiers.
 - Change Impact Analyzer layout: the "Before you change" checklist now
   sits directly under the summary stats instead of below the filters, the
   filter panel is one compact bar (search, data space, and order on one
