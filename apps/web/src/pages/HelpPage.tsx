@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, Panel, SearchField, Tabs } from '../components/ui/index.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
+import { navigateFromLink } from '../components/AppShell.tsx';
 import { Icon } from '../components/Icon.tsx';
 import type { IconName } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
@@ -519,9 +520,9 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
                       <p className="mt-1 text-sm text-ink-soft">{step.body}</p>
                     </div>
                   </div>
-                  <Button variant="secondary" onClick={() => onNavigate(step.page)} className="sm:justify-self-end">
+                  <a href={pagePath(step.page)} onClick={(event) => navigateFromLink(event, step.page, onNavigate)} className="btn-secondary sm:justify-self-end">
                     {step.action}
-                  </Button>
+                  </a>
                 </li>
               ))}
             </ol>
@@ -547,16 +548,13 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
               ))}
             </ol>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => onNavigate('about')}
-                icon={<Icon name="arrowRight" size={15} />}
-              >
+              <a href={pagePath('about')} onClick={(event) => navigateFromLink(event, 'about', onNavigate)} className="btn-secondary">
+                <Icon name="arrowRight" size={15} />
                 Read the handover use case
-              </Button>
-              <Button variant="quiet" onClick={() => onNavigate('change-impact')}>
+              </a>
+              <a href={pagePath('change-impact')} onClick={(event) => navigateFromLink(event, 'change-impact', onNavigate)} className="btn-quiet">
                 Open Change Impact Analyzer
-              </Button>
+              </a>
             </div>
           </Panel>
         </div>
@@ -598,12 +596,13 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
               ))}
             </ol>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button variant="primary" onClick={() => onNavigate('orgs')} icon={<Icon name="plug" size={16} />}>
+              <a href={pagePath('orgs')} onClick={(event) => navigateFromLink(event, 'orgs', onNavigate)} className="btn-primary">
+                <Icon name="plug" size={16} />
                 Open Org Connections
-              </Button>
-              <Button variant="secondary" onClick={() => onNavigate('settings')}>
+              </a>
+              <a href={pagePath('settings')} onClick={(event) => navigateFromLink(event, 'settings', onNavigate)} className="btn-secondary">
                 Settings & Diagnostics
-              </Button>
+              </a>
             </div>
           </Panel>
 
@@ -666,10 +665,10 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
                     <p className="text-sm font-medium text-ink">{row.question}</p>
                     <p className="mt-1 text-xs text-ink-soft">{row.label} · {row.shows}</p>
                   </div>
-                  <Button variant="quiet" onClick={() => onNavigate(row.page)} className="sm:justify-self-end">
+                  <a href={pagePath(row.page)} onClick={(event) => navigateFromLink(event, row.page, onNavigate)} className="btn-quiet sm:justify-self-end">
                     Open
                     <Icon name="arrowRight" size={15} />
-                  </Button>
+                  </a>
                 </li>
               ))}
             </ul>
@@ -851,13 +850,10 @@ export function HelpPage({ onNavigate }: HelpPageProps) {
                   Why DCAT exists, how discovery works, and what is planned next.
                 </p>
               </div>
-              <Button
-                variant="secondary"
-                onClick={() => onNavigate('about')}
-                icon={<Icon name="arrowRight" size={15} />}
-              >
+              <a href={pagePath('about')} onClick={(event) => navigateFromLink(event, 'about', onNavigate)} className="btn-secondary">
+                <Icon name="arrowRight" size={15} />
                 Read the product story
-              </Button>
+              </a>
             </div>
           </Panel>
 

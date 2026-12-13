@@ -105,11 +105,15 @@ export function createSession(mode: ConnectorMode = 'live'): SessionRecord {
 /**
  * Reuse the browser's session when present; create and set one on the first visit.
  * Read-only routes pass `{ mint: false }`: an unauthenticated GET then reads an
- * ephemeral, never-persisted session instead of spending a KV write per hit —
+ * ephemeral, never-persisted session instead of spending a KV write per hit — 
  * at the free tier's 1,000 writes/day, a burst of anonymous GETs would exhaust
- * the budget that pairing and mode saves depend on. Minting stays with
- * GET /api/session (the client's bootstrap) and with mutating POSTs.
+ * the budget that pairing and mode saves depend on. The bootstrap route uses
+ * {@link resolveBootstrapSession}, which hands out cookie+token with no KV
+ * write at all; the pair materializes on the first mutating call that
+ * presents the token (below).
  */
+const CSRF_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
 export async function resolveSession(
   context: Context,
   env: Env,
@@ -119,10 +123,42 @@ export async function resolveSession(
   if (id) {
     const existing = await loadSession(env, id);
     if (existing) return existing;
+    if (options.mint === false && SESSION_ID_PATTERN.test(id)) {
+      // Lazy bootstrap: GET /api/session hands out cookie+token without a
+      // KV write (see below). The first mutating call materializes that
+      // exact pair, so anonymous bootstrap loops cost zero writes while a
+      // real first action persists exactly one session.
+      const headerToken = context.req.header('x-dcat-token');
+      if (headerToken && CSRF_PATTERN.test(headerToken)) {
+        const session = createSession();
+        session.id = id;
+        session.csrf = headerToken;
+        await saveSession(context, env, session);
+        return session;
+      }
+    }
   }
   const session = createSession();
   if (options.mint === false) return session;
   await saveSession(context, env, session);
+  return session;
+}
+
+/**
+ * Bootstrap for GET /api/session: return the persisted session when the
+ * cookie resolves, otherwise hand out a fresh cookie+token pair WITHOUT
+ * persisting it. Discarding the response (the anonymous-write-amplification
+ * loop) therefore costs zero KV writes; the first mutating call presenting
+ * the token materializes the pair in {@link resolveSession}.
+ */
+export async function resolveBootstrapSession(context: Context, env: Env): Promise<SessionRecord> {
+  const id = getCookie(context, COOKIE_NAME);
+  if (id) {
+    const existing = await loadSession(env, id);
+    if (existing) return existing;
+  }
+  const session = createSession();
+  setSessionCookie(context, env, session.id);
   return session;
 }
 

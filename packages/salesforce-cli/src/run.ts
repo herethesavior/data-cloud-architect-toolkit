@@ -72,6 +72,9 @@ function resolveCliCommand(command: string): Promise<ResolvedCliCommand> {
         encoding: 'utf8',
         shell: false,
         windowsHide: true,
+        // Bounded: a hung where.exe must not freeze the event loop (and
+        // with it every timeout/abort) before any command timer starts.
+        timeout: 10_000,
       });
       const found = (where.stdout ?? '')
         .split(/\r?\n/)

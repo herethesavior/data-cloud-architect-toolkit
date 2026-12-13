@@ -158,6 +158,12 @@ export class SalesforceCliAdapter {
       if (error instanceof CliError && error.code === 'CLI_NOT_FOUND') {
         return { installed: false, version: null, error: null };
       }
+      // Cancellation is not a verdict on the installation: reporting it as
+      // "not installed" would overwrite a previously good cached status.
+      if (options.signal?.aborted
+        || (error instanceof CliError && error.code === 'TIMEOUT' && /cancelled/i.test(error.message))) {
+        throw error;
+      }
       return { installed: false, version: null, error: safeErrorMessage(error) };
     }
   }
@@ -199,7 +205,7 @@ export class SalesforceCliAdapter {
       if (signal?.aborted) throw new CliError('COMMAND_FAILED', 'Login detection stopped.');
       let found: OrgSummary | undefined;
       try {
-        // The login command itself is unqueued; this probe must not wait behind it.
+        // The login command itself is queued exclusively; this probe must not wait behind it.
         found = (await this.listOrgsLocal({ queue: false })).find((org) => org.alias === safeAlias);
       } catch {
         // A concurrent login can briefly make `org list` fail. Keep polling.
@@ -256,11 +262,13 @@ export class SalesforceCliAdapter {
     const onExternalAbort = () => controller.abort();
     if (options.signal?.aborted) controller.abort();
     else options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+    // The login takes the exclusive queue like every other auth/config
+    // write; only the detection probe below opts out so it can poll while
+    // the interactive login command is open.
     const login = this.run(args, {
       timeoutMs: LOGIN_TIMEOUT_MS,
       windowsHide: false,
       signal: controller.signal,
-      queue: false,
     });
     const detected = this.waitForOrgConnected(safeAlias, baseline, {
       timeoutMs: LOGIN_TIMEOUT_MS,

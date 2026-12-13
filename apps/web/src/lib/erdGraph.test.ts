@@ -23,6 +23,32 @@ import {
 } from './erdGraph.ts';
 
 describe('ERD graph model', () => {
+  it('counts transform-connected objects when another listed input is missing from the snapshot', () => {
+    // The drawn graph pairs from lineage-resolved lists (missing inputs are
+    // already excluded), so a 1-known-input / 2-output transform draws flow
+    // edges. Connected-only must agree or it empties the view mid-load.
+    const inventory = structuredClone(demoInventory);
+    const transform = inventory.dataTransforms[0]!;
+    const knownInput = inventory.dlos[0]!.apiName;
+    const outputs = inventory.dmos.slice(0, 2).map((object) => object.apiName);
+    inventory.dataTransforms = [{
+      ...transform,
+      inputs: [knownInput, 'Missing_DLO__dll'],
+      outputs,
+      visualDefinition: null,
+    }];
+    inventory.mappings = [];
+    inventory.relationships = [];
+    const connected = erdConnectedApiNames(inventory);
+    expect(connected.has(knownInput.toLowerCase())).toBe(true);
+    for (const output of outputs) expect(connected.has(output.toLowerCase())).toBe(true);
+    // And the drawn graph agrees: flow edges from the known input exist.
+    const graph = buildErdGraph(inventory, { direction: 'LR', sortMode: 'connected', objectType: 'both' });
+    const flows = graph.edges.filter((edge) => edge.data?.kind === 'flow');
+    expect(flows.length).toBeGreaterThan(0);
+  });
+
+
   it('builds a deterministic dagre layout for the demo inventory', () => {
     const first = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected' });
     const second = buildErdGraph(demoInventory, { direction: 'LR', sortMode: 'connected' });

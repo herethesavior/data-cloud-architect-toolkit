@@ -288,6 +288,8 @@ interface OptionalFamilyState {
   abandoned?: boolean;
   /** The reported-vs-loaded gap outcome was already reported once. */
   countGapNoted?: boolean;
+  /** Per-space chains skipped because their name cannot be used in a REST path. */
+  skippedChains?: number;
 }
 
 export interface ProgressiveDiscoveryState {
@@ -638,6 +640,7 @@ function syncOptionalTasks(state: ProgressiveDiscoveryState): void {
       try {
         tasks.push({ ...makeCursor(config.initialPath(state.apiVersion!, dataspace)), dataspace });
       } catch {
+        optional.skippedChains = (optional.skippedChains ?? 0) + 1;
         pushWarning(state, family, 'OPTIONAL_TASK_SKIPPED',
           `Skipped a ${family} read for data space ${dataspace ?? '(unscoped)'} because its name cannot be used safely in a REST path.`,
           'warning');
@@ -1472,6 +1475,10 @@ async function fetchRelationshipTaskPage(
       return raw.trim() ? parseJsonResponse(raw, 'relationships') : [];
     }, state.options.retry);
 
+    // A scoped restart abandoned this task while its page was in flight:
+    // the fresh pass refetches, so merging here would resurrect stale edges
+    // into the new relationshipQueries (mirrors mergeNormalized's guard).
+    if (task.abandoned) return false;
     const decoded = attempt.value;
     const entries = extractCollection(decoded, 'relationships');
     const normalized = normalizeDmoRelationships(entries, contextForRelationshipTask(state, task));
@@ -1497,6 +1504,7 @@ async function fetchRelationshipTaskPage(
     state.relationshipQueries.total = Math.max(state.relationshipQueries.total ?? 0, task.total ?? 0) || state.relationshipQueries.total;
     return task.pageIndex > before || task.done !== false;
   } catch (error) {
+    if (task.abandoned) return false;
     // A caller abort is not a lookup failure: leave the task pending so a
     // resume can continue it instead of recording spurious failed queries.
     if (state.signal?.aborted) return true;
@@ -1568,7 +1576,10 @@ function optionalCountGap(state: ProgressiveDiscoveryState, family: OptionalFami
 function optionalStatus(state: ProgressiveDiscoveryState, family: OptionalFamily): ApiCapability['status'] {
   if (!state.options.includeOptionalFamilies) return 'not-started';
   const optional = state.optionalFamilies[family];
-  if (!optional.started || optional.tasks.length === 0) return 'not-started';
+  if (!optional.started) return 'not-started';
+  // Started but every chain was skipped (e.g. an unusable data-space name):
+  // attempted-and-skipped is partial, never the never-started state.
+  if (optional.tasks.length === 0) return (optional.skippedChains ?? 0) > 0 ? 'partial' : 'not-started';
   const failed = optional.tasks.filter((task) => task.failed);
   if (failed.length === optional.tasks.length) {
     if (optional.items.length > 0) return 'partial';
@@ -2418,16 +2429,21 @@ export async function advanceProgressiveDiscovery(
       retrievedAt: state.generatedAt,
       signal: state.signal,
     });
-    state.families['data-streams'].items = enriched.streams;
-    enrichmentChanged = enriched.streams.length > 0;
-    for (const warning of enriched.warnings) {
-      pushWarning(
-        state,
-        STREAM_ENRICHMENT_WARNING_FAMILY,
-        warning.code,
-        warning.message,
-        warning.severity,
-      );
+    // A scoped restart replaced the streams family while enrichment was in
+    // flight; assigning the stale rows into the fresh family (whose seen
+    // keys are empty) would duplicate every stream on the fresh fetch.
+    if (state.families['data-streams'] === streamCursor) {
+      state.families['data-streams'].items = enriched.streams;
+      enrichmentChanged = enriched.streams.length > 0;
+      for (const warning of enriched.warnings) {
+        pushWarning(
+          state,
+          STREAM_ENRICHMENT_WARNING_FAMILY,
+          warning.code,
+          warning.message,
+          warning.severity,
+        );
+      }
     }
     notifyProgress(state, options);
   }

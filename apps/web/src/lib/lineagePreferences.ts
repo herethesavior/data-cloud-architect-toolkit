@@ -113,12 +113,22 @@ function readViewport(value: unknown): LineageViewport | null {
   return { x: finite(value.x, 0), y: finite(value.y, 0), zoom };
 }
 
+function getStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    // Blocked storage (sandboxed/opaque-origin iframe): the getter itself
+    // throws SecurityError, so even `typeof localStorage` is unsafe here.
+    return null;
+  }
+}
+
 /** Per-context canvas preferences; all storage failures are non-fatal. */
 export function loadLineageViewState(contextId: string): LineageViewState {
   const fallback = defaultLineageViewState();
-  if (!contextId || typeof localStorage === 'undefined') return fallback;
+  if (!contextId) return fallback;
   try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${contextId}`);
+    const raw = getStorage()?.getItem(`${STORAGE_PREFIX}${contextId}`);
     if (!raw) return fallback;
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return fallback;
@@ -145,18 +155,18 @@ export function loadLineageViewState(contextId: string): LineageViewState {
 }
 
 export function saveLineageViewState(contextId: string, state: LineageViewState): void {
-  if (!contextId || typeof localStorage === 'undefined') return;
+  if (!contextId) return;
   try {
-    localStorage.setItem(`${STORAGE_PREFIX}${contextId}`, JSON.stringify(state));
+    getStorage()?.setItem(`${STORAGE_PREFIX}${contextId}`, JSON.stringify(state));
   } catch {
     // Locked-down storage must not break the canvas.
   }
 }
 
 export function clearLineageViewState(contextId: string): void {
-  if (!contextId || typeof localStorage === 'undefined') return;
+  if (!contextId) return;
   try {
-    localStorage.removeItem(`${STORAGE_PREFIX}${contextId}`);
+    getStorage()?.removeItem(`${STORAGE_PREFIX}${contextId}`);
   } catch {
     // Nothing else to do.
   }

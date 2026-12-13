@@ -126,6 +126,10 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
   return {
     version,
     complete: () => new Promise<void>((resolve, reject) => {
+      if (options.signal?.aborted) {
+        reject(new CliError('TIMEOUT', 'Bridge update handoff was cancelled.'));
+        return;
+      }
       // The replacement writes this file after its first successful relay
       // poll. Resolving on `spawn` alone would declare success even when the
       // replacement dies immediately (bad package, revoked pairing), leaving
@@ -157,45 +161,53 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
       let settled = false;
       let pollTimer: ReturnType<typeof setInterval> | undefined;
       let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+      const onAbort = () => {
+        finish(() => reject(new CliError('TIMEOUT', 'Bridge update handoff was cancelled.')));
+      };
       const finish = (complete: () => void) => {
         if (settled) return;
         settled = true;
         if (pollTimer) clearInterval(pollTimer);
         if (deadlineTimer) clearTimeout(deadlineTimer);
+        options.signal?.removeEventListener('abort', onAbort);
         complete();
       };
+      // Shutdown must reach the ready wait: listen for abort from the start
+      // so Ctrl+C does not sit out the full ready deadline.
+      options.signal?.addEventListener('abort', onAbort, { once: true });
       child.once('error', (error) => {
         finish(() => reject(error));
       });
+      // Arm the deadline from the start (not on 'spawn'): a spawn that
+      // emits neither 'spawn' nor 'error' must still settle. The timer
+      // stays ref'd on purpose: it is the only handle left while the relay
+      // loop waits here, and an unref'd deadline would let this process
+      // exit before the handoff settles.
+      deadlineTimer = setTimeout(() => {
+        finish(() => {
+          const holder = lockHolderPid(lockPath);
+          if (holder !== null && holder !== process.pid && pidAlive(holder)) {
+            // The replacement took the lock and is alive but never became
+            // ready (e.g. the relay is unreachable): it owns the token
+            // now, so succeed and let this process exit instead of
+            // serving as a second bridge.
+            resolve();
+            return;
+          }
+          // The replacement never took the lock, or took it and died:
+          // reclaim it so this process remains the one instance.
+          try { unlinkSync(lockPath); } catch { /* Already gone. */ }
+          try { writeFileSync(lockPath, String(process.pid)); } catch { /* Best effort. */ }
+          reject(new CliError(
+            'COMMAND_FAILED',
+            `Replacement bridge ${version} did not become ready within ${Math.round(readyTimeoutMs / 1_000)} seconds. The previous bridge keeps serving.`,
+          ));
+        });
+      }, readyTimeoutMs);
       child.once('spawn', () => {
         if (settled) return;
         child.unref();
         logger(`Bridge update ${version} installed. Starting the replacement bridge.`);
-        // The timers stay ref'd on purpose: they are the only handles left
-        // while the relay loop waits here, and an unref'd deadline would let
-        // this process exit before the handoff settles (replacement already
-        // refused by the lock, lock file stranded on a dead pid).
-        deadlineTimer = setTimeout(() => {
-          finish(() => {
-            const holder = lockHolderPid(lockPath);
-            if (holder !== null && holder !== process.pid && pidAlive(holder)) {
-              // The replacement took the lock and is alive but never became
-              // ready (e.g. the relay is unreachable): it owns the token
-              // now, so succeed and let this process exit instead of
-              // serving as a second bridge.
-              resolve();
-              return;
-            }
-            // The replacement never took the lock, or took it and died:
-            // reclaim it so this process remains the one instance.
-            try { unlinkSync(lockPath); } catch { /* Already gone. */ }
-            try { writeFileSync(lockPath, String(process.pid)); } catch { /* Best effort. */ }
-            reject(new CliError(
-              'COMMAND_FAILED',
-              `Replacement bridge ${version} did not become ready within ${Math.round(readyTimeoutMs / 1_000)} seconds. The previous bridge keeps serving.`,
-            ));
-          });
-        }, readyTimeoutMs);
         pollTimer = setInterval(() => {
           if (!existsSync(sentinelPath)) return;
           try {

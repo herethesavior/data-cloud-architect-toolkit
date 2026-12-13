@@ -39,6 +39,16 @@ describe('erd preferences', () => {
     expect(loadErdViewState('demo:demo-uat')).toEqual(defaultErdViewState());
   });
 
+  it('survives a throwing localStorage getter (blocked storage)', () => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('denied', 'SecurityError'); },
+    });
+    expect(loadErdViewState('demo:demo-uat')).toEqual(defaultErdViewState());
+    expect(() => saveErdViewState('demo:demo-uat', defaultErdViewState())).not.toThrow();
+    expect(() => clearErdViewState('demo:demo-uat')).not.toThrow();
+  });
+
   it('reads older saves without a trace mode as off', () => {
     store.set('dcat.erd.v1.demo:demo-uat', JSON.stringify({ objectType: 'dlo' }));
     const loaded = loadErdViewState('demo:demo-uat');

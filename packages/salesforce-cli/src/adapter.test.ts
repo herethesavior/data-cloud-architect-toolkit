@@ -32,6 +32,16 @@ describe('SalesforceCliAdapter', () => {
     expect(runner.run).toHaveBeenNthCalledWith(2, ['org', 'list', '--json'], { timeoutMs: 90_000 });
   });
 
+  it('propagates cancellation from status instead of reporting not-installed', async () => {
+    const runner = fakeRunner({
+      run: vi.fn(async () => {
+        throw new CliError('TIMEOUT', 'Salesforce CLI command was cancelled.');
+      }),
+    });
+    const adapter = new SalesforceCliAdapter(runner);
+    await expect(adapter.status()).rejects.toThrow(/cancelled/);
+  });
+
   it('passes REST URLs positionally and never uses --url or --json', async () => {
     const runner = fakeRunner();
     const adapter = new SalesforceCliAdapter(runner);
@@ -116,6 +126,9 @@ describe('SalesforceCliAdapter', () => {
       ([args]) => args[0] === 'org' && args[1] === 'login',
     )?.[1];
     expect(loginOptions).toMatchObject({ timeoutMs: 5 * 60_000, windowsHide: false });
+    // The login writes auth/config state, so it must take the exclusive
+    // queue like every other non-read; only the detection probe opts out.
+    expect(loginOptions?.queue).not.toBe(false);
     expect(loginOptions?.signal?.aborted).toBe(true);
 
     // Resolve the pending fake CLI process; the real runner was told to kill it.

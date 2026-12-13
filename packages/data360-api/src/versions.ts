@@ -119,6 +119,12 @@ export async function resolveApiVersion(
       failed: false,
     };
   } catch (error) {
+    // Caller cancellation is not a probe failure: swallowing it would let
+    // pinned modes resolve (and stamp compatibility state) for a start
+    // that was aborted. Propagate it untouched.
+    if (error instanceof CliError && error.code === 'TIMEOUT' && /cancelled/i.test(error.message)) {
+      throw error;
+    }
     const message = safeErrorMessage(error);
     const classified = classifyRestFailure(extractHttpStatus(message), message);
     probe = {

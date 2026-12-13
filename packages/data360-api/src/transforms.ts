@@ -31,6 +31,12 @@ export const MAX_TRANSFORM_RUN_PAGES = 20;
  * before the bridge tries to relay it.
  */
 export const MAX_TRANSFORM_METADATA_BYTES = 512 * 1024;
+/**
+ * Run history has no byte cap of its own: twenty pages of bulky rows can
+ * exceed the relay's 5 MiB response cap and fail the whole bundle. Keep the
+ * retained runs within a budget sized like the other sections.
+ */
+export const MAX_TRANSFORM_RUN_BYTES = 1024 * 1024;
 const OMITTED_METADATA_MESSAGE = 'Large transform metadata was omitted to keep this view responsive.';
 
 export interface FetchTransformBundleOptions {
@@ -316,17 +322,33 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
       ['histories'],
       undefined,
       options.signal,
+      true,
     );
-    runs = normalizeTransformRuns(fetched.entries, {
+    const normalizedRuns = normalizeTransformRuns(fetched.entries, {
       ...base,
       apiVersion,
       endpoint: runHistoryPath,
     });
-    const prefix = fetched.warnings.length > 0
-      ? `Retrieved ${runs.length} run(s) with warnings: ${fetched.warnings.join(' ')}`
+    // Keep the first run even if it alone busts the budget; truncate the
+    // tail so the bundle stays relayable, and say so in the section state.
+    let runBytes = 0;
+    runs = [];
+    for (const run of normalizedRuns) {
+      const size = metadataBytes(run);
+      if (runs.length > 0 && runBytes + size > MAX_TRANSFORM_RUN_BYTES) break;
+      runs.push(run);
+      runBytes += size;
+    }
+    const truncatedRuns = runs.length < normalizedRuns.length;
+    const warnings = [
+      ...fetched.warnings,
+      ...(truncatedRuns ? [`Run history was truncated to the first ${runs.length} run(s) to keep this view responsive.`] : []),
+    ];
+    const prefix = warnings.length > 0
+      ? `Retrieved ${runs.length} run(s) with warnings: ${warnings.join(' ')}`
       : `Retrieved ${runs.length} run(s) from the run history endpoint.`;
     runHistoryState = {
-      status: fetched.warnings.length > 0 ? 'partial' : 'available',
+      status: warnings.length > 0 ? 'partial' : 'available',
       message: runs.length === 0
         ? 'The run history endpoint returned no runs for this transform.'
         : prefix,

@@ -14,6 +14,18 @@ describe('API version resolution', () => {
     ]))).toEqual(['68.0', '67.0']);
   });
 
+  it('propagates a cancelled probe instead of resolving a pinned version', async () => {
+    // A caller abort must never be swallowed as a classified probe failure:
+    // pinned modes would otherwise resolve and stamp compatibility state
+    // for a discovery start that was cancelled.
+    const cancelled = async (): Promise<string> => {
+      throw new CliError('TIMEOUT', 'Salesforce CLI command was cancelled.');
+    };
+    await expect(resolveApiVersion(cancelled, { mode: 'specific', version: '65.0' })).rejects.toThrow(/cancelled/);
+    await expect(resolveApiVersion(cancelled)).rejects.toThrow(/cancelled/);
+    await expect(resolveApiVersion(cancelled, { mode: 'latest' })).rejects.toThrow(/cancelled/);
+  });
+
   it('follows the highest org version in latest mode', async () => {
     const onResolved = vi.fn();
     const result = await resolveApiVersion(async () => versionsJson, { mode: 'latest' }, onResolved);

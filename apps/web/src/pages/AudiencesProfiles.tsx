@@ -491,7 +491,7 @@ function FamilyTab<T>(props: {
             <PaginatedList
               items={sortRowsByColumn(visible, columns, sort)}
               pageSize={100}
-              resetSignal={`${sort?.key ?? ''}:${sort?.direction ?? ''}|${visible[0] ? props.getKey(visible[0]) : ''}:${visible.length}`}
+              resetSignal={`${sort?.key ?? ''}:${sort?.direction ?? ''}`}
               getKey={props.getKey}
               container={(children) => <div className="grid gap-2">{children}</div>}
               render={(item) => (
@@ -554,7 +554,13 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
   const handledFocusRef = useRef<FocusObject | null>(null);
 
   useEffect(() => {
-    const syncTab = () => setActiveTab(tabFromUrl());
+    const syncTab = () => {
+      setActiveTab(tabFromUrl());
+      // History navigation is explicit: a drawer left open on another tab
+      // must not remount (and steal focus to its Close button) when Back or
+      // Forward returns to that tab.
+      setSelectedByTab({});
+    };
     window.addEventListener('popstate', syncTab);
     return () => window.removeEventListener('popstate', syncTab);
   }, []);

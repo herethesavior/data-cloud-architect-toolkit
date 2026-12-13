@@ -170,11 +170,13 @@ function resolveObject(index: ObjectIndex, name: string | null | undefined):
   return null;
 }
 
-function streamDataSpace(inventory: InventorySnapshot, stream: DataStream): string | null {
+function streamDataSpace(index: ObjectIndex, stream: DataStream): string | null {
   const direct = stream.dataSpace?.trim();
   if (direct) return direct;
   if (!stream.targetDlo) return null;
-  const target = inventory.dlos.find((dlo) => key(dlo.apiName) === key(stream.targetDlo ?? ''));
+  // Resolve through the index built for this snapshot instead of scanning
+  // every DLO per stream (quadratic on large orgs).
+  const target = index.dlos.get(key(stream.targetDlo));
   return target?.dataSpace?.trim() || null;
 }
 
@@ -260,7 +262,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
       apiName: stream.apiName,
       label: text(stream.label, stream.apiName),
       subtitle: text(stream.sourceConnector, 'Ingestion stream'),
-      dataSpace: streamDataSpace(inventory, stream),
+      dataSpace: streamDataSpace(index, stream),
       status: stream.status?.trim() ?? null,
       provenance: stream.provenance,
       unresolved: false,
@@ -357,7 +359,9 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
         ? nodeId(resolved.kind, resolved.value.apiName)
         : ensureExternal(name, null, transform.provenance).id;
       addEdge(baseEdge({
-        id: `transform-input:${transform.apiName}:${name}`,
+        // Canonical resolved name in the id: the same input listed under
+        // different casings resolves to one node and must stay one edge.
+        id: `transform-input:${transform.apiName}:${resolved ? resolved.value.apiName : name}`,
         kind: 'transform-input',
         source: inputNode,
         target: id,
@@ -378,7 +382,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
         ? nodeId(resolved.kind, resolved.value.apiName)
         : ensureExternal(name, null, transform.provenance).id;
       addEdge(baseEdge({
-        id: `transform-output:${transform.apiName}:${name}`,
+        id: `transform-output:${transform.apiName}:${resolved ? resolved.value.apiName : name}`,
         kind: 'transform-output',
         source: id,
         target: outputNode,
@@ -392,8 +396,16 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
     }
   }
 
+  const mappingIdOccurrences = new Map<string, number>();
   for (const mapping of [...inventory.mappings].sort((left, right) =>
     text(left.apiName, left.sourceObject).localeCompare(text(right.apiName, right.sourceObject)))) {
+    // Unnamed mappings synthesize their id from the endpoints, so a second
+    // unnamed mapping for the same pair would collide and be dropped by
+    // addEdge. Carry an occurrence suffix like duplicate stream edges do.
+    const synthesizedId = `mapping:${text(mapping.apiName, `${mapping.sourceObject}:${mapping.targetObject}`)}`;
+    const occurrence = mappingIdOccurrences.get(synthesizedId) ?? 0;
+    mappingIdOccurrences.set(synthesizedId, occurrence + 1);
+    const mappingEdgeId = occurrence === 0 ? synthesizedId : `${synthesizedId}:${occurrence + 1}`;
     const source = resolveObject(index, mapping.sourceObject);
     const target = resolveObject(index, mapping.targetObject);
     const sourceNode = source
@@ -412,7 +424,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
       .join(', ');
     addEdge({
       ...baseEdge({
-        id: `mapping:${text(mapping.apiName, `${mapping.sourceObject}:${mapping.targetObject}`)}`,
+        id: mappingEdgeId,
         kind: 'mapping',
         source: sourceNode,
         target: targetNode,
@@ -1051,14 +1063,16 @@ function walk(
   const nodes = new Set<string>([startId]);
   const edges = new Set<string>();
   const queue = [startId];
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (!current) continue;
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head++]!;
     for (const edge of adjacency.get(current) ?? []) {
       const next = direction === 'downstream' ? edge.target : edge.source;
+      // Record the edge even when its other end was already reached: the
+      // second leg of a diamond (and any self-loop) is on the traced path.
+      edges.add(edge.id);
       if (nodes.has(next)) continue;
       nodes.add(next);
-      edges.add(edge.id);
       queue.push(next);
     }
   }
@@ -1079,8 +1093,12 @@ export function lineageNeighborhood(
   const forward = new Map<string, LineageEdge[]>();
   const backward = new Map<string, LineageEdge[]>();
   for (const edge of graph.edges) {
-    forward.set(edge.source, [...(forward.get(edge.source) ?? []), edge]);
-    backward.set(edge.target, [...(backward.get(edge.target) ?? []), edge]);
+    const out = forward.get(edge.source);
+    if (out) out.push(edge);
+    else forward.set(edge.source, [edge]);
+    const into = backward.get(edge.target);
+    if (into) into.push(edge);
+    else backward.set(edge.target, [edge]);
   }
 
   if (mode === 'upstream' || mode === 'downstream') {
@@ -1103,7 +1121,9 @@ export function lineageNeighborhood(
 }
 
 function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
+  // XML 1.0 forbids most C0 controls outright; one raw control byte makes
+  // strict parsers reject the whole SVG instead of just that label.
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"']/g, (character) => {
     switch (character) {
       case '&': return '&amp;';
       case '<': return '&lt;';
@@ -1446,6 +1466,11 @@ function markdownCell(value: string): string {
     .replace(/\|/g, '\\|')
     .replace(/\r\n|\r|\n/g, ' ')
     .replace(/</g, '&lt;')
+    // Same link/code-span guard as the inventory exporter's mdCell: this
+    // output is shared and rendered, so labels must stay text.
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/`/g, '\\`')
     .trim();
 }
 

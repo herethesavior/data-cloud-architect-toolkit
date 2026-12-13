@@ -539,4 +539,59 @@ describe('lineage exports', () => {
     const withFocus = defaultVisibleKinds(big, new Set([focused.id]));
     expect(withFocus).toContain('segment');
   });
+
+  it('traces cross edges into already-visited nodes and self-loops', () => {
+    // Diamond A→B→D, A→C→D plus a self-loop on A, built directly so the
+    // trace semantics are pinned independent of demo data.
+    const base = buildLineageGraph(demoInventory);
+    const node = (id: string) => ({ ...base.nodes[0]!, id, apiName: id, label: id });
+    const edge = (id: string, source: string, target: string) => ({
+      ...base.edges[0]!, id, source, target, label: id, detail: '', fieldLinks: [],
+    });
+    const custom = {
+      ...base,
+      nodes: [node('A'), node('B'), node('C'), node('D')],
+      edges: [edge('eAB', 'A', 'B'), edge('eAC', 'A', 'C'), edge('eBD', 'B', 'D'), edge('eCD', 'C', 'D'), edge('eAA', 'A', 'A')],
+      gaps: [],
+    };
+    const downstream = lineageNeighborhood(custom as never, 'A', 'downstream');
+    expect([...downstream.nodes].sort()).toEqual(['A', 'B', 'C', 'D']);
+    expect([...downstream.edges].sort()).toEqual(['eAA', 'eAB', 'eAC', 'eBD', 'eCD']);
+  });
+
+  it('keeps two unnamed mappings between the same objects as separate edges', () => {
+    const inventory = cloneDemo();
+    const mapping = inventory.mappings[0]!;
+    inventory.mappings = [
+      { ...mapping, apiName: null, sourceObject: 'Account_DLO__dll', targetObject: 'Account_DMO__dlm', fieldMappings: [mapping.fieldMappings[0]!] },
+      { ...mapping, apiName: null, sourceObject: 'Account_DLO__dll', targetObject: 'Account_DMO__dlm', fieldMappings: [{ ...mapping.fieldMappings[0]!, sourceField: 'Name', targetField: 'Name' }] },
+    ];
+    const graph = buildLineageGraph(inventory);
+    const edges = graph.edges.filter((candidate) => candidate.kind === 'mapping');
+    expect(edges).toHaveLength(2);
+    expect(new Set(edges.map((candidate) => candidate.id)).size).toBe(2);
+  });
+
+  it('collapses transform inputs listed under different casings into one edge', () => {
+    const inventory = cloneDemo();
+    const transform = inventory.dataTransforms[0]!;
+    const firstInput = transform.inputs?.[0]!;
+    inventory.dataTransforms = [{
+      ...transform,
+      inputs: [firstInput, firstInput.toUpperCase(), firstInput.toLowerCase()],
+      outputs: (transform.outputs ?? []).slice(0, 1),
+    }];
+    const graph = buildLineageGraph(inventory);
+    const inputs = graph.edges.filter((candidate) => candidate.kind === 'transform-input');
+    expect(inputs).toHaveLength(1);
+  });
+
+  it('escapes links, images, and code spans in lineage markdown labels', () => {
+    const inventory = cloneDemo();
+    inventory.dataStreams[0]!.label = '[click](https://evil.example/phish) ![img](x.png) `code`';
+    const markdown = exportLineageMarkdown(buildLineageGraph(inventory));
+    expect(markdown).not.toContain('[click](https://evil.example/phish)');
+    expect(markdown).toContain('\\[click\\]');
+    expect(markdown).not.toContain('![img](x.png)');
+  });
 });

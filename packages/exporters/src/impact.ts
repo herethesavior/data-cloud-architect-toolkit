@@ -555,9 +555,14 @@ export function analyzeImpact(
 
   const forward = new Map<string, LineageEdge[]>();
   const backward = new Map<string, LineageEdge[]>();
+  const pushEdge = (map: Map<string, LineageEdge[]>, key: string, edge: LineageEdge) => {
+    const list = map.get(key);
+    if (list) list.push(edge);
+    else map.set(key, [edge]);
+  };
   for (const edge of graph.edges) {
-    forward.set(edge.source, [...(forward.get(edge.source) ?? []), edge]);
-    backward.set(edge.target, [...(backward.get(edge.target) ?? []), edge]);
+    pushEdge(forward, edge.source, edge);
+    pushEdge(backward, edge.target, edge);
   }
 
   interface QueueEntry {
@@ -579,9 +584,19 @@ export function analyzeImpact(
       const current = queue[head++]!;
       for (const edge of adjacency.get(current.nodeId) ?? []) {
         const nextId = dir === 'downstream' ? edge.target : edge.source;
-        if (seen.has(nextId)) continue;
         const hop = current.hop + 1;
         if (maxHops !== null && hop > maxHops) continue;
+        if (seen.has(nextId)) {
+          // Converged node: the node item already exists, but this edge is
+          // a distinct dependency (e.g. the second mapping into a diamond's
+          // sink, or a cycle back edge). Record the edge item with the
+          // chain that reaches it here; do not re-queue the node.
+          const seenMatch = exactMatches.find((candidate) => candidate.edge.id === edge.id) ?? null;
+          const seenStep = makeStep(edge, dir, hop, seenMatch);
+          const seenNext = nodeById.get(nextId);
+          addEdgeItem(edge, [...current.steps, seenStep], seenNext, dir);
+          continue;
+        }
         seen.add(nextId);
         markVisited(nextId, hop, dir);
         const match = exactMatches.find((candidate) => candidate.edge.id === edge.id) ?? null;

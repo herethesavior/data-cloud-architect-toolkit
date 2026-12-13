@@ -253,6 +253,26 @@ describe('@dcat-toolkit/bridge CLI', () => {
     expect(runBridge).not.toHaveBeenCalled();
   });
 
+  it('redeems the pairing code before the potentially slow CLI install', async () => {
+    // A first-time Salesforce CLI install can outlast the 10-minute pairing
+    // code lifetime; redeeming first (the saved token also persists the
+    // pairing if the install then fails) keeps setup from expiring the
+    // code the user already pasted into their command.
+    const order: string[] = [];
+    vi.mocked(ensureSalesforceCli).mockImplementationOnce(async () => {
+      order.push('ensure');
+      return { installed: true, version: '2.116.6', error: null };
+    });
+    vi.mocked(runBridge).mockImplementationOnce(async (options: { onPaired?: (token: string) => void | Promise<void> }) => {
+      order.push('pair');
+      await options.onPaired?.('agent-token-1234567890');
+    });
+
+    await main(['setup', '--relay', 'https://dcat.example', '--code', 'PAIR12345678']);
+
+    expect(order).toEqual(['pair', 'ensure']);
+  });
+
   it('reuses the CLI check from setup and forwards the requested log level', async () => {
     await main(['setup', '--relay', 'https://dcat.example', '--code', 'PAIR12345678', '--verbose']);
 

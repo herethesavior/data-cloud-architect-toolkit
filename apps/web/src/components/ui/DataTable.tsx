@@ -118,7 +118,9 @@ export function DataTable<T>({
   const { page, totalPages, goPrevious, goNext } = usePagination(
     orderedRows.length,
     pageSize,
-    `${sort ? `${sort.key}:${sort.direction}` : ''}|${String(resetSignal ?? rowsSignature)}`,
+    // Caller signal combines with (never replaces) the default signature,
+    // matching PaginatedList: shrink/first-row resets always apply.
+    `${sort ? `${sort.key}:${sort.direction}` : ''}|${String(resetSignal ?? '')}|${rowsSignature}`,
   );
 
   if (rows.length === 0) {
@@ -133,8 +135,11 @@ export function DataTable<T>({
   }
 
   const toggleSort = (key: string) => {
+    // asc -> desc -> default order, matching the mobile sort controls'
+    // "Default order" choice on the same pages. Without the third state a
+    // desktop user could never return to snapshot order.
     setSort(sort?.key === key
-      ? { key, direction: sort.direction === 'asc' ? 'desc' : 'asc' }
+      ? (sort.direction === 'asc' ? { key, direction: 'desc' } : null)
       : { key, direction: 'asc' });
   };
 

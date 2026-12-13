@@ -29,6 +29,16 @@ describe('lineage preferences', () => {
     expect(storage.length).toBe(0);
   });
 
+  it('survives a throwing localStorage getter (blocked storage)', () => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('denied', 'SecurityError'); },
+    });
+    expect(loadLineageViewState('live-org')).toEqual(defaultLineageViewState());
+    expect(() => saveLineageViewState('live-org', defaultLineageViewState())).not.toThrow();
+    expect(() => clearLineageViewState('live-org')).not.toThrow();
+  });
+
   it('round-trips filters, trace mode, positions, and viewport under a versioned prefix', () => {
     const state = defaultLineageViewState();
     state.kinds = ['stream', 'dlo', 'transform', 'dmo'];

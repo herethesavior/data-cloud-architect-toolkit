@@ -336,6 +336,10 @@ async function taskCancelled(http: RelayHttp, token: string, taskId: string, sig
     // A bridge shutdown during the check is not a transport blip: propagate
     // it instead of executing a task whose owner is already gone.
     if (signal?.aborted) throw error;
+    // A revoked pairing (401) is also not a blip: executing anyway would run
+    // local side effects (login browser, npm install) for a pairing the
+    // user just revoked. The outer loop stops on RelayAuthError.
+    if (error instanceof RelayAuthError) throw error;
     // A status check must never block an otherwise valid task.
     return false;
   }

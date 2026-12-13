@@ -306,6 +306,56 @@ describe('lazy transform bundle retrieval', () => {
     expect(bundle.sections.schedule).toBe('available');
   });
 
+  it('bounds run-history pages even when the server reports a large total', async () => {
+    // The collection cap is a floor scaled to the reported total for most
+    // families, but run history has a hard page budget: 50 offset pages of
+    // 10 with total=500 must stop at MAX_TRANSFORM_RUN_PAGES calls.
+    const perPage = 10;
+    const total = 500;
+    const client: RestClient & { calls: string[] } = {
+      calls: [],
+      restGet: async (_alias, path) => {
+        client.calls.push(path);
+        if (path === detailPath) return transformDetailJson;
+        if (path === schedulePath) return transformScheduleJson;
+        if (path.startsWith(runPath)) {
+          const offset = Number(/offset=(\d+)/.exec(path)?.[1] ?? 0);
+          const records = Array.from({ length: perPage }, (_, index) => ({ runId: `run-${offset + index}` }));
+          const next = offset + perPage < total
+            ? `/services/data/v65.0/ssot/data-transforms/Account_Transform/run-history?limit=${perPage}&offset=${offset + perPage}`
+            : undefined;
+          return JSON.stringify({ records, total, ...(next ? { nextPageUrl: next } : {}) });
+        }
+        throw new Error(`Unexpected REST path: ${path}`);
+      },
+    };
+    const bundle = await fetchTransformBundle(options(client));
+    const runCalls = client.calls.filter((path) => path.startsWith(runPath));
+    expect(runCalls).toHaveLength(MAX_TRANSFORM_RUN_PAGES);
+    expect(bundle.runs.length).toBeLessThanOrEqual(MAX_TRANSFORM_RUN_PAGES * perPage);
+    expect(bundle.sections.runHistory).toBe('partial');
+  });
+
+  it('truncates an oversized run-history payload instead of returning an unrelayable bundle', async () => {
+    const bulky = Array.from({ length: 2000 }, (_, index) => ({
+      runId: `run-${index}`,
+      status: 'Completed',
+      message: 'x'.repeat(2048),
+    }));
+    const client = fakeClient({
+      [detailPath]: transformDetailJson,
+      [runPath]: JSON.stringify({ histories: bulky }),
+      [schedulePath]: transformScheduleJson,
+    });
+    const bundle = await fetchTransformBundle(options(client));
+    const bytes = new TextEncoder().encode(JSON.stringify(bundle)).byteLength;
+    expect(bytes).toBeLessThan(5 * 1024 * 1024);
+    expect(bundle.runs.length).toBeGreaterThan(0);
+    expect(bundle.runs.length).toBeLessThan(2000);
+    expect(bundle.sections.runHistory).toBe('partial');
+    expect(bundle.sections.detail).toBe('available');
+  });
+
   it('redacts credential-shaped values from live definition text', async () => {
     const detail = JSON.parse(transformLiveDetailJson) as { result: { definitions: Array<Record<string, unknown>> } };
     detail.result.definitions[0]!.clientSecret = 'fake-definition-secret';

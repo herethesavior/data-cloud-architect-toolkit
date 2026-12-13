@@ -4,7 +4,7 @@ import { demoInventory, demoOrgs, demoTransformBundles } from '@dcat/test-fixtur
 import { sendError, sendRouteError } from '../errors.ts';
 import { bridgeStatusForSession, clearRelayRequest, queueModeChange, relayDoStatus, RELAY_VERSION } from '../relay.ts';
 import { randomToken } from '../crypto.ts';
-import { hasValidCsrf, reloadSession, resolveSession, saveSession } from '../session.ts';
+import { hasValidCsrf, reloadSession, resolveBootstrapSession, resolveSession, saveSession } from '../session.ts';
 import type { Env, SessionRecord } from '../types.ts';
 
 function validAlias(alias: string): boolean {
@@ -57,7 +57,10 @@ export function apiRoutes() {
 
   app.get('/api/session', async (context) => {
     try {
-      const session = await resolveSession(context, context.env);
+      // Lazy bootstrap: no KV write until a mutating call materializes the
+      // cookie+token pair (resolveSession), so anonymous bootstrap loops
+      // cannot burn the shared daily write budget.
+      const session = await resolveBootstrapSession(context, context.env);
       return context.json({ token: session.csrf, mode: session.mode });
     } catch (error) {
       return sendRouteError(context, error);
@@ -74,14 +77,19 @@ export function apiRoutes() {
       if (body.mode !== 'live' && body.mode !== 'demo') {
         return sendError(context, 400, 'INVALID_ARGUMENT', 'Unknown mode.');
       }
+      // Reload before saving so a pairing that landed concurrently survives
+      // the mode change instead of being overwritten by this snapshot.
+      const latest = await reloadSession(context.env, session);
+      // No state change, no KV write: repeating the current mode (retries,
+      // duplicate tabs) must not spend the shared write budget.
+      if (latest.mode === body.mode && latest.relay.request === null) {
+        return context.json({ mode: latest.mode });
+      }
       // Cancel first, then queue: queueing mode.set and then cancelling
       // without a request id cancels the mode.set itself, so the bridge
       // never suspends/resumes discovery on a mode change.
       await clearRelayRequest(context.env, session);
       await queueModeChange(context.env, session, body.mode);
-      // Reload before saving so a pairing that landed concurrently survives
-      // the mode change instead of being overwritten by this snapshot.
-      const latest = await reloadSession(context.env, session);
       latest.mode = body.mode;
       latest.relay.request = null;
       await saveSession(context, context.env, latest);

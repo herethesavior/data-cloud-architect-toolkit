@@ -312,7 +312,10 @@ describe('ChangeImpactAnalyzer', () => {
 
     fireEvent.change(screen.getByLabelText('Search impact results'), { target: { value: 'Legacy Account Sync' } });
     expect(screen.getByRole('heading', { name: 'Transforms to review' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Mappings to review' })).not.toBeInTheDocument();
+    // A converged mapping into an already-reached node is its own item, and
+    // its evidence chain passes through the Legacy transform, so the
+    // Mappings group now matches a transform-name search too.
+    expect(screen.getByRole('heading', { name: 'Mappings to review' })).toBeInTheDocument();
     // The search is a shareable filter, synced to the URL without history spam.
     expect(window.location.search).toContain('q=Legacy+Account+Sync');
 

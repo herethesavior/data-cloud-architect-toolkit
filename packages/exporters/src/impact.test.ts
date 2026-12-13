@@ -701,6 +701,41 @@ describe('change impact analysis', () => {
     expect(impactSnapshotSettled(segmentsPending)).toBe(false);
   });
 
+  it('keeps every incoming mapping into a converged downstream node', () => {
+    // Diamond A→B→D and A→C→D: D is first reached via B, but the C→D
+    // mapping is a distinct dependency a reviewer must still see.
+    const inv = structuredClone(demoInventory);
+    const dlo = inv.dlos[0]!;
+    inv.dlos = (['A__dll', 'B__dll', 'C__dll', 'D__dll'] as const).map((apiName) => ({ ...dlo, apiName, label: apiName }));
+    inv.dmos = [];
+    inv.dataStreams = [];
+    inv.dataTransforms = [];
+    inv.calculatedInsights = [];
+    inv.segments = [];
+    inv.activations = [];
+    inv.activationTargets = [];
+    inv.identityResolutions = [];
+    inv.dataGraphs = [];
+    inv.dataActions = [];
+    inv.dataActionTargets = [];
+    inv.relationships = [];
+    const map = inv.mappings[0]!;
+    inv.mappings = ([
+      ['M1', 'A__dll', 'B__dll'],
+      ['M2', 'A__dll', 'C__dll'],
+      ['M3', 'B__dll', 'D__dll'],
+      ['M4', 'C__dll', 'D__dll'],
+    ] as const).map(([apiName, sourceObject, targetObject]) => ({
+      ...map, apiName, sourceObject, targetObject, fieldMappings: [],
+    }));
+    const resolved = resolveImpactTarget(inv, 'dlo:A__dll')!;
+    const result = analyzeImpact(inv, resolved, { direction: 'downstream', depth: 'all' });
+    const mappingIds = result.items.filter((item) => item.group === 'mappings').map((item) => item.id).sort();
+    expect(mappingIds).toEqual(['mapping:M1', 'mapping:M2', 'mapping:M3', 'mapping:M4']);
+    // D itself stays a single item even though two paths reach it.
+    expect(result.items.filter((item) => item.id === 'dlo:D__dll')).toHaveLength(1);
+  });
+
   it('treats a permanently failed family as settled but not complete', () => {
     const failed = structuredClone(demoInventory);
     failed.capabilities.find((entry) => entry.family === 'segments')!.status = 'unsupported';

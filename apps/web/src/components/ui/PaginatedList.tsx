@@ -52,7 +52,10 @@ export function PaginatedList<T>({
     if (focusKey && focusPage) setHandledFocusKey(focusKey);
   }, [focusKey, focusPage]);
   const itemsSignature = useRowSetResetSignal(items[0] ? getKey(items[0], 0) : '', items.length);
-  const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize, String(resetSignal ?? itemsSignature), effectiveFocusPage);
+  // The default signature always applies alongside any caller signal, so a
+  // caller-supplied signal (sort identity) cannot accidentally opt out of
+  // the shrink/first-row reset rules DataTable pages get by default.
+  const { page, totalPages, goPrevious, goNext } = usePagination(items.length, pageSize, `${String(resetSignal ?? '')}|${itemsSignature}`, effectiveFocusPage);
 
   if (items.length === 0) {
     return (

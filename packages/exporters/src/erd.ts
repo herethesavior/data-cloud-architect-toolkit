@@ -80,11 +80,19 @@ const originX = 60;
 const originY = 60;
 
 export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
-  const rows = Math.max(1, Math.ceil(inventory.dmos.length / columns));
+  // Duplicate API names are one node (the canvas merges them too); emitting
+  // both would produce duplicate node ids in the layout and SVG.
+  const seenApiNames = new Set<string>();
+  const uniqueDmos = inventory.dmos.filter((object) => {
+    if (seenApiNames.has(object.apiName)) return false;
+    seenApiNames.add(object.apiName);
+    return true;
+  });
+  const rows = Math.max(1, Math.ceil(uniqueDmos.length / columns));
   const width = originX * 2 + columns * nodeWidth + (columns - 1) * columnGap;
   const height = Math.max(400, originY * 2 + rows * nodeHeight + (rows - 1) * rowGap + 40);
 
-  const nodes = inventory.dmos.map((object, index) => ({
+  const nodes = uniqueDmos.map((object, index) => ({
     id: object.apiName,
     label: object.label ?? object.apiName,
     apiName: object.apiName,
@@ -203,7 +211,9 @@ export function buildErdLayout(inventory: InventorySnapshot): ErdLayout {
 }
 
 function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
+  // XML 1.0 forbids most C0 controls outright; one raw control byte makes
+  // strict parsers reject the whole SVG instead of just that label.
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"']/g, (character) => {
     switch (character) {
       case '&': return '&amp;';
       case '<': return '&lt;';
@@ -326,10 +336,17 @@ export function exportErdMermaid(
   direction: ErdLayoutDirection = 'LR',
   cardinality: ErdCardinalityFilter = 'all',
 ): string {
-  const objects = [...inventory.dmos].sort((left, right) =>
-    (left.label ?? left.apiName).localeCompare(right.label ?? right.apiName)
-    || left.apiName.localeCompare(right.apiName),
-  );
+  const seenApiNames = new Set<string>();
+  const objects = [...inventory.dmos]
+    .filter((object) => {
+      if (seenApiNames.has(object.apiName)) return false;
+      seenApiNames.add(object.apiName);
+      return true;
+    })
+    .sort((left, right) =>
+      (left.label ?? left.apiName).localeCompare(right.label ?? right.apiName)
+      || left.apiName.localeCompare(right.apiName),
+    );
   const usedIds = new Set<string>();
   const ids = new Map<string, string>();
   for (const object of objects) {

@@ -105,6 +105,38 @@ describe('Audiences & Profiles page', () => {
     expect(window.location.search).toContain('tab=actions');
   });
 
+  it('keeps each tab search/filter state when switching away and back', async () => {
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Segments results' });
+    fireEvent.change(screen.getByLabelText('Search segments'), { target: { value: 'repeat' } });
+    expect(within(table).getByText('Repeat Order Buyers')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Activations' }));
+    await screen.findByRole('table', { name: 'Activations results' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Segments' }));
+
+    expect(screen.getByLabelText('Search segments')).toHaveValue('repeat');
+    const restored = await screen.findByRole('table', { name: 'Segments results' });
+    expect(within(restored).getByText('Repeat Order Buyers')).toBeInTheDocument();
+    expect(within(restored).queryByText('Engaged Accounts')).not.toBeInTheDocument();
+  });
+
+  it('does not resurrect a drawer when history navigation returns to its tab', async () => {
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Segments results' });
+    fireEvent.click(within(table).getByText('Engaged Accounts'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+    window.history.pushState(null, '', '/audiences?tab=activations');
+    fireEvent(window, new PopStateEvent('popstate'));
+    await screen.findByRole('table', { name: 'Activations results' });
+
+    window.history.pushState(null, '', '/audiences');
+    fireEvent(window, new PopStateEvent('popstate'));
+    await screen.findByRole('table', { name: 'Segments results' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('does not push a duplicate history entry when the active tab is re-clicked', async () => {
     renderPage();
     await screen.findByRole('table', { name: 'Segments results' });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { demoInventory } from '@dcat/test-fixtures';
 import {
   buildErdLayout,
+  exportCsvTable,
   exportErdMermaid,
   exportErdSvg,
   exportInventoryCsv,
@@ -65,6 +66,58 @@ describe('inventory exporters', () => {
     expect(markdown).not.toContain('<img src=x onerror=alert(1)>');
     expect(markdown).not.toContain('\rsecond line');
     expect(markdown).toContain('second line');
+  });
+
+  it('escapes the org alias in the inventory markdown title', () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.org.alias = 'demo\n## INJECTED\n[click](https://evil.example/x) <script>y</script>';
+    const markdown = exportInventoryMarkdown(inventory);
+    const title = markdown.split('\n')[0]!;
+    expect(title).toContain('\\[click\\]');
+    expect(markdown).not.toContain('\n## INJECTED');
+    expect(markdown).not.toContain('<script>y</script>');
+    expect(markdown).not.toContain('[click](https://evil.example/x)');
+  });
+
+  it('neutralizes formula cells hidden behind control or zero-width characters', () => {
+    const csv = exportCsvTable(['H'], [
+      ['\u200b=2+5'],
+      ['\u0001=2+5'],
+      ['\u0085=2+5'],
+      ['\u202e=2+5'],
+      ['x;=2+5+cmd'],
+    ]);
+    const lines = csv.trimEnd().split('\n');
+    // Every formula-leading cell keeps its leading apostrophe, and the
+    // semicolon cell is quoted so semicolon-locale spreadsheet imports
+    // cannot split it into a second formula cell.
+    expect(lines[1]).toContain("'​=2+5");
+    expect(lines[2]).toContain("'\u0001=2+5");
+    expect(lines[3]).toContain("'\u0085=2+5");
+    expect(lines[4]).toContain("'\u202e=2+5");
+    expect(lines[5]).toBe('"x;=2+5+cmd"');
+  });
+
+  it('strips XML-invalid control characters from ERD SVG labels', () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.dmos[0]!.label = 'Bad\u0001Label\u0008\u000bEnd';
+    const svg = exportErdSvg(inventory, palette);
+    expect(svg).not.toContain('\u0001');
+    expect(svg).not.toContain('\u0008');
+    expect(svg).not.toContain('\u000b');
+    expect(svg).toContain('BadLabelEnd');
+  });
+
+  it('dedupes duplicate DMOs in exporter ERD and Mermaid output', () => {
+    const inventory = structuredClone(demoInventory);
+    const duplicate = { ...inventory.dmos[0]!, label: 'Duplicate Label' };
+    inventory.dmos = [inventory.dmos[0]!, duplicate];
+    const layout = buildErdLayout(inventory);
+    expect(layout.nodes).toHaveLength(1);
+    const mermaid = exportErdMermaid(inventory);
+    const entityBlocks = mermaid.split('\n').filter((line) => line.includes('["'));
+    expect(entityBlocks).toHaveLength(1);
+    expect(mermaid).toContain('1 data model objects');
   });
 
   it('marks a field as a foreign key in Mermaid when only its label matches the join field', () => {

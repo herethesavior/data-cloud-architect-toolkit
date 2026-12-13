@@ -132,6 +132,25 @@ export function pageUrl(page: Page, currentUrl: string): string {
   return `${url.pathname}${url.search}`;
 }
 
+/**
+ * Params owned by a single page (Help topic, Audiences tab, and every
+ * Change Impact filter). Leaving the owning page must drop them all, or
+ * they ride along on unrelated pages' URLs and silently resurrect when
+ * the user returns — for Change Impact that includes `space`, which would
+ * override the shared Data Space choice with a stale page-local value.
+ */
+const CHANGE_IMPACT_PARAM_KEYS = [
+  'target', 'direction', 'depth', 'hops', 'conf', 'groups', 'exact', 'space', 'sort', 'q',
+] as const;
+
+export function dropForeignPageParams(url: URL, page: Page): void {
+  if (page !== 'help') url.searchParams.delete('topic');
+  if (page !== 'audiences') url.searchParams.delete('tab');
+  if (page !== 'change-impact') {
+    for (const key of CHANGE_IMPACT_PARAM_KEYS) url.searchParams.delete(key);
+  }
+}
+
 export function writePagePath(page: Page, mode: 'push' | 'replace' = 'push'): void {
   const nextUrl = pageUrl(page, window.location.href);
   const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;

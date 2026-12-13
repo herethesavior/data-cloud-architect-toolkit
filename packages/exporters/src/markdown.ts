@@ -37,11 +37,23 @@ export function mdTable(headers: string[], rows: (string | number | boolean | nu
   ].join('\n');
 }
 
+/** Escape a free-text value interpolated outside a table cell (title/quote lines). */
+function mdText(value: string | null | undefined): string {
+  if (!value) return '';
+  return String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, ' ')
+    .replace(/</g, '&lt;')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/`/g, '\\`');
+}
+
 export function exportInventoryMarkdown(inventory: InventorySnapshot): string {
   const sections: string[] = [
-    `# ${inventory.org.alias} — Data 360 inventory`,
+    `# ${mdText(inventory.org.alias)} — Data 360 inventory`,
     '',
-    `> ${inventory.mode === 'demo' ? 'Demo fixture' : 'Live metadata'} · API version ${inventory.apiVersion ?? 'unknown'} · Generated ${inventory.generatedAt}`,
+    `> ${inventory.mode === 'demo' ? 'Demo fixture' : 'Live metadata'} · API version ${mdText(inventory.apiVersion ?? 'unknown')} · Generated ${mdText(inventory.generatedAt)}`,
     '',
     '## Summary',
     '',

@@ -91,6 +91,30 @@ describe('bridge self-update', () => {
     expect(logger).toHaveBeenCalledWith(expect.stringContaining('0.2.2'));
   });
 
+  it('rejects the handoff promptly when shutdown aborts signal during the ready wait', async () => {
+    const commandRunner = runner([{ stdout: '"0.2.2"' }, { stdout: 'added 1 package' }]);
+    const child = detachedChild();
+    const spawnDetached = vi.fn((_command: string, _args: readonly string[], _options: unknown) => child);
+    const controller = new AbortController();
+    const update = await prepareBridgeUpdate({
+      env: { PATH: '/usr/bin' },
+      homeDir: tempHome(),
+      runner: commandRunner,
+      spawnDetached,
+      signal: controller.signal,
+      readyTimeoutMs: 30_000,
+    });
+    const completion = update.complete();
+    completion.catch(() => undefined);
+    child.emit('spawn');
+    controller.abort();
+    const settled = await Promise.race([
+      completion.then(() => 'resolved', () => 'rejected'),
+      new Promise<string>((resolve) => { setTimeout(() => resolve('pending'), 500); }),
+    ]);
+    expect(settled).toBe('rejected');
+  });
+
   it('passes its own pid to the replacement so it can take over the lock', async () => {
     const child = detachedChild();
     const spawnDetached = vi.fn((_command: string, _args: readonly string[], _options: unknown) => child);

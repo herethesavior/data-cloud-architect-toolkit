@@ -102,6 +102,40 @@ by release train rather than by individual unpublished versions.
 
 ### Fixed
 
+- Sitewide production review 5 (local + hosted), every fix proven by a
+  failing test first: a lost relay claim response redelivers read-only
+  tasks instead of wedging the slot, a delayed second pairing redemption
+  can no longer mint a second agent token, a revoked pairing no longer
+  executes tasks (including bridge self-update) when the cancelled check
+  reports the revocation, held ack polls cannot skip chunk 0, identical
+  re-queues after completion return the completed result, anonymous
+  session bootstraps and no-op mode/unpair calls cost zero KV writes,
+  transient relay failures report retryable instead of resetting a live
+  pairing, unpair revokes pairings that land during it, compatibility
+  strings are bounded at ingestion, and bridge setup redeems the pairing
+  code before the slow Salesforce CLI install. Locally, stale pages from
+  scoped restarts no longer merge into fresh relationship/stream passes,
+  an already-closed socket aborts connector work, transform run history
+  gets a hard page cap and a byte budget, redaction covers mixed/numeric/
+  nested credential arrays, cancelled version probes and CLI status checks
+  propagate instead of resolving, the org-login write takes the exclusive
+  CLI queue, update handoffs honour shutdown, and Windows shim lookups
+  are timeout-bounded. In the web app, Change Impact filter params no
+  longer leak onto other pages, Back/Forward moves focus to the new
+  page, the freshness chip ages on a tick, retry/save/restore actions
+  keep keyboard focus, blocked-storage environments no longer crash ERD
+  and Lineage preferences, missing Data Spaces sort last, desktop sort
+  headers can return to default order, drawer selections do not resurrect
+  after history navigation, dashboard/help navigation uses real links,
+  and mobile lists share the desktop pagination reset rules. Exporters
+  and graphs: `constructor` cardinality no longer canonicalizes via
+  Object.prototype, Change Impact and lineage traces keep converged/
+  cross/self edges, ERD connected-only agrees with drawn transform
+  flows, duplicate DMOs and unnamed duplicate mappings dedupe without
+  loss, Markdown/CSV/SVG outputs escape alias injection, formula
+  bypasses, and XML-invalid controls, and lineage graph building is no
+  longer quadratic on large orgs. `@dcat-toolkit/dcat` bumped to 0.2.20
+  and `@dcat-toolkit/bridge` to 0.4.20 for the next staged releases.
 - Final-review follow-ups to the analyzer/graph/inventory performance
   work (#122): the analyzer now derives its filter state, empty branch,
   and exports consistently from the deferred search value (export/copy

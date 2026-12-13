@@ -8,6 +8,7 @@ import type { Page } from '../navigation.ts';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { navigateFromLink } from '../components/AppShell.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { NoOrgState } from '../components/NoOrgState.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -303,14 +304,14 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                               {chip}
                             </a>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => onNavigate(step.page)}
+                            <a
+                              href={pagePath(step.page)}
+                              onClick={(event) => navigateFromLink(event, step.page, onNavigate)}
                               className={chipClass}
                               aria-label={chipLabel}
                             >
                               {chip}
-                            </button>
+                            </a>
                           )}
                           {index < flowSteps.length - 1 ? (
                             <Icon name="arrowRight" size={14} className="hidden shrink-0 text-ink-faint lg:block" />
@@ -438,10 +439,10 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
               <SectionHeading title="Go deeper" description="Every view is backed by the same inventory snapshot." />
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {quickLinks.map((link) => (
-                  <button
+                  <a
                     key={link.page}
-                    type="button"
-                    onClick={() => onNavigate(link.page)}
+                    href={pagePath(link.page)}
+                    onClick={(event) => navigateFromLink(event, link.page, onNavigate)}
                     className="flex items-center gap-3 rounded-lg border border-line-strong px-4 py-3 text-left transition-colors hover:border-brand hover:bg-surface-alt"
                   >
                     <Icon name={link.icon} size={18} className="text-brand" />
@@ -450,7 +451,7 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                       <span className="block truncate text-xs text-ink-soft">{link.description}</span>
                     </span>
                     <Icon name="arrowRight" size={15} className="text-ink-faint" />
-                  </button>
+                  </a>
                 ))}
               </div>
             </Panel>

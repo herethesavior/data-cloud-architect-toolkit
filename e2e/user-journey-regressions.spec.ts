@@ -528,6 +528,35 @@ test('org connections actions fit a phone viewport without horizontal scrolling'
   expect(box!.height).toBeGreaterThanOrEqual(32);
 });
 
+test('Change Impact filter params do not leak onto other pages', async ({ page }) => {
+  await mockDemo(page);
+  await page.goto('/change-impact?target=dlo%3AAccount_DLO__dll&conf=source&groups=mappings&q=Legacy&space=default');
+  await expect(page.locator('h1')).toHaveText('Change Impact Analyzer');
+
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Dashboard' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(new URL(page.url()).search).toBe('');
+
+  // Returning via the sidebar starts from defaults, not resurrected filters.
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'Change Impact Analyzer' }).click();
+  await expect(page.locator('h1')).toHaveText('Change Impact Analyzer');
+  expect(new URL(page.url()).search).not.toContain('conf=');
+  expect(new URL(page.url()).search).not.toContain('q=');
+});
+
+test('Back navigation moves focus to the new page main region', async ({ page }) => {
+  await mockDemo(page);
+  await page.goto('/dashboard');
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
+  await page.locator('#desktop-sidebar').getByRole('link', { name: 'DLO Explorer' }).click();
+  await expect(page.locator('h1')).toHaveText('DLO Explorer');
+
+  await page.getByRole('button', { name: 'Details' }).first().focus();
+  await page.goBack();
+  await expect(page.locator('h1')).toHaveText(/Your Data 360 model/);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('main-content');
+});
+
 test('sidebar destinations are reachable without a sliced group at 900px height', async ({ page }) => {
   await mockDemo(page);
   await page.setViewportSize({ width: 1440, height: 900 });
