@@ -229,7 +229,8 @@ function redactSourceRow(entry: JsonRecord): JsonRecord {
   try {
     return JSON.parse(redactSensitive(JSON.stringify(entry))) as JsonRecord;
   } catch {
-    return entry;
+    // Fail closed: an unredactable row never enters a snapshot unredacted.
+    return {};
   }
 }
 

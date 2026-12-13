@@ -16,28 +16,30 @@ export interface NormalizedCardinality {
   raw: string | null;
 }
 
-const CANONICAL_BY_KEY: Record<string, CanonicalCardinality> = {
-  '11': '1:1',
-  onetoone: '1:1',
-  '1n': '1:N',
-  '1m': '1:N',
-  onetomany: '1:N',
-  n1: 'N:1',
-  m1: 'N:1',
-  manytoone: 'N:1',
-  nn: 'M:N',
-  mm: 'M:N',
-  nm: 'M:N',
-  mn: 'M:N',
-  manytomany: 'M:N',
-};
+// A Map, not a plain object: key 'constructor' must miss, not hit
+// Object.prototype and "canonicalize" to the Object constructor.
+const CANONICAL_BY_KEY = new Map<string, CanonicalCardinality>([
+  ['11', '1:1'],
+  ['onetoone', '1:1'],
+  ['1n', '1:N'],
+  ['1m', '1:N'],
+  ['onetomany', '1:N'],
+  ['n1', 'N:1'],
+  ['m1', 'N:1'],
+  ['manytoone', 'N:1'],
+  ['nn', 'M:N'],
+  ['mm', 'M:N'],
+  ['nm', 'M:N'],
+  ['mn', 'M:N'],
+  ['manytomany', 'M:N'],
+]);
 
 export function normalizeCardinality(raw: string | null | undefined): NormalizedCardinality {
   if (raw === null || raw === undefined) return { canonical: null, raw: null };
   const trimmed = raw.trim();
   if (!trimmed) return { canonical: null, raw: null };
   const key = trimmed.toLowerCase().replace(/[:\-_\s]/g, '');
-  return { canonical: CANONICAL_BY_KEY[key] ?? null, raw: trimmed };
+  return { canonical: CANONICAL_BY_KEY.get(key) ?? null, raw: trimmed };
 }
 
 /** The same relationship seen from the other end: 1:N ↔ N:1; 1:1 and M:N unchanged. */

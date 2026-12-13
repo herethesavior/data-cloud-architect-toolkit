@@ -132,7 +132,9 @@ describe('Settings bridge diagnostics', () => {
     expect(screen.queryByText(/Connection status is temporarily unavailable/)).not.toBeInTheDocument();
     expect(screen.queryByText('Connection status')).not.toBeInTheDocument();
     const refresh = screen.getByRole('button', { name: 'Refresh status' });
-    expect(refresh).toBeDisabled();
+    // Busy/unavailable controls stay focusable via aria-disabled (a native
+    // disabled attribute would drop keyboard focus to <body> mid-check).
+    expect(refresh).toHaveAttribute('aria-disabled', 'true');
     expect(api.checkBridgeStatus).not.toHaveBeenCalled();
 
     cleanup();
@@ -145,7 +147,7 @@ describe('Settings bridge diagnostics', () => {
     expect(screen.queryByText('Connection status')).not.toBeInTheDocument();
     expect(screen.queryByText('Re-check CLI')).not.toBeInTheDocument();
     const localRefresh = screen.getByRole('button', { name: 'Refresh status' });
-    expect(localRefresh).toBeDisabled();
+    expect(localRefresh).toHaveAttribute('aria-disabled', 'true');
     expect(api.checkBridgeStatus).not.toHaveBeenCalled();
     expect(api.health).not.toHaveBeenCalled();
   });

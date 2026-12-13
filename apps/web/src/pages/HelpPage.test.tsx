@@ -24,10 +24,10 @@ describe('HelpPage', () => {
     expect(screen.getByText('After Hypercare: customer-owned support')).toBeInTheDocument();
     expect(screen.getByText(/Will I see customer or transaction records/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Read the handover use case' }));
+    await user.click(screen.getByRole('link', { name: 'Read the handover use case' }));
     expect(onNavigate).toHaveBeenCalledWith('about');
 
-    await user.click(screen.getByRole('button', { name: 'Open Data Lineage Explorer' }));
+    await user.click(screen.getByRole('link', { name: 'Open Data Lineage Explorer' }));
     expect(onNavigate).toHaveBeenCalledWith('lineage');
   });
 
@@ -59,7 +59,7 @@ describe('HelpPage', () => {
     expect(screen.getByText('Named in metadata')).toBeInTheDocument();
     expect(screen.getByText(/never presented as a declared edge/)).toBeInTheDocument();
 
-    const openButtons = screen.getAllByRole('button', { name: 'Open' });
+    const openButtons = screen.getAllByRole('link', { name: 'Open' });
     await user.click(openButtons[0]!);
     expect(onNavigate).toHaveBeenCalledWith('dlos');
   });
@@ -119,7 +119,7 @@ describe('HelpPage', () => {
     expect(screen.getByText(/Created in a personal capacity/)).toBeInTheDocument();
     expect(screen.getByText(/Looking for the product story/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Read the product story' }));
+    await user.click(screen.getByRole('link', { name: 'Read the product story' }));
     expect(onNavigate).toHaveBeenCalledWith('about');
 
     expect(screen.queryByText(/See the architecture\. Understand the connections\. Make better decisions\./)).not.toBeInTheDocument();
@@ -133,7 +133,10 @@ describe('HelpPage', () => {
       'href',
       'https://www.linkedin.com/in/ryanjoshuadc',
     );
+    // External links open in a new tab; internal navigation links do not.
     for (const link of screen.getAllByRole('link')) {
+      const href = link.getAttribute('href') ?? '';
+      if (!href.startsWith('http')) continue;
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }

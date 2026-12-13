@@ -3,13 +3,34 @@ import { BRIDGE_PROBE_MAX_TIMEOUT_MS, RELAY_OPERATION_TIMEOUT_MS, createApiVersi
 import { demoInventory } from '@dcat/test-fixtures';
 import app from './index.ts';
 import { getBridgeUpdateStatus, resetNpmVersionCache, resetRelayDoStatusCache } from './relay.ts';
-import { RELAY_DO_PROTOCOL_VERSION, RelayDurableObjectCore } from './relay-do.ts';
+import { RELAY_DO_PROTOCOL_VERSION, RelayDurableObjectCore, boundCompatibility } from './relay-do.ts';
 import { createSession } from './session.ts';
 import { FakeKV, FakeRelayDO, FakeSqlStorage, makeTestEnv } from './test-support.ts';
 import type { Env } from './types.ts';
 
 function makeEnv(kv: FakeKV = new FakeKV()): Env {
   return makeTestEnv(kv);
+}
+
+/** KV wrapper that flips the stored session token during unpair's pairing-key delete. */
+class TokenFlipOnPairingDeleteKV extends FakeKV {
+  flippedToken: string | null = null;
+  private flipped = false;
+
+  override async delete(key: string): Promise<void> {
+    if (!this.flipped && key.startsWith('pairing:') && this.flippedToken) {
+      this.flipped = true;
+      // Simulate a pairing that completed (and saved its token) while the
+      // unpair was between its reload check and its reset save.
+      for (const [storeKey, raw] of this.store) {
+        if (!storeKey.startsWith('session:')) continue;
+        const record = JSON.parse(raw) as { relay: { agentToken: string | null } };
+        record.relay.agentToken = this.flippedToken;
+        this.store.set(storeKey, JSON.stringify(record));
+      }
+    }
+    return super.delete(key);
+  }
 }
 
 interface StartedSession {
@@ -105,6 +126,54 @@ describe('hosted session contract', () => {
     }, env);
     expect(await allowedResponse.json()).toEqual({ mode: 'demo' });
     expect(allowedResponse.headers.get('set-cookie')).toMatch(/Max-Age=2592000/);
+  });
+
+  it('does not spend KV writes minting sessions for anonymous bootstraps', async () => {
+    const kv = new FakeKV();
+    const env = makeEnv(kv);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const response = await app.request('/api/session', {}, env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('set-cookie')).toContain('dcat_session=');
+    }
+    // No session was persisted: an attacker discarding the cookie cannot
+    // burn the shared 1,000-write daily KV budget one bootstrap at a time.
+    expect(kv.writes).toBe(0);
+
+    // The bootstrapped cookie+token still materialize a session on the
+    // first mutating call.
+    const session = await startSession(env);
+    const writesAfterBootstrap = kv.writes;
+    const mode = await app.request('/api/mode', {
+      method: 'POST',
+      headers: { ...session.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'demo' }),
+    }, env);
+    expect(mode.status).toBe(200);
+    expect(kv.writes).toBeGreaterThan(writesAfterBootstrap);
+  });
+
+  it('does not rewrite the session when the mode is unchanged', async () => {
+    const kv = new FakeKV();
+    const env = makeEnv(kv);
+    const session = await startSession(env);
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+    const writes = kv.writes;
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+    expect(kv.writes).toBe(writes);
+  });
+
+  it('does not rewrite the session when unpairing an unpaired session', async () => {
+    const kv = new FakeKV();
+    const env = makeEnv(kv);
+    const session = await startSession(env);
+    // Materialize the lazy bootstrap session first (first mutation).
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+    const writes = kv.writes;
+    const unpair = await postJson('/api/relay/unpair', {}, session.headers, env);
+    expect(unpair).toEqual({ paired: false });
+    expect(kv.writes).toBe(writes);
   });
 
   it('serves labelled demo fixtures without a bridge', async () => {
@@ -394,6 +463,8 @@ describe('hosted bridge relay', () => {
     const kv = new FakeKV();
     const env = makeEnv(kv);
     const session = await startSession(env);
+    // Materialize the lazy bootstrap session so the record can be poked.
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
     const sessionId = session.cookie.split('=')[1]!;
     const code = 'Ab3_xY9kLmN0';
     const record = JSON.parse(kv.store.get(`session:${sessionId}`)!) as {
@@ -637,8 +708,11 @@ describe('hosted bridge relay', () => {
     const kv = new FakeKV();
     const env = makeEnv(kv);
     const session = await startSession(env);
-    const record = [...kv.store.values()].map((raw) => JSON.parse(raw) as { expiresAt?: number })[0]!;
+    // Materialize the lazy bootstrap session so the record can be poked.
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
+    const record = [...kv.store.values()].map((raw) => JSON.parse(raw) as { expiresAt?: number; mode?: string })[0]!;
     record.expiresAt = Date.now() + 30_000;
+    record.mode = 'live';
     kv.store.set(`session:${JSON.parse([...kv.store.values()][0]!).id}`, JSON.stringify(record));
 
     await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
@@ -743,6 +817,8 @@ describe('hosted bridge relay', () => {
       return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
     }));
     const session = await startSession(env);
+    // Materialize the lazy bootstrap session so the record can be poked.
+    await postJson('/api/mode', { mode: 'demo' }, session.headers, env);
     const cookieSessionId = session.cookie.split('=')[1]!;
     const record = JSON.parse(kv.store.get(`session:${cookieSessionId}`)!) as { relay: { agentToken: string | null } };
     record.relay.agentToken = tokenA;
@@ -1589,14 +1665,30 @@ describe('hosted bridge relay', () => {
       canRepairPairing: false,
     });
 
+    // While the relay is unreachable the pairing endpoint must refuse
+    // (retryable) instead of resetting a live pairing the DO may still
+    // honor once it recovers.
+    const refused = await app.request('/api/relay/pairing', {
+      method: 'POST',
+      headers: { ...session.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    }, env);
+    expect(refused.status).toBe(502);
+
+    // Once the relay is reachable again the pairing is intact: a fresh
+    // code is refused as already paired, and unpair+re-pair still works.
+    env.RELAY_DO = workingRelay;
+    const stillPaired = await app.request('/api/relay/pairing', {
+      method: 'POST',
+      headers: { ...session.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    }, env);
+    expect(stillPaired.status).toBe(409);
+    await postJson('/api/relay/unpair', {}, session.headers, env);
     const fresh = await postJson<{ code: string; installCommand: string }>(
       '/api/relay/pairing', {}, session.headers, env,
     );
     expect(fresh.code).toMatch(/\S/);
-    expect(fresh.installCommand).toContain(fresh.code);
-
-    // A new pairing must work once the relay is reachable again.
-    env.RELAY_DO = workingRelay;
     const repaired = await postJson<{ agentToken: string }>('/api/relay/pair', { code: fresh.code, cli }, {}, env);
     expect(repaired.agentToken).toMatch(/\S/);
   });
@@ -1879,6 +1971,140 @@ describe('hosted bridge relay', () => {
     }, env);
     expect(paired.status).toBe(200);
     expect(((await paired.json()) as { agentToken: string }).agentToken).toMatch(/\S/);
+  });
+
+  it('mints exactly one agent token when a second redemption is delayed past the first', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const base = new FakeRelayDO();
+    let claimCalls = 0;
+    env.RELAY_DO = {
+      idFromString: (id) => base.idFromString(id),
+      idFromName: (name) => base.idFromName(name),
+      get: (id) => {
+        const stub = base.get(id);
+        return {
+          fetch: async (request: Request) => {
+            if (new URL(request.url).pathname === '/claim') {
+              claimCalls += 1;
+              if (claimCalls === 2) await new Promise((resolve) => { setTimeout(resolve, 900); });
+            }
+            return stub.fetch(request);
+          },
+        };
+      },
+    };
+    const attempt = () => app.request('/api/relay/pair', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: pairing.code, cli }),
+    }, env);
+    const [first, second] = await Promise.all([attempt(), attempt()]);
+    const statuses = [first.status, second.status].sort();
+    expect(statuses).toEqual([200, 400]);
+  });
+
+  it('reports relay unavailable instead of resetting a live pairing on a transient DO failure', async () => {
+    const env = makeEnv();
+    const session = await startSession(env);
+    const pairing = await postJson<{ code: string }>('/api/relay/pairing', {}, session.headers, env);
+    const paired = await postJson<{ agentToken: string }>('/api/relay/pair', {
+      code: pairing.code,
+      cli,
+    }, {}, env);
+    await postJson('/api/relay/poll', { agentToken: paired.agentToken, cli }, {}, env);
+
+    const base = env.RELAY_DO!;
+    env.RELAY_DO = {
+      idFromString: (id) => base.idFromString(id),
+      idFromName: (name) => base.idFromName(name),
+      get: (id) => {
+        const stub = base.get(id);
+        return {
+          fetch: async (request: Request) => {
+            if (new URL(request.url).pathname === '/state') throw new Error('DO temporarily unreachable');
+            return stub.fetch(request);
+          },
+        };
+      },
+    };
+    const refused = await app.request('/api/relay/pairing', {
+      method: 'POST',
+      headers: { ...session.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    }, env);
+    expect(refused.status).toBe(502);
+
+    // The pairing survived the blip: the same token still polls fine.
+    env.RELAY_DO = base;
+    const poll = await postJson<{ status: string }>('/api/relay/poll', {
+      agentToken: paired.agentToken,
+      cli,
+    }, {}, env);
+    expect(poll.status).toBe('ok');
+    const status = await (await app.request('/api/relay/status', { headers: session.headers }, env)).json() as { paired: boolean };
+    expect(status.paired).toBe(true);
+  });
+
+  it('revokes a pairing that lands while unpair is in flight', async () => {
+    const kv = new TokenFlipOnPairingDeleteKV();
+    const agentToken = 'c'.repeat(43);
+    kv.flippedToken = agentToken;
+    const env = makeTestEnv(kv, stubRelayDo(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/unpair') return new Response(JSON.stringify({ paired: false }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+    const session = await startSession(env);
+    await postJson('/api/relay/pairing', {}, session.headers, env);
+
+    // During unpair's pairing-key delete, a concurrent pairing lands and
+    // saves agentToken. Unpair must revoke it instead of overwriting the
+    // session record and orphaning the token.
+    const revoked: string[] = [];
+    const baseEnv = env.RELAY_DO!;
+    env.RELAY_DO = {
+      idFromString: (id) => baseEnv.idFromString(id),
+      idFromName: (name) => baseEnv.idFromName(name),
+      get: (id) => {
+        const stub = baseEnv.get(id);
+        return {
+          fetch: async (request: Request) => {
+            if (new URL(request.url).pathname === '/unpair') {
+              const body = await request.clone().json() as { agentToken?: string };
+              revoked.push(body.agentToken ?? '');
+            }
+            return stub.fetch(request);
+          },
+        };
+      },
+    };
+    const unpairResponse = await app.request('/api/relay/unpair', {
+      method: 'POST',
+      headers: { ...session.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    }, env);
+    expect(unpairResponse.status).toBe(200);
+    expect(revoked).toContain(agentToken);
+  });
+
+  it('bounds every compatibility string at ingestion', async () => {
+    const bounded = boundCompatibility({
+      selection: { mode: 'specific', version: '65.0' },
+      used: `bearer ${'x'.repeat(5000)}`,
+      latest: 'y'.repeat(5000),
+      recommended: '67.0',
+      supported: Array.from({ length: 500 }, () => 'z'.repeat(200)),
+      verifiedAt: `access_token=${'s'.repeat(200)}`,
+      probeStatus: 'available',
+    });
+    expect(bounded.used!.length).toBeLessThanOrEqual(64);
+    expect(bounded.latest!.length).toBeLessThanOrEqual(64);
+    expect(bounded.verifiedAt!.length).toBeLessThanOrEqual(64);
+    expect(bounded.verifiedAt).not.toContain('ssss');
+    expect(bounded.supported).toHaveLength(128);
+    expect(bounded.supported.every((version) => version.length <= 64)).toBe(true);
   });
 
   it('surfaces npm update availability on relay status', async () => {
@@ -2373,5 +2599,177 @@ describe('relay slot lifecycle', () => {
 
     const waited = await (await waiting).json() as { status: string; error?: { code?: string } };
     expect(waited).toMatchObject({ status: 'failed', error: { code: 'CANCELLED' } });
+  });
+
+  it('redelivers a claimed read-only task whose claim response was lost', async () => {
+    const sql = new FakeSqlStorage();
+    const core = new RelayDurableObjectCore(sql);
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'org.list' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 300_000,
+    });
+    const first = await (await postToRelay(core, '/poll', { agentToken, cli, wait: false })).json() as {
+      tasks: Array<{ id: string }>;
+    };
+    expect(first.tasks[0]?.id).toBe('request-1');
+    // The first poll response never reached the bridge; it polls again once
+    // the stale-claim window has passed. Redeliver instead of wedging the
+    // slot until expiry while reporting working:true.
+    sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', Date.now() - 31_000);
+    const second = await (await postToRelay(core, '/poll', { agentToken, cli, wait: false })).json() as {
+      tasks: Array<{ id: string }>;
+    };
+    expect(second.tasks[0]?.id).toBe('request-1');
+  });
+
+  it('never redelivers a claimed side-effecting task', async () => {
+    const sql = new FakeSqlStorage();
+    const core = new RelayDurableObjectCore(sql);
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'bridge.update' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 300_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', Date.now() - 31_000);
+    const second = await (await postToRelay(core, '/poll', { agentToken, cli, wait: false })).json() as {
+      tasks: Array<{ id: string }>;
+    };
+    // Re-executing an update/login whose response was merely lost would
+    // duplicate local side effects; these expire instead of redelivering.
+    expect(second.tasks).toEqual([]);
+  });
+
+  it('never redelivers a claimed inventory.start', async () => {
+    const sql = new FakeSqlStorage();
+    const core = new RelayDurableObjectCore(sql);
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'inventory.start', alias: 'demo-uat' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 300_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', Date.now() - 31_000);
+    const second = await (await postToRelay(core, '/poll', { agentToken, cli, wait: false })).json() as {
+      tasks: Array<{ id: string }>;
+    };
+    // Re-executing a start whose respond was lost would stop/restart the
+    // discovery session the first execution began; starts expire instead.
+    expect(second.tasks).toEqual([]);
+  });
+
+  it('does not skip chunk 0 when an ack-carrying poll is held across the respond', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'inventory.start', alias: 'demo-uat' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 300_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    const held = postToRelay(core, '/request', {
+      agentToken, sessionId, id: 'request-1', wait: true, ack: 0,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const row = demoInventory.dlos[0]!;
+    const snapshot = {
+      ...structuredClone(demoInventory),
+      dlos: Array.from({ length: 9_000 }, (_, index) => ({ ...structuredClone(row), apiName: `Bulk_${index}__dll` })),
+    };
+    await postToRelay(core, '/respond', {
+      agentToken,
+      response: { id: 'request-1', ok: true, result: { snapshot } },
+    });
+    const first = await (await held).json() as { status: string; chunkIndex?: number };
+    expect(first.chunkIndex).toBe(0);
+  });
+
+  it('returns the completed result for an identical re-queue instead of re-executing', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'org.connect', alias: 'demo-uat' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    await postToRelay(core, '/respond', {
+      agentToken,
+      response: { id: 'request-1', ok: true, result: { alias: 'demo-uat', connected: true } },
+    });
+    // The client's create-response was lost and it queues the identical
+    // operation again. Getting the completed id back avoids a second
+    // execution (and orphaning the first result).
+    const retry = await queue(core, {
+      operation: { operation: 'org.connect', alias: 'demo-uat' },
+      requestId: 'request-2',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    expect(await retry.json()).toMatchObject({ id: 'request-1', status: 'completed' });
+  });
+
+  it('never dedupes polled operations like inventory.status', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    const statusOp = { operation: 'inventory.status', alias: 'demo-uat', sessionId: 'session-1' };
+    await queue(core, {
+      operation: statusOp,
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    await postToRelay(core, '/respond', {
+      agentToken,
+      response: { id: 'request-1', ok: true, result: { state: 'running' } },
+    });
+    // The browser polls inventory.status every 750ms with an identical
+    // operation. Deduping completions here would freeze progress for the
+    // whole dedupe window; each poll must execute fresh.
+    const next = await queue(core, {
+      operation: statusOp,
+      requestId: 'request-2',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    expect(await next.json()).toMatchObject({ id: 'request-2', status: 'pending' });
+  });
+
+  it('rejects a respond that arrives long after the request deadline', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'org.list' },
+      requestId: 'request-1',
+      createdAt: now - 400_000,
+      expiresAt: now - 300_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    const late = await postToRelay(core, '/respond', {
+      agentToken,
+      response: { id: 'request-1', ok: true, result: [] },
+    });
+    expect(late.status).toBe(410);
+    const state = await (await postToRelay(core, '/request', {
+      agentToken, sessionId, id: 'request-1', wait: false,
+    })).json() as { status: string };
+    expect(state.status).toBe('expired');
   });
 });

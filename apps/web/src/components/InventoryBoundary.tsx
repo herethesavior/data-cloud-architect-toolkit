@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { DiscoveryProgress as DiscoveryProgressData, InventorySnapshot } from '@dcat/core';
@@ -206,6 +206,95 @@ function InventoryRefreshSkeleton({
   );
 }
 
+/**
+ * The "Updated …" chip owns a slow tick so its label and the 15-minute
+ * stale dot age while the page sits idle: settled queries never refetch,
+ * so nothing else re-renders this text. The tick re-renders only the chip,
+ * never the explorer behind it.
+ */
+function FreshnessChip({
+  generatedAt,
+  working,
+  live,
+  actions,
+  scopeLabel,
+  scopedRefresh,
+  scopeDescriptionId,
+  refreshDisabled,
+}: {
+  generatedAt: string;
+  working: boolean;
+  live: boolean;
+  refreshDisabled: boolean;
+  actions: {
+    isRefreshingInventory: boolean;
+    cancelRefresh: () => void;
+    refreshInventory: () => void;
+  } | null | undefined;
+  scopeLabel: string;
+  scopedRefresh: boolean;
+  scopeDescriptionId: string;
+}) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((tick) => tick + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const timestamp = Date.parse(generatedAt);
+  const absolute = Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString() : 'time unavailable';
+  // While work is active the timestamp means "last batch", not "settled
+  // data"; a stale dot there would contradict the spinner.
+  const stale = live && !working && isInventoryStale(generatedAt);
+  return (
+    <span data-testid="inventory-freshness" className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-surface-alt px-2 text-xs text-ink-soft">
+      {working ? (
+        <span role="img" aria-label="Inventory loading" className="shrink-0">
+          <Icon name="refresh" size={13} className="animate-spin text-brand" />
+        </span>
+      ) : null}
+      <Icon name="clock" size={13} className="text-ink-faint" />
+      <span title={`${working ? 'Last batch' : 'Updated'} ${absolute}`} className="whitespace-nowrap">
+        {working ? 'Last batch' : 'Updated'} {formatUpdatedAt(generatedAt)}
+      </span>
+      {stale ? (
+        <span role="img" aria-label="Cached snapshot older than 15 minutes">
+          <span
+            title="Cached snapshot older than 15 minutes"
+            className="block size-1.5 shrink-0 rounded-full bg-warning"
+          />
+          <span className="sr-only">(cached snapshot, may be stale)</span>
+        </span>
+      ) : null}
+      {actions && actions.isRefreshingInventory ? (
+        <button
+          type="button"
+          onClick={actions.cancelRefresh}
+          aria-label="Cancel refresh"
+          title="Cancel this refresh"
+          className="grid size-8 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-danger-soft hover:text-danger"
+        >
+          <Icon name="close" size={13} />
+        </button>
+      ) : actions ? (
+        <button
+          type="button"
+          onClick={actions.refreshInventory}
+          disabled={refreshDisabled}
+          aria-label="Refresh inventory"
+          aria-describedby={scopedRefresh ? scopeDescriptionId : undefined}
+          title={scopedRefresh
+            ? `Refresh ${scopeLabel}`
+            : 'Refresh this inventory'}
+          data-refresh-scope={scopedRefresh ? scopeLabel : undefined}
+          className="grid size-8 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-brand-soft hover:text-brand disabled:opacity-40"
+        >
+          <Icon name="refresh" size={13} />
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 interface InventoryBoundaryProps {
   query: UseQueryResult<InventorySnapshot, Error>;
   context: WorkspaceContext | null;
@@ -283,6 +372,9 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
         hint={described.hint}
         retryLabel={canContinue ? 'Continue loading' : canResume ? 'Resume loading' : 'Try again'}
         onRetry={() => {
+          // Retrying replaces this panel with a loading skeleton, unmounting
+          // the focused button; hand focus to the page main region first.
+          document.getElementById('main-content')?.focus({ preventScroll: true });
           setClearedError(query.error);
           if (canContinue) actions?.continueInventory?.();
           else if (canResume) actions?.resumeDiscovery?.();
@@ -309,8 +401,6 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
   const loadError = query.isError && query.error !== clearedError ? describedLoadError?.message ?? '' : '';
   const canContinue = describedLoadError?.recovery === 'continue' && Boolean(actions?.continueInventory);
   const canResume = describedLoadError?.recovery === 'resume' && Boolean(actions?.resumeDiscovery);
-  const timestamp = Date.parse(inventory.generatedAt);
-  const absolute = Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString() : 'time unavailable';
   const live = context.mode === 'live';
   // A failed poll leaves the last partial snapshot in React Query. Spinning on
   // that stale `running` state would promise work nobody is doing anymore.
@@ -318,57 +408,18 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
     isInventoryLoading(inventory)
     || Boolean(actions?.isRefreshingInventory || actions?.isResumingDiscovery)
   );
-  // While work is active the timestamp means "last batch", not "settled data";
-  // a stale dot there would contradict the spinner.
-  const stale = live && !working && isInventoryStale(inventory.generatedAt);
 
   const freshness = (
-    <span data-testid="inventory-freshness" className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-surface-alt px-2 text-xs text-ink-soft">
-      {working ? (
-        <span role="img" aria-label="Inventory loading" className="shrink-0">
-          <Icon name="refresh" size={13} className="animate-spin text-brand" />
-        </span>
-      ) : null}
-      <Icon name="clock" size={13} className="text-ink-faint" />
-      <span title={`${working ? 'Last batch' : 'Updated'} ${absolute}`} className="whitespace-nowrap">
-        {working ? 'Last batch' : 'Updated'} {formatUpdatedAt(inventory.generatedAt)}
-      </span>
-      {stale ? (
-        <span role="img" aria-label="Cached snapshot older than 15 minutes">
-          <span
-            title="Cached snapshot older than 15 minutes"
-            className="block size-1.5 shrink-0 rounded-full bg-warning"
-          />
-          <span className="sr-only">(cached snapshot, may be stale)</span>
-        </span>
-      ) : null}
-      {actions && actions.isRefreshingInventory ? (
-        <button
-          type="button"
-          onClick={actions.cancelRefresh}
-          aria-label="Cancel refresh"
-          title="Cancel this refresh"
-          className="grid size-8 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-danger-soft hover:text-danger"
-        >
-          <Icon name="close" size={13} />
-        </button>
-      ) : actions ? (
-        <button
-          type="button"
-          onClick={actions.refreshInventory}
-          disabled={!context.alias}
-          aria-label="Refresh inventory"
-          aria-describedby={scopedRefresh ? scopeDescriptionId : undefined}
-          title={scopedRefresh
-            ? `Refresh ${scopeLabel}`
-            : 'Refresh this inventory'}
-          data-refresh-scope={scopedRefresh ? scopeLabel : undefined}
-          className="grid size-8 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-brand-soft hover:text-brand disabled:opacity-40"
-        >
-          <Icon name="refresh" size={13} />
-        </button>
-      ) : null}
-    </span>
+    <FreshnessChip
+      generatedAt={inventory.generatedAt}
+      working={working}
+      live={live}
+      actions={actions}
+      scopeLabel={scopeLabel}
+      scopedRefresh={scopedRefresh}
+      scopeDescriptionId={scopeDescriptionId}
+      refreshDisabled={!context.alias}
+    />
   );
 
   return (
@@ -379,6 +430,9 @@ export function InventoryBoundary({ query, context, children }: InventoryBoundar
           <button
             type="button"
             onClick={() => {
+              // Dismissing the banner unmounts this button; rescue focus
+              // to the page main region instead of dropping it to <body>.
+              document.getElementById('main-content')?.focus({ preventScroll: true });
               setClearedError(query.error);
               if (canContinue) actions?.continueInventory?.();
               else if (canResume) actions?.resumeDiscovery?.();

@@ -55,7 +55,7 @@ import { DataDictionary } from './pages/DataDictionary.tsx';
 import { HelpPage } from './pages/HelpPage.tsx';
 import { AboutPage } from './pages/AboutPage.tsx';
 import { ChangeImpactAnalyzer } from './pages/ChangeImpactAnalyzer.tsx';
-import { isLegacyPageHash, pageFromLocation, pagePath, writePagePath } from './navigation.ts';
+import { dropForeignPageParams, isLegacyPageHash, pageFromLocation, pagePath, writePagePath } from './navigation.ts';
 import type { Page } from './navigation.ts';
 
 function BootScreen({ error, hint, onRetry }: { error?: string; hint?: string; onRetry?: () => void }) {
@@ -149,13 +149,10 @@ export function App() {
     // focus (Audiences re-syncs its tab), so a stale value from before the
     // link would otherwise fight the selection it opens.
     if (changingPage || focus) {
-      if (nextPage !== 'help') url.searchParams.delete('topic');
-      if (nextPage !== 'audiences' || focus) url.searchParams.delete('tab');
-      if (nextPage !== 'change-impact') {
-        url.searchParams.delete('target');
-        url.searchParams.delete('direction');
-        url.searchParams.delete('depth');
-      }
+      dropForeignPageParams(url, nextPage);
+      // A focus link into Audiences re-derives its tab from the focus, so a
+      // stale tab param must not fight the selection it opens.
+      if (nextPage === 'audiences' && focus) url.searchParams.delete('tab');
     }
     if (focus) url.searchParams.set(FOCUS_QUERY_PARAM, encodeFocus(focus));
     else url.searchParams.delete(FOCUS_QUERY_PARAM);
@@ -635,8 +632,27 @@ export function App() {
       // path (or left over from another view) should land where the item
       // lives instead of being silently ignored there.
       if (focus && pageForFocus(focus) !== nextPage) nextPage = pageForFocus(focus);
+      const changedPage = nextPage !== pageRef.current;
       setPage(nextPage);
       setFocusObject(focus);
+      // Back/Forward is a page change too: match click navigation (go()) by
+      // restarting at the top with focus on the new page's main region, so
+      // keyboard users are not stranded on <body> when the control they
+      // were on unmounts with the outgoing page. (Initial mount has
+      // pageRef already equal, so this never steals focus on load.)
+      if (changedPage) {
+        window.scrollTo(0, 0);
+        // ...unless focus is inside a still-open AppShell modal (command
+        // palette, mobile nav): moving it to <main> would strand the user
+        // behind the modal with nowhere to type. Those surfaces persist
+        // across pages and keep their own focus trap.
+        const active = document.activeElement;
+        const mainContent = document.getElementById('main-content');
+        if (!active || active === document.body
+          || (active instanceof HTMLElement && mainContent?.contains(active))) {
+          mainContent?.focus({ preventScroll: true });
+        }
+      }
       const needsCanonicalUrl =
         window.location.pathname !== pagePath(nextPage) || (Boolean(hash) && isLegacyPageHash(hash));
       if (needsCanonicalUrl) {
@@ -644,13 +660,7 @@ export function App() {
         // page's params along: /bogus?target=… would otherwise preload
         // Change Impact the next time its link is clicked.
         const url = new URL(window.location.href);
-        if (nextPage !== 'help') url.searchParams.delete('topic');
-        if (nextPage !== 'audiences') url.searchParams.delete('tab');
-        if (nextPage !== 'change-impact') {
-          url.searchParams.delete('target');
-          url.searchParams.delete('direction');
-          url.searchParams.delete('depth');
-        }
+        dropForeignPageParams(url, nextPage);
         window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
         writePagePath(nextPage, 'replace');
       }

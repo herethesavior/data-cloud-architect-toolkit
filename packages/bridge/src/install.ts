@@ -52,6 +52,9 @@ function shimFromWhere(name: string, env: NodeJS.ProcessEnv): string | null {
     shell: false,
     windowsHide: true,
     env,
+    // Bounded: a hung where.exe must not freeze the event loop before any
+    // caller timeout has a chance to fire.
+    timeout: 10_000,
   });
   const found = (where.stdout ?? '')
     .split(/\r?\n/)

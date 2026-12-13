@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -615,6 +616,41 @@ describe('OrgConnections connect wizard', () => {
 
     expect(onRestoreOrg).toHaveBeenCalledWith('prod-org');
     expect(await screen.findByText(/visible in DCAT again/)).toBeInTheDocument();
+  });
+
+  it('keeps keyboard focus on the notice when restoring a hidden org unmounts its row', async () => {
+    vi.stubEnv('VITE_HOSTED', 'true');
+    vi.mocked(api.orgs).mockResolvedValue([connectedOrg]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function StatefulOrgConnections() {
+      const [hiddenAliases, setHiddenAliases] = useState<string[]>(['prod-org']);
+      return (
+        <OrgConnections
+          mode="live"
+          selectedAlias={null}
+          onSelect={vi.fn()}
+          hiddenAliases={hiddenAliases}
+          onRemoveOrg={vi.fn()}
+          onRestoreOrg={(alias) => setHiddenAliases((current) => current.filter((entry) => entry !== alias))}
+        />
+      );
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <StatefulOrgConnections />
+      </QueryClientProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show hidden orgs (1)' }));
+    const hiddenTable = await screen.findByRole('table', { name: 'Orgs hidden from DCAT' });
+    const restore = within(hiddenTable).getByRole('button', { name: 'Restore prod-org' });
+    restore.focus();
+    await userEvent.click(restore);
+
+    // The Restore button (and the whole hidden section) unmounted; focus
+    // must land on the notice instead of dropping to <body>.
+    const notice = await screen.findByText(/visible in DCAT again/);
+    await vi.waitFor(() => expect(notice).toHaveFocus());
   });
 
   it('never shows demo-fixture orgs in a live inventory table', async () => {

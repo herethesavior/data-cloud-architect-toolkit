@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -528,6 +528,67 @@ describe('InventoryBoundary progressive state', () => {
     expect(screen.getByLabelText(/Cached snapshot older than 15 minutes/)).toBeInTheDocument();
     expect(screen.queryByTestId('inventory-refresh-skeleton')).not.toBeInTheDocument();
     expect(api.inventory).not.toHaveBeenCalled();
+  });
+
+  it('ages the freshness chip while the page sits idle', () => {
+    const snapshot = snapshotFor('complete');
+    snapshot.generatedAt = new Date(Date.now() - 14 * 60_000).toISOString();
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      renderExplorer(snapshot, vi.fn(), true);
+      expect(screen.getByTestId('inventory-freshness')).toHaveTextContent('14 min ago');
+      expect(screen.queryByLabelText(/Cached snapshot older than 15 minutes/)).not.toBeInTheDocument();
+
+      // No rerender happens on an idle settled page; the chip itself must
+      // tick so the stale dot appears when the snapshot crosses 15 minutes.
+      act(() => { vi.advanceTimersByTime(2 * 60_000); });
+      expect(screen.getByTestId('inventory-freshness')).toHaveTextContent('16 min ago');
+      expect(screen.getByLabelText(/Cached snapshot older than 15 minutes/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps focus in the page when a banner retry unmounts itself', async () => {
+    const resumeDiscovery = vi.fn();
+    const error = new ApiError('RELAY_TIMEOUT', 'The bridge did not answer in time.');
+    const query = {
+      data: snapshotFor('running'),
+      isPending: false,
+      isFetching: false,
+      isError: true,
+      error,
+      refetch: vi.fn(),
+    } as unknown as UseQueryResult<InventorySnapshot, Error>;
+    render(
+      <main id="main-content" tabIndex={-1}>
+        <InventoryActionsProvider value={{
+          context,
+          mode: 'live',
+          orgList: { status: 'idle' },
+          onGoToOrgs: vi.fn(),
+          onToggleMode: vi.fn(),
+          isTogglingMode: false,
+          refreshInventory: vi.fn(),
+          cancelRefresh: vi.fn(),
+          isRefreshingInventory: false,
+          refreshError: '',
+          resumeDiscovery,
+          isResumingDiscovery: false,
+        }}>
+          <InventoryBoundary query={query} context={context}>
+            {() => <div>Loaded rows</div>}
+          </InventoryBoundary>
+        </InventoryActionsProvider>
+      </main>,
+    );
+
+    const retry = screen.getByRole('button', { name: 'Resume loading' });
+    retry.focus();
+    await userEvent.click(retry);
+
+    expect(resumeDiscovery).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
   });
 
   it('surfaces a failed resume with a retry action', async () => {

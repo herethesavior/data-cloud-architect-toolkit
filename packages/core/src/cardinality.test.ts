@@ -41,6 +41,14 @@ describe('normalizeCardinality', () => {
     expect(normalizeCardinality(raw)).toEqual({ canonical: null, raw: null });
   });
 
+  it('treats Object.prototype keys as unrecognised, never as canonical', () => {
+    // A plain-object lookup would hit Object.prototype for these keys and
+    // return a function instead of a canonical string or null.
+    for (const raw of ['constructor', 'Constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
+      expect(normalizeCardinality(raw)).toEqual({ canonical: null, raw });
+    }
+  });
+
   it('keeps unrecognised values raw and never guesses', () => {
     expect(normalizeCardinality('weird')).toEqual({ canonical: null, raw: 'weird' });
     expect(normalizeCardinality('  star  ')).toEqual({ canonical: null, raw: 'star' });

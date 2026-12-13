@@ -84,7 +84,9 @@ function makeColumns(
     sortValue: (row) => (row.field.isPrimaryKey ? 0 : 1),
     render: (row) => (row.field.isPrimaryKey ? <Badge tone="success">Primary</Badge> : <span className="text-ink-faint">—</span>),
   },
-  { key: 'space', header: 'Data space', sortValue: (row) => row.dataSpace, render: (row) => <span className="mono">{row.dataSpace}</span>, hideBelow: 'lg' },
+  // Rows carry '—' for a missing space (render/export share it); the sort
+  // key must be null so spaceless rows sort last like every other explorer.
+  { key: 'space', header: 'Data space', sortValue: (row) => (row.dataSpace === '—' ? null : row.dataSpace), render: (row) => <span className="mono">{row.dataSpace}</span>, hideBelow: 'lg' },
   {
     key: 'impact',
     header: <span className="sr-only">Impact</span>,
@@ -344,7 +346,7 @@ export function DataDictionary({ context, onNavigate, onFocusObject }: {
                   <PaginatedList
                     items={sortRowsByColumn(rows, columns, sort)}
                     pageSize={100}
-                    resetSignal={`${sort?.key ?? ''}:${sort?.direction ?? ''}|${rows[0]?.key ?? ''}:${rows.length}`}
+                    resetSignal={`${sort?.key ?? ''}:${sort?.direction ?? ''}`}
                     getKey={(row) => row.key}
                     container={(children) => <div className="grid gap-2">{children}</div>}
                     render={(row) => {

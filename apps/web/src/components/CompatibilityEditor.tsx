@@ -151,15 +151,25 @@ export function CompatibilityEditor({
               </label>
             </fieldset>
             <div className="mt-4 flex flex-wrap items-center gap-2">
+              {/* Busy controls stay focusable with aria-disabled: a natively
+                  disabled focused button drops keyboard focus to <body>
+                  as soon as saving starts (same pattern as ConfirmDialog). */}
               <Button
                 variant="primary"
-                onClick={() => void save()}
-                disabled={!canChange || saving}
+                onClick={() => { if (canChange && !saving) void save(); }}
+                aria-disabled={!canChange || saving || undefined}
+                aria-busy={saving}
+                className="aria-disabled:opacity-50"
                 icon={<Icon name="refresh" size={15} />}
               >
                 {saving ? 'Saving...' : 'Save & refresh'}
               </Button>
-              <Button variant="quiet" onClick={collapse} disabled={saving}>
+              <Button
+                variant="quiet"
+                onClick={() => { if (!saving) collapse(); }}
+                aria-disabled={saving || undefined}
+                className="aria-disabled:opacity-50"
+              >
                 Cancel
               </Button>
             </div>

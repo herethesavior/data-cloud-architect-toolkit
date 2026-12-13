@@ -322,8 +322,9 @@ export function Settings({
             action={
               <Button
                 variant="secondary"
-                onClick={() => refreshCli.mutate()}
-                disabled={refreshCli.isPending || !diagnosticsEnabled}
+                onClick={() => { if (diagnosticsEnabled && !refreshCli.isPending) refreshCli.mutate(); }}
+                aria-disabled={refreshCli.isPending || !diagnosticsEnabled || undefined}
+                className="aria-disabled:opacity-50"
                 title={!diagnosticsEnabled ? 'Demo mode uses sample data — switch to live mode to check the connection.' : undefined}
                 icon={<Icon name="refresh" size={15} />}
               >

@@ -212,6 +212,12 @@ describe('DataTable', () => {
 
     await userEvent.click(within(countHeader).getByRole('button'));
     expect(rowNames()).toEqual(['Two', 'One', 'Missing']);
+
+    // A third click returns to the default (snapshot) order, matching the
+    // mobile sort control's "Default order" choice on the same pages.
+    await userEvent.click(within(countHeader).getByRole('button'));
+    expect(rowNames()).toEqual(['Missing', 'Two', 'One']);
+    expect(screen.getByRole('columnheader', { name: 'Count' })).toHaveAttribute('aria-sort', 'none');
   });
 
   it('drives rows from controlled sort state shared with mobile controls', async () => {

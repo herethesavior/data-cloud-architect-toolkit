@@ -763,10 +763,25 @@ export function erdConnectedApiNames(
   for (const mapping of inventory.mappings) {
     addPair(mapping.sourceObject, mapping.targetObject);
   }
+  // The drawn graph pairs from lineage-resolved lists: references missing
+  // from the snapshot are already excluded as externals, so a transform
+  // with one missing input of two still draws flows from the known input.
+  // Mirror that here by pairing only names present in the snapshot (and,
+  // when narrowing, only names inside the subset being drawn).
+  const knownNames = new Set<string>([
+    ...inventory.dlos.map((object) => key(object.apiName)),
+    ...inventory.dmos.map((object) => key(object.apiName)),
+  ]);
+  const effectiveNames = withinApiNames
+    ? new Set([...knownNames].filter((name) => withinApiNames.has(name)))
+    : knownNames;
   for (const transform of inventory.dataTransforms) {
-    // Same pairing rule as the drawn graph: an ambiguous transform draws
-    // no edge, so it cannot make its inputs/outputs "connected" here.
-    for (const [input, output] of transformFlowPairs(transform).pairs) {
+    const resolved = {
+      inputs: (transform.inputs ?? []).filter((name) => effectiveNames.has(key(name))),
+      outputs: (transform.outputs ?? []).filter((name) => effectiveNames.has(key(name))),
+      visualDefinition: transform.visualDefinition ?? null,
+    };
+    for (const [input, output] of transformFlowPairs(resolved).pairs) {
       addPair(input, output);
     }
   }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
+  dropForeignPageParams,
   isLegacyPageHash,
   pageFromLocation,
   pageFromPath,
@@ -43,6 +44,25 @@ describe('path navigation', () => {
 
     expect(url).toBe('/dlos?topic=glossary');
     expect(pageUrl('dashboard', 'https://sfdcat.pages.dev/dlos?view=compact#dlos')).toBe('/?view=compact');
+  });
+
+  it('drops every foreign page-owned param, including all Change Impact filters', () => {
+    const impactUrl = new URL('https://sfdcat.pages.dev/change-impact?target=dlo%3AA&direction=downstream&depth=all&hops=3&conf=source&groups=mappings&exact=1&space=default&sort=hop&q=foo');
+    dropForeignPageParams(impactUrl, 'dashboard');
+    expect(impactUrl.search).toBe('');
+
+    // The owning page keeps its params; other pages' params still drop.
+    const kept = new URL('https://sfdcat.pages.dev/change-impact?target=dlo%3AA&conf=source&topic=glossary&tab=segments');
+    dropForeignPageParams(kept, 'change-impact');
+    expect(kept.searchParams.get('target')).toBe('dlo:A');
+    expect(kept.searchParams.get('conf')).toBe('source');
+    expect(kept.searchParams.has('topic')).toBe(false);
+    expect(kept.searchParams.has('tab')).toBe(false);
+
+    const helpUrl = new URL('https://sfdcat.pages.dev/help?topic=glossary&conf=source');
+    dropForeignPageParams(helpUrl, 'help');
+    expect(helpUrl.searchParams.get('topic')).toBe('glossary');
+    expect(helpUrl.searchParams.has('conf')).toBe(false);
   });
 
   it('pushes and replaces the URL path without a page reload', () => {

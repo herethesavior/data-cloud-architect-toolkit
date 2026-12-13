@@ -43,7 +43,9 @@ describe('exportCsvTable', () => {
       ['  @SUM(1)'],
     ]);
     const lines = csv.trimEnd().split('\n');
-    expect(lines.slice(1).every((line) => line.startsWith("'"))).toBe(true);
+    // Tab-bearing cells are quoted, so the neutralizing apostrophe sits
+    // just inside the quotes (`"'…`); every cell still carries it.
+    expect(lines.slice(1).every((line) => line.startsWith("'") || line.startsWith(`"'`))).toBe(true);
     // Ordinary leading-space text is not a formula and stays untouched.
     expect(exportCsvTable(['Value'], [[' plain label']])).toBe('Value\n plain label\n');
   });

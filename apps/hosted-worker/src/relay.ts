@@ -412,7 +412,7 @@ type AgentStateBody = RelayAgentSnapshot & {
   error?: { code?: string; message?: string };
 };
 
-type PairingState = 'active' | 'inactive';
+type PairingState = 'active' | 'inactive' | 'unavailable';
 
 function isInvalidAgentToken(body: AgentStateBody | null, status: number): boolean {
   return status === 401 && body?.error?.code === 'INVALID_AGENT_TOKEN';
@@ -530,7 +530,12 @@ export async function bridgeStatusForSession(
 async function pairingState(env: Env, session: SessionRecord): Promise<PairingState> {
   if (!session.relay.agentToken) return 'inactive';
   const { status, body } = await agentState(env, session);
-  return status === 200 && body?.paired === true ? 'active' : 'inactive';
+  if (status === 200 && body?.paired === true) return 'active';
+  // Only an explicit revocation proves the pairing is gone. A throw, 5xx or
+  // drifted DO must not reset a live pairing (the old token would become
+  // valid again when the DO recovers, orphaned from the session).
+  if (isInvalidAgentToken(body, status) || isExplicitlyUnpaired(body, status)) return 'inactive';
+  return 'unavailable';
 }
 
 async function recoverUnpairedSession(env: Env, session: SessionRecord): Promise<void> {
@@ -622,8 +627,16 @@ export function relayRoutes() {
         if (state === 'active') {
           return sendError(context, 409, 'BRIDGE_ALREADY_PAIRED', 'This browser is already paired with a bridge.');
         }
-        // A lost or unreachable relay DO cannot confirm this pairing. Treat it
-        // as replaceable: revoke best-effort, clear the browser session, and
+        if (state === 'unavailable') {
+          // A transient relay failure must not destroy a working pairing:
+          // report retryable instead of clearing the session token while
+          // the old bridge may become valid again with it.
+          return sendRouteError(context, {
+            code: 'BRIDGE_RELAY_UNAVAILABLE',
+            message: 'Bridge relay unavailable. Check the deployment, then try again.',
+          });
+        }
+        // The DO explicitly reports this pairing revoked: clear it and
         // issue a fresh code so the user is never trapped with no setup command.
         await recoverUnpairedSession(context.env, session);
         recoveredStalePairing = true;
@@ -684,6 +697,12 @@ export function relayRoutes() {
         if (state === 'active') {
           return sendError(context, 409, 'BRIDGE_ALREADY_PAIRED', 'This browser is already paired with a bridge.');
         }
+        if (state === 'unavailable') {
+          return sendRouteError(context, {
+            code: 'BRIDGE_RELAY_UNAVAILABLE',
+            message: 'Bridge relay unavailable. Check the deployment, then try setup again.',
+          });
+        }
         await recoverUnpairedSession(context.env, session);
         session.relay.pairingCode = capturedPairing.pairingCode;
         session.relay.pairingExpiresAt = capturedPairing.pairingExpiresAt;
@@ -715,6 +734,20 @@ export function relayRoutes() {
           code: 'BRIDGE_RELAY_UNAVAILABLE',
           message: 'Bridge relay unavailable. Check the deployment, then try setup again.',
         });
+      }
+      // Re-validate after acquiring the claim: a concurrent redemption that
+      // validated before the first finished may claim only after the first
+      // releases. The first redemption deletes the KV key and clears the
+      // session code, so a still-live key + code prove this claim is the
+      // first (and only) redemption; anything else must not mint a token.
+      const keyOwner = await context.env.DCAT_SESSIONS.get(`pairing:${parsed.data.code}`, 'text');
+      const freshSession = keyOwner === session.id ? await loadSession(context.env, session.id) : null;
+      if (!freshSession
+        || freshSession.relay.pairingCode !== parsed.data.code
+        || !freshSession.relay.pairingExpiresAt
+        || freshSession.relay.pairingExpiresAt <= Date.now()) {
+        await releasePairingClaim(context.env, parsed.data.code, fingerprint);
+        return sendError(context, 400, 'INVALID_PAIRING_CODE', 'The pairing code is invalid or has expired.');
       }
       try {
         const pairedAt = Date.now();
@@ -977,7 +1010,23 @@ export function relayRoutes() {
       if (latestPairingCode && latestPairingCode !== pairingCode) {
         await context.env.DCAT_SESSIONS.delete(`pairing:${latestPairingCode}`);
       }
-      await saveSession(context, context.env, latest);
+      // A pairing that completed during the deletes above saved a fresh
+      // token after our reload: saving the reset snapshot would orphan it
+      // (null in KV, still authorized in its DO). Reload once more and
+      // revoke + reset that token instead of overwriting blindly.
+      const final = await reloadSession(context.env, latest);
+      if (final.relay.agentToken && final.relay.agentToken !== agentToken && final.relay.agentToken !== latestToken) {
+        await revokeAgentToken(context.env, final);
+        const finalPairingCode = final.relay.pairingCode;
+        resetSessionRelay(final);
+        if (finalPairingCode && finalPairingCode !== pairingCode && finalPairingCode !== latestPairingCode) {
+          await context.env.DCAT_SESSIONS.delete(`pairing:${finalPairingCode}`);
+        }
+        await saveSession(context, context.env, final);
+      } else if (agentToken || pairingCode || latestToken || latestPairingCode
+        || final.relay.pairingCode || final.relay.request) {
+        await saveSession(context, context.env, latest);
+      }
       return context.json({ paired: false });
     } catch (error) {
       return sendRouteError(context, error);

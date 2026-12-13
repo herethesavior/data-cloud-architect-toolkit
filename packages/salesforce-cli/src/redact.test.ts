@@ -51,6 +51,26 @@ describe('redactSensitive', () => {
     expect(() => JSON.parse(array)).not.toThrow();
   });
 
+  it('redacts mixed, numeric, and nested credential arrays and numeric scalars', () => {
+    const mixed = redactSensitive('{"token":["secretvalue123",123]}');
+    expect(mixed).not.toContain('secretvalue123');
+    expect(() => JSON.parse(mixed)).not.toThrow();
+    const numeric = redactSensitive('{"token":123456789012}');
+    expect(numeric).not.toContain('123456789012');
+    expect(() => JSON.parse(numeric)).not.toThrow();
+    const nested = redactSensitive('{"secret":[["nestedsecretvalue"]]}');
+    expect(nested).not.toContain('nestedsecretvalue');
+    expect(() => JSON.parse(nested)).not.toThrow();
+    // Non-sensitive numeric/array values stay intact.
+    expect(redactSensitive('{"tokenCount":5,"ids":[1,2]}')).toBe('{"tokenCount":5,"ids":[1,2]}');
+    // Keys ending in an id/key tail redact too; empty arrays stay empty.
+    expect(redactSensitive('{"token_id":98765}')).not.toContain('98765');
+    expect(redactSensitive('{"token":[]}')).toBe('{"token":[]}');
+    // An unterminated first array must not shield later credential arrays.
+    const prose = redactSensitive('"token": [oops "password": ["leakme"]');
+    expect(prose).not.toContain('leakme');
+  });
+
   it('stays linear on long quote-free output', () => {
     const noise = 'x'.repeat(1_000_000);
     expect(redactSensitive(noise)).toBe(noise);

@@ -2108,6 +2108,125 @@ describe('progressive discovery', () => {
     expect(snapshot.dmos.map((dmo) => dmo.apiName)).toEqual(dmoNames);
   });
 
+  it('drops a stale relationship page that lands after a scoped DMO restart', async () => {
+    const relationshipPath = buildDmoRelationshipsPath('Account_DMO__dlm', '65.0', 'default');
+    const baseCli = fakeCli({ [relationshipPath]: dmoRelationshipsJson });
+    let releaseRel!: () => void;
+    const relGate = new Promise<void>((resolve) => { releaseRel = resolve; });
+    let relCalls = 0;
+    const cli: RestClient = {
+      restGet: async (alias, path, options) => {
+        if (path === relationshipPath) {
+          relCalls += 1;
+          if (relCalls === 1) await relGate;
+        }
+        return baseCli.restGet(alias, path, options);
+      },
+    };
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    // Advance until the relationship lookup for Account_DMO is in flight.
+    let advancing: Promise<unknown> | undefined;
+    for (let attempt = 0; attempt < 50 && relCalls === 0; attempt += 1) {
+      advancing = advanceProgressiveDiscovery(state);
+      // Let this tick run until it blocks on the gated relationship page or
+      // settles; a blocked tick is the one we restart under.
+      const settled = await Promise.race([
+        advancing.then(() => true),
+        new Promise<false>((resolve) => { setTimeout(() => resolve(false), 25); }),
+      ]);
+      if (!settled) break;
+      advancing = undefined;
+    }
+    expect(relCalls).toBeGreaterThanOrEqual(1);
+    expect(advancing).toBeDefined();
+
+    restartProgressiveDiscovery(state, ['dmos'], 'restart-mid-relationship');
+    releaseRel();
+    await advancing;
+
+    // The stale page must not merge into the fresh pass: the fresh DMO
+    // family has no items yet, so no relationship edge may exist yet either.
+    expect(state.families.dmos.items).toEqual([]);
+    expect(progressiveSnapshot(state).relationships).toEqual([]);
+
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    expect(snapshot.dmos.map((dmo) => dmo.apiName)).toEqual(dmoNames);
+    expect(new Set(snapshot.relationships.map((edge) => edge.id)).size).toBe(snapshot.relationships.length);
+  });
+
+  it('does not duplicate streams when a scoped restart lands during enrichment', async () => {
+    const catalogPath = buildConnectorCatalogPath('65.0');
+    const baseCli = fakeCli();
+    let releaseCatalog!: () => void;
+    const catalogGate = new Promise<void>((resolve) => { releaseCatalog = resolve; });
+    let catalogCalls = 0;
+    const cli: RestClient = {
+      restGet: async (alias, path, options) => {
+        if (path === catalogPath) {
+          catalogCalls += 1;
+          if (catalogCalls === 1) await catalogGate;
+        }
+        return baseCli.restGet(alias, path, options);
+      },
+    };
+    const state = await initializeProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    let advancing: Promise<unknown> | undefined;
+    for (let attempt = 0; attempt < 50 && catalogCalls === 0; attempt += 1) {
+      advancing = advanceProgressiveDiscovery(state);
+      const settled = await Promise.race([
+        advancing.then(() => true),
+        new Promise<false>((resolve) => { setTimeout(() => resolve(false), 25); }),
+      ]);
+      if (!settled) break;
+      advancing = undefined;
+    }
+    expect(catalogCalls).toBeGreaterThanOrEqual(1);
+    expect(advancing).toBeDefined();
+
+    restartProgressiveDiscovery(state, ['data-streams'], 'restart-mid-enrichment');
+    releaseCatalog();
+    await advancing;
+    await drain(state);
+
+    const names = progressiveSnapshot(state).dataStreams.map((stream) => stream.apiName);
+    expect(names.length).toBeGreaterThan(0);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('reports an optional family whose every chain was skipped as partial, not not-started', async () => {
+    const badSpacePath = `${base}/data-spaces?limit=100`;
+    const cli = fakeCli({
+      [badSpacePath]: JSON.stringify({
+        records: [{ apiName: 'bad space', label: 'Bad Space', isDefault: true }],
+      }),
+    });
+    const state = await createProgressiveDiscovery({
+      cli,
+      alias: org.alias,
+      org,
+      retry,
+      apiVersionSelection: { mode: 'latest' },
+    });
+    await drain(state);
+    const snapshot = progressiveSnapshot(state);
+    const segments = snapshot.capabilities.find((capability) => capability.family === 'segments');
+    expect(snapshot.warnings.some((warning) => warning.code === 'OPTIONAL_TASK_SKIPPED')).toBe(true);
+    expect(segments?.status).toBe('partial');
+  });
+
   it('gives an expected-count replay its own page budget', async () => {
     // The server asks for limit=20 but answers 2 rows per page, so reaching
     // the reported total of 100 needs more pages than the first pass cap

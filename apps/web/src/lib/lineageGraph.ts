@@ -217,8 +217,12 @@ export function narrowLineageGraphByNamePattern(
     const forward = new Map<string, string[]>();
     const backward = new Map<string, string[]>();
     for (const edge of graph.edges) {
-      forward.set(edge.source, [...(forward.get(edge.source) ?? []), edge.target]);
-      backward.set(edge.target, [...(backward.get(edge.target) ?? []), edge.source]);
+      const out = forward.get(edge.source);
+      if (out) out.push(edge.target);
+      else forward.set(edge.source, [edge.target]);
+      const into = backward.get(edge.target);
+      if (into) into.push(edge.source);
+      else backward.set(edge.target, [edge.source]);
     }
     const walk = (adjacency: Map<string, string[]>): Set<string> => {
       const seen = new Set(matchedIds);

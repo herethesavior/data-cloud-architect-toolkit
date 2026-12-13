@@ -12,7 +12,10 @@ import { CliError, safeErrorMessage } from '@dcat/salesforce-cli';
  */
 export function clientAbortSignal(request: FastifyRequest, reply: FastifyReply): AbortSignal {
   const controller = new AbortController();
-  if (request.raw.aborted) controller.abort();
+  // A peer that disconnected during an earlier await has already fired the
+  // socket 'close' (a late listener would never run) and `raw.aborted` is
+  // false once the body was consumed; a destroyed socket is the tell.
+  if (request.raw.aborted || request.raw.socket?.destroyed) controller.abort();
   const socket = request.raw.socket;
   const onSocketClose = () => controller.abort();
   socket?.once('close', onSocketClose);

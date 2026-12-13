@@ -397,6 +397,9 @@ export function OrgConnections({
   const restoreOrg = (alias: string) => {
     onRestoreOrg(alias);
     setRemovalNotice(`${alias} is visible in DCAT again.`);
+    // The Restore button unmounts with its row; like removeOrg, land focus
+    // on the notice instead of dropping it to <body>.
+    focusById('org-removal-notice');
   };
   const instanceError = validateInstanceUrl(instanceUrl);
   const aliasError = aliasPattern.test(newAlias) ? null : 'Use letters, numbers, dots, dashes, underscores, or @.';

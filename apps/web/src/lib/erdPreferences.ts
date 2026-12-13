@@ -66,12 +66,22 @@ function readViewport(value: unknown): ErdViewport | null {
   return { x: finite(value.x, 0), y: finite(value.y, 0), zoom };
 }
 
+function getStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    // Blocked storage (sandboxed/opaque-origin iframe): the getter itself
+    // throws SecurityError, so even `typeof localStorage` is unsafe here.
+    return null;
+  }
+}
+
 /** Per-context layout and viewport preferences; all storage failures are non-fatal. */
 export function loadErdViewState(contextId: string): ErdViewState {
   const fallback = defaultErdViewState();
-  if (!contextId || typeof localStorage === 'undefined') return fallback;
+  if (!contextId) return fallback;
   try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${contextId}`);
+    const raw = getStorage()?.getItem(`${STORAGE_PREFIX}${contextId}`);
     if (!raw) return fallback;
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return fallback;
@@ -106,18 +116,18 @@ export function loadErdViewState(contextId: string): ErdViewState {
 }
 
 export function saveErdViewState(contextId: string, state: ErdViewState): void {
-  if (!contextId || typeof localStorage === 'undefined') return;
+  if (!contextId) return;
   try {
-    localStorage.setItem(`${STORAGE_PREFIX}${contextId}`, JSON.stringify(state));
+    getStorage()?.setItem(`${STORAGE_PREFIX}${contextId}`, JSON.stringify(state));
   } catch {
     // Locked-down storage must not break the canvas.
   }
 }
 
 export function clearErdViewState(contextId: string): void {
-  if (!contextId || typeof localStorage === 'undefined') return;
+  if (!contextId) return;
   try {
-    localStorage.removeItem(`${STORAGE_PREFIX}${contextId}`);
+    getStorage()?.removeItem(`${STORAGE_PREFIX}${contextId}`);
   } catch {
     // Nothing else to do.
   }

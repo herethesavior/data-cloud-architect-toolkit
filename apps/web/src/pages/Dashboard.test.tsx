@@ -38,6 +38,37 @@ function disabledInventory(): InventorySnapshot {
 }
 
 describe('Dashboard discovery health', () => {
+  it('renders quick links and flow chips as real links', async () => {
+    vi.spyOn(api, 'inventory').mockResolvedValue(structuredClone(demoInventory));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onNavigate = vi.fn();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <InventoryActionsProvider value={{
+          context,
+          mode: 'live',
+          orgList: { status: 'idle' },
+          onGoToOrgs: vi.fn(),
+          onToggleMode: vi.fn(),
+          isTogglingMode: false,
+          refreshInventory: vi.fn(),
+          cancelRefresh: vi.fn(),
+          isRefreshingInventory: false,
+          refreshError: '',
+        }}>
+          <Dashboard context={context} mode="live" onNavigate={onNavigate} />
+        </InventoryActionsProvider>
+      </QueryClientProvider>,
+    );
+
+    const quickLink = await screen.findByRole('link', { name: /DLO Explorer/ });
+    expect(quickLink).toHaveAttribute('href', '/dlos');
+    await userEvent.click(quickLink);
+    expect(onNavigate).toHaveBeenCalledWith('dlos');
+    // Flow-path chips are navigation too: anchors with hrefs, not buttons.
+    expect(screen.getByRole('link', { name: /Data Lake Objects:/ })).toHaveAttribute('href', '/dlos');
+  });
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -189,10 +220,10 @@ describe('Dashboard discovery health', () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByRole('button', { name: 'Data Lake Objects: 9' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Data Lake Objects: 9' })).toBeInTheDocument();
     expect(screen.queryByText('Inventory at a glance')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Data Lake Objects: 9' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Data Lake Objects: 9' }));
     expect(onNavigate).toHaveBeenCalledWith('dlos');
 
     const segments = screen.getByRole('link', { name: 'Segments: 3' });

@@ -66,6 +66,26 @@ describe('DataDictionary Data Space filter', () => {
     expect(within(table).getAllByText(defaultObject.objectApiName).length).toBeGreaterThan(0);
   });
 
+  it('sorts rows without a data space last like every other explorer', async () => {
+    const inventory = structuredClone(demoInventory);
+    inventory.dlos[0]!.dataSpace = null;
+    renderDictionary(inventory);
+
+    const table = await screen.findByRole('table', { name: 'Data dictionary fields' });
+    const spaceHeader = within(table).getByRole('columnheader', { name: 'Data space' });
+    fireEvent.click(within(spaceHeader).getByRole('button'));
+
+    const rows = within(table).getAllByRole('row').slice(1);
+    // Column 6 is Data space (Object, Type, Field, Label, Data type, Key, …).
+    const spaceValues = rows.map((row) => within(row).getAllByRole('cell')[6]?.textContent);
+    const spacelessIndex = spaceValues.indexOf('—');
+    expect(spacelessIndex).toBeGreaterThan(-1);
+    // Ascending must not strand spaceless rows first ('—' < letters): every
+    // spaceless row sorts after the last spaced row.
+    const lastSpacedIndex = spaceValues.reduce((last, value, index) => (value !== '—' ? index : last), -1);
+    expect(spacelessIndex).toBeGreaterThan(lastSpacedIndex);
+  });
+
   it('combines with the object-type filter and clears everything from the empty state', async () => {
     const inventory = structuredClone(demoInventory);
     const rows = buildDictionaryRows(inventory);

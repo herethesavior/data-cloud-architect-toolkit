@@ -2630,14 +2630,14 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByRole('heading', { name: 'Quick answers' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Start here' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('What do I need to get started?')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open Data Lineage Explorer' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Data Lineage Explorer' })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Connect & refresh' }).click();
   await expect(page.getByText('Forbidden')).toBeVisible();
 
   await page.getByRole('tab', { name: 'Explore & trace' }).click();
   await expect(page.getByText('Named in metadata')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open' }).first()).toBeVisible();
 
   await page.getByRole('tab', { name: 'Glossary' }).click();
   await expect(page.getByText('Data Lake Object (DLO)')).toBeVisible();
@@ -2658,7 +2658,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('Ryan Joshua Dela Cruz')).toBeVisible();
   await expect(page.getByText('Technical Architect at Salesforce')).toBeVisible();
   await expect(page.getByText(/Created in a personal capacity/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Read the product story' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Read the product story' })).toBeVisible();
   await expect(page.getByText(/local-first, read-only workbench designed/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Open GitHub Issues \(opens in a new tab\)/ })).toHaveAttribute(
     'href',

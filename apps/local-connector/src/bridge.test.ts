@@ -1049,6 +1049,35 @@ describe('runBridge', () => {
     expect(logger).toHaveBeenCalledWith(expect.stringContaining('cli.status skipped request=task-1 reason=cancelled'));
   });
 
+  it('does not execute a task when the cancelled check reports the pairing is revoked', async () => {
+    const onUpdate = vi.fn(async () => ({ result: { updated: true, restarting: true }, complete: vi.fn() }));
+    const http: RelayHttp = {
+      async post<T>(path: string): Promise<T> {
+        if (path === '/api/relay/poll') return { status: 'ok', tasks: [task({ operation: 'bridge.update' })] } as T;
+        if (path === '/api/relay/cancelled') {
+          throw new RelayAuthError('The site reset this bridge pairing. Run setup again.');
+        }
+        throw new Error(`Unexpected relay path: ${path}`);
+      },
+    };
+    const logger = vi.fn();
+
+    await runBridge({
+      relayUrl: 'https://dcat.example',
+      token: 'agent-token',
+      state: createState(),
+      http,
+      pollIntervalMs: 1,
+      logger,
+      onUpdate,
+    });
+
+    // A revoked pairing must not run local side effects (here: npm install
+    // via the update handoff) just because the pre-execution check failed.
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(logger).toHaveBeenCalledWith(expect.stringContaining('stopping'));
+  });
+
   it('stops polling when the relay reports an unpaired bridge', async () => {
     const controller = new AbortController();
     let calls = 0;

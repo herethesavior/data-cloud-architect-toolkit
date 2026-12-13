@@ -29,6 +29,26 @@ export const MAX_RELAY_RESPONSE_BYTES = 5 * 1024 * 1024;
  * of time between the bridge responding and the browser acknowledging the
  * last chunk must not turn a fully stored result into an expiry. */
 export const CHUNK_DELIVERY_GRACE_MS = 120_000;
+/** A claimed task whose poll response never reached the bridge is redelivered after this age (read-only ops only). */
+export const STALE_CLAIM_REDELIVER_MS = 30_000;
+/**
+ * Only pure reads may be redelivered after a lost claim response. Everything
+ * else (org.connect, bridge.update, inventory.start, mode.set,
+ * compatibility.set) has local side effects a blind re-execution could
+ * duplicate or undo; those expire and the caller retries explicitly.
+ */
+const RECLAIMABLE_OPERATIONS: ReadonlySet<string> = new Set([
+  'cli.status', 'org.list', 'inventory.status', 'transform.get',
+]);
+/**
+ * Completed-result dedupe is only safe for operations a client creates
+ * once and retries on a lost response — never for polled operations like
+ * inventory.status, where an identical re-queue is the next legitimate
+ * poll and deduping would freeze progress for the whole window.
+ */
+const COMPLETED_DEDUPE_OPERATIONS: ReadonlySet<string> = new Set(['org.connect', 'bridge.update']);
+/** An identical operation re-queued this soon after completion returns the completed result instead of re-executing. */
+const COMPLETED_REQUEUE_DEDUPE_MS = 30_000;
 
 export interface SqlResultLike {
   toArray(): Array<Record<string, unknown>>;
@@ -103,8 +123,14 @@ export function boundCli(cli: CliStatus): CliStatus {
 }
 
 export function boundCompatibility(compatibility: ApiVersionStatus): ApiVersionStatus {
+  const boundText = (value: string | null | undefined): string | null | undefined =>
+    value === null || value === undefined ? value : sanitizeExternalText(value).slice(0, 64);
   return {
     ...compatibility,
+    used: boundText(compatibility.used),
+    latest: boundText(compatibility.latest),
+    recommended: sanitizeExternalText(compatibility.recommended).slice(0, 64),
+    verifiedAt: boundText(compatibility.verifiedAt),
     supported: compatibility.supported.slice(0, 128).map((version) => version.slice(0, 64)),
   };
 }
@@ -520,13 +546,36 @@ export class RelayDurableObjectCore {
 
   private claimPending(now: number): RelayTask | null {
     const request = this.readRequest();
-    if (!request || this.requestState(request, now).status !== 'pending') return null;
-    this.sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', now);
-    return {
-      id: request.id,
-      operation: request.operation,
-      createdAt: new Date(request.createdAt).toISOString(),
-    };
+    if (!request) return null;
+    const status = this.requestState(request, now).status;
+    if (status === 'pending') {
+      this.sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', now);
+      return {
+        id: request.id,
+        operation: request.operation,
+        createdAt: new Date(request.createdAt).toISOString(),
+      };
+    }
+    // Lost claim response: the bridge repolls (it cannot be executing this
+    // task, or it would not be polling), yet the slot stays 'running' until
+    // expiry while probes report working:true. Redeliver a stale claim --
+    // but only for read-only operations: re-executing org.connect or
+    // bridge.update duplicate local side effects, so those expire instead.
+    if (status === 'running'
+      && request.claimedAt !== null
+      && now - request.claimedAt > STALE_CLAIM_REDELIVER_MS
+      && !request.response
+      && this.pendingChunkCount() === 0
+      && this.getMeta('canceled_request_id') !== request.id
+      && RECLAIMABLE_OPERATIONS.has(request.operation.operation)) {
+      this.sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', now);
+      return {
+        id: request.id,
+        operation: request.operation,
+        createdAt: new Date(request.createdAt).toISOString(),
+      };
+    }
+    return null;
   }
 
   async init(body: Record<string, unknown>): Promise<Response> {
@@ -658,6 +707,13 @@ export class RelayDurableObjectCore {
     // delivery, not new work: resetting chunk_count/chunk_index here would
     // restart delivery the browser is already acknowledging through.
     if (this.getMetaNumber('chunk_count') !== null) return json({ ok: true });
+    // A first response landing long after the deadline (past the
+    // chunk-delivery grace) must not resurrect an expired request as
+    // completed; the browser has already reported the timeout. Duplicate
+    // acknowledges above stay ok even inside the grace window.
+    if (Date.now() > request.expiresAt + CHUNK_DELIVERY_GRACE_MS) {
+      return error('RELAY_TIMEOUT', 'The bridge answered after the request deadline.', 410);
+    }
     const bytes = new TextEncoder().encode(JSON.stringify(response.data)).byteLength;
     if (bytes > MAX_RELAY_RESPONSE_BYTES && response.data.ok) {
       // Inventories are safe to split by row. Keeping every chunk under the cap
@@ -723,6 +779,20 @@ export class RelayDurableObjectCore {
         || this.chunkEffectiveExpiry(active) <= now;
       if (canceledWhileClaimed && !canceledTaskFinished && operation.data.operation !== 'mode.set') {
         return error('BRIDGE_BUSY', `A ${active.operation.operation} request is still running. Wait for it to finish.`, 409);
+      }
+      // Identical re-queue right after a successful completion (the
+      // client's create-response was lost and it retries): hand back the
+      // completed id instead of executing twice and orphaning the result.
+      // Chunked completions keep their existing path: the browser merges
+      // them through running polls, so only plain completions dedupe here.
+      if (active.response?.ok
+        && COMPLETED_DEDUPE_OPERATIONS.has(operation.data.operation)
+        && active.respondedAt !== null
+        && now - active.respondedAt <= COMPLETED_REQUEUE_DEDUPE_MS
+        && this.getMetaNumber('chunked_completed_count') === null
+        && this.getMeta('canceled_request_id') !== active.id
+        && JSON.stringify(active.operation) === JSON.stringify(operation.data)) {
+        return json({ id: active.id, status: 'completed' });
       }
       const state = this.requestState(active, now);
       if (state.status === 'pending' || state.status === 'running') {
@@ -837,7 +907,10 @@ export class RelayDurableObjectCore {
     }
     // The caller's timestamp predates the long poll; use the current time so a
     // request that expired while the browser was waiting is reported as expired.
-    const chunk = this.nextChunkState(after, Date.now(), ack);
+    // The ack was already applied (or could not apply) before the wait, and
+    // chunks stored during the wait start at index 0: re-applying the ack
+    // here would advance past a chunk this poll never delivered.
+    const chunk = this.nextChunkState(after, Date.now(), null);
     if (chunk) return json(chunk);
     return json(this.requestState(after, Date.now()));
   }

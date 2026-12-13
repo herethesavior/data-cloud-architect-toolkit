@@ -108,7 +108,13 @@ export async function fetchCollection(
   extraEnvelopeKeys: readonly string[] = [],
   maxOutputBytes?: number,
   signal?: AbortSignal,
+  hardPageCap = false,
 ): Promise<FetchedCollection> {
+  // Hard-cap callers (transform run history) get exactly maxPages: the
+  // effective cap is a floor scaled to the reported total, which would
+  // walk hundreds of pages for a large reported total.
+  const pageCap = (total: number | null, pageSize: number | null): number =>
+    hardPageCap ? maxPages : effectiveMaxPages(maxPages, total, pageSize);
   const entries: unknown[] = [];
   const warnings: string[] = [];
   const seen = new Set<string>();
@@ -131,7 +137,7 @@ export async function fetchCollection(
 
   for (;;) {
     const currentPageSize = pageSizeParamForPath(requestPath)?.value ?? offsetPageSize ?? null;
-    if (pages >= effectiveMaxPages(maxPages, knownTotal, currentPageSize)) break;
+    if (pages >= pageCap(knownTotal, currentPageSize)) break;
 
     let raw: string;
     try {
@@ -225,7 +231,7 @@ export async function fetchCollection(
       warnings.push('The response reported more results but did not include a usable continuation cursor.');
       break;
     }
-    const cap = effectiveMaxPages(maxPages, knownTotal, currentPageSize);
+    const cap = pageCap(knownTotal, currentPageSize);
     if (pages >= cap) {
       warnings.push(`Pagination stopped after ${cap} page(s); results may be incomplete.`);
       break;

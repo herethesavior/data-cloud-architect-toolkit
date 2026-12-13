@@ -214,7 +214,6 @@ export async function main(argv: readonly string[] = process.argv.slice(2), sign
     const relayUrl = normalizeRelayUrl(relay);
     const pairingCode = validatePairingCode(code);
     await withBridgeLock(async () => {
-      state.cliStatus = await ensureSalesforceCli({ logger: installerLogger.info, signal });
       bridgeLogger.info('pairing with the site', { relay: relayUrl });
       await runBridge({
         relayUrl,
@@ -224,7 +223,22 @@ export async function main(argv: readonly string[] = process.argv.slice(2), sign
         logger: sink,
         logLevel,
         color,
-        onPaired: (token) => saveStored({ relayUrl, token, version: config.version }),
+        // Redeem the one-time pairing code (and persist the token) BEFORE
+        // the potentially slow first-time Salesforce CLI install: inside
+        // runBridge, onPaired runs right after pairing and before the loop.
+        // If the install then fails, `start` reconnects with the saved
+        // pairing instead of losing the code to expiry mid-install.
+        onPaired: async (token) => {
+          await saveStored({ relayUrl, token, version: config.version });
+          try {
+            state.cliStatus = await ensureSalesforceCli({ logger: installerLogger.info, signal });
+          } catch (error) {
+            // The pairing is already redeemed and persisted above: say so,
+            // because re-running setup with the same code will now fail.
+            bridgeLogger.error('pairing saved, but Salesforce CLI could not be installed. Run `npx -y @dcat-toolkit/bridge@latest start` again to retry the install.');
+            throw error;
+          }
+        },
         onUpdate,
       });
     });

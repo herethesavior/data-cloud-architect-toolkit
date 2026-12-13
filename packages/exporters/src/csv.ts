@@ -22,9 +22,14 @@ function csvCell(value: string | number | boolean | null | undefined): string {
   // Leading whitespace/control characters are stripped by spreadsheet apps
   // before formula detection, so the check looks at the first significant
   // character, not character 0.
-  const firstSignificant = text.replace(/^[\s\ufeff]+/u, '');
+  // JS \s misses C0 controls (e.g. \u0001, \u0085) and format characters
+  // (zero-width, directional overrides) that spreadsheet apps also skip
+  // before formula detection, so the strip set must cover them explicitly.
+  const firstSignificant = text.replace(/^[\s\u0000-\u001F\u007F\u0085\u200B-\u200F\u202A-\u202E\uFEFF]+/u, '');
   const safe = typeof value === 'string' && /^[=+\-@|%]/.test(firstSignificant) ? `'${text}` : text;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  // Quote on tab/semicolon too: semicolon-locale imports split on ';',
+  // which would turn the tail of an unquoted cell into a new formula cell.
+  return /[",;\t\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 export type CsvCell = string | number | boolean | null | undefined;
