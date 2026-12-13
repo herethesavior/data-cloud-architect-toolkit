@@ -548,6 +548,10 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
   const [lastTabByGroup, setLastTabByGroup] = useState<Partial<Record<string, AudiencesTabId>>>({});
   const focusHandledRef = useRef(onFocusHandled);
   focusHandledRef.current = onFocusHandled;
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const selectedByTabRef = useRef(selectedByTab);
+  selectedByTabRef.current = selectedByTab;
   // Progressive snapshots re-run the focus effect with the same focus object
   // until the App clears it; handle each target once so the tab remount and
   // URL writes below happen exactly once per link.
@@ -555,11 +559,22 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
 
   useEffect(() => {
     const syncTab = () => {
-      setActiveTab(tabFromUrl());
+      const next = tabFromUrl();
+      // Same-tab history entries (skip-link hash noise) are not navigation:
+      // leave the tab and any open drawer exactly as they are.
+      if (next === activeTabRef.current) return;
+      setActiveTab(next);
       // History navigation is explicit: a drawer left open on another tab
       // must not remount (and steal focus to its Close button) when Back or
-      // Forward returns to that tab.
+      // Forward returns to that tab. Closing it unmounts the focused Close
+      // button, so rescue focus to the page main region once unmounts land.
+      if (Object.keys(selectedByTabRef.current).length === 0) return;
       setSelectedByTab({});
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) {
+          document.getElementById('main-content')?.focus({ preventScroll: true });
+        }
+      });
     };
     window.addEventListener('popstate', syncTab);
     return () => window.removeEventListener('popstate', syncTab);

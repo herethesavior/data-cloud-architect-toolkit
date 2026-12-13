@@ -63,6 +63,12 @@ describe('redactSensitive', () => {
     expect(() => JSON.parse(nested)).not.toThrow();
     // Non-sensitive numeric/array values stay intact.
     expect(redactSensitive('{"tokenCount":5,"ids":[1,2]}')).toBe('{"tokenCount":5,"ids":[1,2]}');
+    // Keys ending in an id/key tail redact too; empty arrays stay empty.
+    expect(redactSensitive('{"token_id":98765}')).not.toContain('98765');
+    expect(redactSensitive('{"token":[]}')).toBe('{"token":[]}');
+    // An unterminated first array must not shield later credential arrays.
+    const prose = redactSensitive('"token": [oops "password": ["leakme"]');
+    expect(prose).not.toContain('leakme');
   });
 
   it('stays linear on long quote-free output', () => {

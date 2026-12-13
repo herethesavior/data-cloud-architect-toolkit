@@ -2647,6 +2647,27 @@ describe('relay slot lifecycle', () => {
     expect(second.tasks).toEqual([]);
   });
 
+  it('never redelivers a claimed inventory.start', async () => {
+    const sql = new FakeSqlStorage();
+    const core = new RelayDurableObjectCore(sql);
+    const now = Date.now();
+    await initCore(core);
+    await queue(core, {
+      operation: { operation: 'inventory.start', alias: 'demo-uat' },
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 300_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', Date.now() - 31_000);
+    const second = await (await postToRelay(core, '/poll', { agentToken, cli, wait: false })).json() as {
+      tasks: Array<{ id: string }>;
+    };
+    // Re-executing a start whose respond was lost would stop/restart the
+    // discovery session the first execution began; starts expire instead.
+    expect(second.tasks).toEqual([]);
+  });
+
   it('does not skip chunk 0 when an ack-carrying poll is held across the respond', async () => {
     const core = new RelayDurableObjectCore(new FakeSqlStorage());
     const now = Date.now();
@@ -2680,7 +2701,7 @@ describe('relay slot lifecycle', () => {
     const now = Date.now();
     await initCore(core);
     await queue(core, {
-      operation: { operation: 'org.list' },
+      operation: { operation: 'org.connect', alias: 'demo-uat' },
       requestId: 'request-1',
       createdAt: now,
       expiresAt: now + 60_000,
@@ -2688,18 +2709,46 @@ describe('relay slot lifecycle', () => {
     await postToRelay(core, '/poll', { agentToken, cli, wait: false });
     await postToRelay(core, '/respond', {
       agentToken,
-      response: { id: 'request-1', ok: true, result: [{ alias: 'prod-org' }] },
+      response: { id: 'request-1', ok: true, result: { alias: 'demo-uat', connected: true } },
     });
     // The client's create-response was lost and it queues the identical
     // operation again. Getting the completed id back avoids a second
     // execution (and orphaning the first result).
     const retry = await queue(core, {
-      operation: { operation: 'org.list' },
+      operation: { operation: 'org.connect', alias: 'demo-uat' },
       requestId: 'request-2',
       createdAt: now,
       expiresAt: now + 60_000,
     });
     expect(await retry.json()).toMatchObject({ id: 'request-1', status: 'completed' });
+  });
+
+  it('never dedupes polled operations like inventory.status', async () => {
+    const core = new RelayDurableObjectCore(new FakeSqlStorage());
+    const now = Date.now();
+    await initCore(core);
+    const statusOp = { operation: 'inventory.status', alias: 'demo-uat', sessionId: 'session-1' };
+    await queue(core, {
+      operation: statusOp,
+      requestId: 'request-1',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    await postToRelay(core, '/poll', { agentToken, cli, wait: false });
+    await postToRelay(core, '/respond', {
+      agentToken,
+      response: { id: 'request-1', ok: true, result: { state: 'running' } },
+    });
+    // The browser polls inventory.status every 750ms with an identical
+    // operation. Deduping completions here would freeze progress for the
+    // whole dedupe window; each poll must execute fresh.
+    const next = await queue(core, {
+      operation: statusOp,
+      requestId: 'request-2',
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    expect(await next.json()).toMatchObject({ id: 'request-2', status: 'pending' });
   });
 
   it('rejects a respond that arrives long after the request deadline', async () => {

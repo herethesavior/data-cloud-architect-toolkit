@@ -273,6 +273,23 @@ describe('@dcat-toolkit/bridge CLI', () => {
     expect(order).toEqual(['pair', 'ensure']);
   });
 
+  it('keeps the saved pairing when the post-pairing CLI install fails', async () => {
+    vi.mocked(ensureSalesforceCli).mockImplementationOnce(async () => {
+      throw new Error('npm install failed. fake');
+    });
+
+    await expect(main(['setup', '--relay', 'https://dcat.example', '--code', 'PAIR12345678']))
+      .rejects.toThrow('npm install failed');
+
+    // The token was persisted before the install ran, so `start` can
+    // reconnect and retry the install without a fresh pairing code.
+    expect(fs.writeFile).toHaveBeenCalledWith(
+      expect.stringContaining('bridge.json.tmp-'),
+      expect.stringContaining('agent-token-1234567890'),
+      { mode: 0o600 },
+    );
+  });
+
   it('reuses the CLI check from setup and forwards the requested log level', async () => {
     await main(['setup', '--relay', 'https://dcat.example', '--code', 'PAIR12345678', '--verbose']);
 

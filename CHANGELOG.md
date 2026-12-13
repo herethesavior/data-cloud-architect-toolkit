@@ -107,8 +107,9 @@ by release train rather than by individual unpublished versions.
   tasks instead of wedging the slot, a delayed second pairing redemption
   can no longer mint a second agent token, a revoked pairing no longer
   executes tasks (including bridge self-update) when the cancelled check
-  reports the revocation, held ack polls cannot skip chunk 0, identical
-  re-queues after completion return the completed result, anonymous
+  reports the revocation, held ack polls cannot skip chunk 0,
+  lost-create retries of org.connect/bridge.update return the completed
+  result instead of re-executing (polled operations never dedupe), anonymous
   session bootstraps and no-op mode/unpair calls cost zero KV writes,
   transient relay failures report retryable instead of resetting a live
   pairing, unpair revokes pairings that land during it, compatibility

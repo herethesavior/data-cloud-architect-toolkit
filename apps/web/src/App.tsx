@@ -642,7 +642,16 @@ export function App() {
       // pageRef already equal, so this never steals focus on load.)
       if (changedPage) {
         window.scrollTo(0, 0);
-        document.getElementById('main-content')?.focus({ preventScroll: true });
+        // ...unless focus is inside a still-open AppShell modal (command
+        // palette, mobile nav): moving it to <main> would strand the user
+        // behind the modal with nowhere to type. Those surfaces persist
+        // across pages and keep their own focus trap.
+        const active = document.activeElement;
+        const mainContent = document.getElementById('main-content');
+        if (!active || active === document.body
+          || (active instanceof HTMLElement && mainContent?.contains(active))) {
+          mainContent?.focus({ preventScroll: true });
+        }
       }
       const needsCanonicalUrl =
         window.location.pathname !== pagePath(nextPage) || (Boolean(hash) && isLegacyPageHash(hash));

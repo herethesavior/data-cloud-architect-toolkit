@@ -24,6 +24,15 @@ describe('API version resolution', () => {
     await expect(resolveApiVersion(cancelled, { mode: 'specific', version: '65.0' })).rejects.toThrow(/cancelled/);
     await expect(resolveApiVersion(cancelled)).rejects.toThrow(/cancelled/);
     await expect(resolveApiVersion(cancelled, { mode: 'latest' })).rejects.toThrow(/cancelled/);
+    // Any error shape propagates once the caller's signal has aborted.
+    const controller = new AbortController();
+    controller.abort();
+    await expect(resolveApiVersion(
+      async () => { throw new Error('socket hang up'); },
+      { mode: 'specific', version: '65.0' },
+      undefined,
+      controller.signal,
+    )).rejects.toThrow(/socket hang up/);
   });
 
   it('follows the highest org version in latest mode', async () => {

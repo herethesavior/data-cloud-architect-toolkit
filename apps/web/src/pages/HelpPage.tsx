@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Panel, SearchField, Tabs } from '../components/ui/index.ts';
+import { Badge, Panel, SearchField, Tabs } from '../components/ui/index.ts';
 import type { BadgeTone } from '../components/ui/index.ts';
 import { navigateFromLink } from '../components/AppShell.tsx';
 import { Icon } from '../components/Icon.tsx';

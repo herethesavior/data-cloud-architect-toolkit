@@ -173,6 +173,20 @@ describe('SalesforceCliAdapter', () => {
     await expect(adapter.loginOrg('demo-uat')).rejects.toThrow(/login was cancelled/);
   });
 
+  it('forwards the caller signal to the pre-login baseline listing', async () => {
+    const seenOptions: Array<RunOptions | undefined> = [];
+    const runner: ProcessRunner = {
+      run: vi.fn(async (args: readonly string[], options?: RunOptions) => {
+        if (args[0] === 'org' && args[1] === 'list') seenOptions.push(options);
+        return { stdout: orgListJson, stderr: '', exitCode: 0 };
+      }),
+    };
+    const adapter = new SalesforceCliAdapter(runner);
+    const controller = new AbortController();
+    await adapter.loginOrg('demo-uat', undefined, undefined, { signal: controller.signal });
+    expect(seenOptions[0]?.signal).toBe(controller.signal);
+  });
+
   it('ignores update and beta notices on a successful REST command', async () => {
     const runner = fakeRunner({
       run: vi.fn(async () => ({ stdout: orgListJson, stderr: cliNotices, exitCode: 0 })),

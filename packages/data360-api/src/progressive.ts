@@ -2268,6 +2268,7 @@ export async function initializeProgressiveDiscovery(
     () => options.cli.restGet(options.alias, versionsPath, { signal: options.signal }),
     options.apiVersionSelection,
     options.onApiVersionResolved,
+    options.signal,
   );
   const described = describeApiVersionResult(resolved);
   if (!resolved.apiVersion) {

@@ -230,7 +230,14 @@ export async function main(argv: readonly string[] = process.argv.slice(2), sign
         // pairing instead of losing the code to expiry mid-install.
         onPaired: async (token) => {
           await saveStored({ relayUrl, token, version: config.version });
-          state.cliStatus = await ensureSalesforceCli({ logger: installerLogger.info, signal });
+          try {
+            state.cliStatus = await ensureSalesforceCli({ logger: installerLogger.info, signal });
+          } catch (error) {
+            // The pairing is already redeemed and persisted above: say so,
+            // because re-running setup with the same code will now fail.
+            bridgeLogger.error('pairing saved, but Salesforce CLI could not be installed. Run `npx -y @dcat-toolkit/bridge@latest start` again to retry the install.');
+            throw error;
+          }
         },
         onUpdate,
       });

@@ -31,8 +31,22 @@ export const MAX_RELAY_RESPONSE_BYTES = 5 * 1024 * 1024;
 export const CHUNK_DELIVERY_GRACE_MS = 120_000;
 /** A claimed task whose poll response never reached the bridge is redelivered after this age (read-only ops only). */
 export const STALE_CLAIM_REDELIVER_MS = 30_000;
-/** Operations whose execution has local side effects and must never be redelivered automatically. */
-const SIDE_EFFECTING_OPERATIONS: ReadonlySet<string> = new Set(['org.connect', 'bridge.update']);
+/**
+ * Only pure reads may be redelivered after a lost claim response. Everything
+ * else (org.connect, bridge.update, inventory.start, mode.set,
+ * compatibility.set) has local side effects a blind re-execution could
+ * duplicate or undo; those expire and the caller retries explicitly.
+ */
+const RECLAIMABLE_OPERATIONS: ReadonlySet<string> = new Set([
+  'cli.status', 'org.list', 'inventory.status', 'transform.get',
+]);
+/**
+ * Completed-result dedupe is only safe for operations a client creates
+ * once and retries on a lost response — never for polled operations like
+ * inventory.status, where an identical re-queue is the next legitimate
+ * poll and deduping would freeze progress for the whole window.
+ */
+const COMPLETED_DEDUPE_OPERATIONS: ReadonlySet<string> = new Set(['org.connect', 'bridge.update']);
 /** An identical operation re-queued this soon after completion returns the completed result instead of re-executing. */
 const COMPLETED_REQUEUE_DEDUPE_MS = 30_000;
 
@@ -553,7 +567,7 @@ export class RelayDurableObjectCore {
       && !request.response
       && this.pendingChunkCount() === 0
       && this.getMeta('canceled_request_id') !== request.id
-      && !SIDE_EFFECTING_OPERATIONS.has(request.operation.operation)) {
+      && RECLAIMABLE_OPERATIONS.has(request.operation.operation)) {
       this.sql.exec('UPDATE current_request SET claimed_at = ? WHERE slot = 1', now);
       return {
         id: request.id,
@@ -688,17 +702,18 @@ export class RelayDurableObjectCore {
     if (!request || request.id !== response.data.id) {
       return error('NOT_FOUND', 'The bridge response does not match a pending request.', 404);
     }
-    // A response landing long after the deadline (past the chunk-delivery
-    // grace) must not resurrect an expired request as completed; the
-    // browser has already reported the timeout.
-    if (!request.response && Date.now() > request.expiresAt + CHUNK_DELIVERY_GRACE_MS) {
-      return error('RELAY_TIMEOUT', 'The bridge answered after the request deadline.', 410);
-    }
     if (request.response) return json({ ok: true });
     // A retried respond for an already-chunked result is a duplicate
     // delivery, not new work: resetting chunk_count/chunk_index here would
     // restart delivery the browser is already acknowledging through.
     if (this.getMetaNumber('chunk_count') !== null) return json({ ok: true });
+    // A first response landing long after the deadline (past the
+    // chunk-delivery grace) must not resurrect an expired request as
+    // completed; the browser has already reported the timeout. Duplicate
+    // acknowledges above stay ok even inside the grace window.
+    if (Date.now() > request.expiresAt + CHUNK_DELIVERY_GRACE_MS) {
+      return error('RELAY_TIMEOUT', 'The bridge answered after the request deadline.', 410);
+    }
     const bytes = new TextEncoder().encode(JSON.stringify(response.data)).byteLength;
     if (bytes > MAX_RELAY_RESPONSE_BYTES && response.data.ok) {
       // Inventories are safe to split by row. Keeping every chunk under the cap
@@ -771,6 +786,7 @@ export class RelayDurableObjectCore {
       // Chunked completions keep their existing path: the browser merges
       // them through running polls, so only plain completions dedupe here.
       if (active.response?.ok
+        && COMPLETED_DEDUPE_OPERATIONS.has(operation.data.operation)
         && active.respondedAt !== null
         && now - active.respondedAt <= COMPLETED_REQUEUE_DEDUPE_MS
         && this.getMetaNumber('chunked_completed_count') === null

@@ -105,6 +105,7 @@ export async function resolveApiVersion(
   restGet: () => Promise<string>,
   input?: ApiVersionSelection,
   onResolved?: (result: ResolvedApiVersion) => void,
+  signal?: AbortSignal,
 ): Promise<ResolvedApiVersion> {
   const selection = normalizeApiVersionSelection(input ?? DEFAULT_API_VERSION_SELECTION);
   let probe: ApiVersionProbe;
@@ -121,8 +122,10 @@ export async function resolveApiVersion(
   } catch (error) {
     // Caller cancellation is not a probe failure: swallowing it would let
     // pinned modes resolve (and stamp compatibility state) for a start
-    // that was aborted. Propagate it untouched.
-    if (error instanceof CliError && error.code === 'TIMEOUT' && /cancelled/i.test(error.message)) {
+    // that was aborted. Propagate it untouched — detected via the caller's
+    // signal when available, else via the runner's cancellation error.
+    if (signal?.aborted
+      || (error instanceof CliError && error.code === 'TIMEOUT' && /cancelled/i.test(error.message))) {
       throw error;
     }
     const message = safeErrorMessage(error);

@@ -177,10 +177,11 @@ export class SalesforceCliAdapter {
   }
 
   /** Fast local-only listing; no network status check, so it can poll during login. */
-  async listOrgsLocal(options: { queue?: boolean } = {}): Promise<OrgSummary[]> {
+  async listOrgsLocal(options: { queue?: boolean; signal?: AbortSignal } = {}): Promise<OrgSummary[]> {
     const result = await this.run(['org', 'list', '--skip-connection-status', '--json'], {
       timeoutMs: LOCAL_ORG_TIMEOUT_MS,
       queue: options.queue,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     return parseOrgList(result.stdout);
   }
@@ -250,7 +251,10 @@ export class SalesforceCliAdapter {
     const args = ['org', 'login', 'web', '--alias', safeAlias, '--set-default'];
     if (safeInstanceUrl) args.push('--instance-url', safeInstanceUrl);
     if (browser) args.push('--browser', browser);
-    const baseline = await this.listOrgsLocal().catch(() => []);
+    // Baseline carries the caller signal: queued behind other exclusive
+    // work, a disconnect must cancel the wait instead of running the
+    // login flow for a client that is already gone.
+    const baseline = await this.listOrgsLocal({ signal: options.signal }).catch(() => []);
 
     // A hidden child window stops the CLI's `open` call from raising the login
     // browser on Windows, so this is the one command that keeps its console.

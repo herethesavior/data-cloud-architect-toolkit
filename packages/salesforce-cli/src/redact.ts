@@ -3,8 +3,9 @@ const REDACTED = '[REDACTED]';
 const credentialKey = String.raw`(?:access[_-]?token|refresh[_-]?token|auth[_-]?token|sfdx[_-]?auth[_-]?url|auth[_-]?url|password|client[_-]?secret|api[_-]?key|id[_-]?token|session[_-]?id|token|private[_-]?key|jwt|secret)`;
 const sensitiveJsonValue = new RegExp(`("[\\w.\\-]*?(?:${credentialKey})[\\w.\\-]*"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"`, 'gi');
 // Numeric credential scalars ({"token":123456}): the key must END at the
-// credential segment so lookalikes like "tokenCount":5 stay intact.
-const sensitiveJsonNumber = new RegExp(`("[\\w.\\-]*?(?:${credentialKey})"\\s*:\\s*)-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?`, 'gi');
+// credential segment (allowing an id/key tail like token_id) so lookalikes
+// like "tokenCount":5 stay intact.
+const sensitiveJsonNumber = new RegExp(`("[\\w.\\-]*?(?:${credentialKey})(?:[_\\-]?id|[_\\-]?key)?"\\s*:\\s*)-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?`, 'gi');
 const sensitiveJsonArrayStart = new RegExp(`"[\\w.\\-]*?(?:${credentialKey})[\\w.\\-]*"\\s*:\\s*\\[`, 'gi');
 
 /**
@@ -39,8 +40,13 @@ function redactSensitiveArrays(text: string): string {
         if (depth === 0) { end = index; break; }
       }
     }
-    if (end === -1) break;
-    result += `${text.slice(cursor, bracketAt)}["${REDACTED}"]`;
+    if (end === -1) {
+      // Unterminated array (truncated/prose text): leave it untouched but
+      // keep scanning — later credential arrays must still be redacted.
+      sensitiveJsonArrayStart.lastIndex = bracketAt + 1;
+      continue;
+    }
+    result += `${text.slice(cursor, bracketAt)}${end === bracketAt + 1 ? '[]' : `["${REDACTED}"]`}`;
     cursor = end + 1;
     sensitiveJsonArrayStart.lastIndex = end + 1;
   }

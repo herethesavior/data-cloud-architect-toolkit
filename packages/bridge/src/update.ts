@@ -205,7 +205,12 @@ export async function prepareBridgeUpdate(options: UpdateOptions = {}): Promise<
         });
       }, readyTimeoutMs);
       child.once('spawn', () => {
-        if (settled) return;
+        if (settled) {
+          // Settled before spawn (abort/deadline): never let the detached
+          // replacement hold this process's event loop open.
+          child.unref();
+          return;
+        }
         child.unref();
         logger(`Bridge update ${version} installed. Starting the replacement bridge.`);
         pollTimer = setInterval(() => {
