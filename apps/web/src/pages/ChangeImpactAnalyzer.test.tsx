@@ -451,6 +451,14 @@ describe('ChangeImpactAnalyzer', () => {
     expect(window.location.search).not.toContain('space=');
   });
 
+  it('shows the Data Space scope control before any target is selected', async () => {
+    renderAnalyzer();
+    expect(await screen.findByLabelText('Impact targets')).toBeInTheDocument();
+    expect(screen.getByLabelText('Data Space')).toBeInTheDocument();
+    expect(screen.getByLabelText('Data Space')).toHaveValue('');
+    expect(screen.getByText('Analysis scope')).toBeInTheDocument();
+  });
+
   it('lets an explicit URL space win over the shared choice', async () => {
     saveDataSpacePreference(context.contextId, 'sales_space');
     window.history.replaceState(null, '', '/change-impact?target=dlo:Account_DLO__dll&direction=downstream&depth=direct&space=default');
