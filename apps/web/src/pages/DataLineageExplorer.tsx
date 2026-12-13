@@ -1174,7 +1174,7 @@ function DataLineageExplorerView({
                 <span>Missing</span>
               </FlowPanel>
               {isFullscreen ? (
-                <FlowPanel position="top-right">
+                <FlowPanel position="top-right" className="m-3">
                   <button
                     type="button"
                     className="btn-secondary px-2.5 text-xs"

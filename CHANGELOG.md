@@ -16,6 +16,12 @@ by release train rather than by individual unpublished versions.
 
 ### Added
 
+- Change Impact Data Space filter moves into the always-visible analysis
+  scope controls beside the target picker (with Direction, Depth, and
+  Path length), so traversal scope is set before picking a target
+  instead of being discovered inside the results filters; the full-screen
+  Hide/Show controls toggles in both graph explorers gain proper inset
+  padding from the canvas edge (#126).
 - Change Impact Analyzer shares the Data Space choice and both graph
   toolbars align: the analyzer's Data Space filter seeds from the shared
   per-org preference (explicit URL values still win) and writes changes

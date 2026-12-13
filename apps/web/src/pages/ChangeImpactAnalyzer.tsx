@@ -654,6 +654,7 @@ function AnalyzerView({
               </button>
             ))}
           </div>
+          <p className="label-xs">Analysis scope</p>
           <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Impact direction">
             {directionOptions.map((option) => (
               <button
@@ -694,6 +695,23 @@ function AnalyzerView({
                 ))}
                 {maxHops !== null && !MAX_HOP_OPTIONS.some((option) => option.value === String(maxHops)) ? (
                   <option value={String(maxHops)}>Up to {maxHops} hop{maxHops === 1 ? '' : 's'}</option>
+                ) : null}
+              </select>
+            </div>
+          ) : null}
+          {dataSpaceOptions.length > 0 || activeDataSpace ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <label htmlFor="impact-data-space" className="whitespace-nowrap text-xs font-medium text-ink-soft">Data Space</label>
+              <select
+                id="impact-data-space"
+                className="input h-9 min-w-0 flex-1 py-0 text-xs"
+                value={activeDataSpace ?? ''}
+                onChange={(event) => updateParams({ dataSpace: event.target.value || null })}
+              >
+                <option value="">All data spaces</option>
+                {dataSpaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
+                {activeDataSpace && !dataSpaceOptions.includes(activeDataSpace) ? (
+                  <option value={activeDataSpace}>{activeDataSpace}</option>
                 ) : null}
               </select>
             </div>
@@ -834,23 +852,6 @@ function AnalyzerView({
                     placeholder="Search label, evidence, data space"
                     className="flex-[1_1_14rem]"
                   />
-                  {dataSpaceOptions.length > 0 || dataSpace ? (
-                    <div className="min-w-0 flex-[1_1_10rem] sm:max-w-44">
-                      <label htmlFor="impact-data-space" className="label-xs mb-1 block">Data Space</label>
-                      <select
-                        id="impact-data-space"
-                        className="input h-9 w-full py-0 text-xs"
-                        value={activeDataSpace ?? ''}
-                        onChange={(event) => updateParams({ dataSpace: event.target.value || null })}
-                      >
-                        <option value="">All data spaces</option>
-                        {dataSpaceOptions.map((space) => <option key={space} value={space}>{space}</option>)}
-                        {activeDataSpace && !dataSpaceOptions.includes(activeDataSpace) ? (
-                          <option value={activeDataSpace}>{activeDataSpace}</option>
-                        ) : null}
-                      </select>
-                    </div>
-                  ) : null}
                   <div className="min-w-0 flex-[1_1_9rem] sm:max-w-40">
                     <label htmlFor="impact-sort" className="label-xs mb-1 block">Order</label>
                     <select
@@ -936,7 +937,7 @@ function AnalyzerView({
                   ) : null}
                 </div>
                 <p className="text-xs text-ink-faint">
-                  Data Space and path length bound the traversal; the other filters narrow this list.
+                  Direction, depth, path length, and Data Space (set with the target picker) bound the traversal; the other filters narrow this list.
                 </p>
               </Panel>
 
