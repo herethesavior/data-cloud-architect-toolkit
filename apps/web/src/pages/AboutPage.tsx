@@ -884,10 +884,10 @@ const chapters: Chapter[] = [
           description="Make the existing workbench dependable, coherent, and easy to use."
           current
           items={[
-            { title: 'Inventory & explorers', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms, plus segments, activations, identity, graphs, insights, and data actions.' },
-            { title: 'ERD & lineage', detail: 'Relationship visualization, tracing, evidence and gaps.' },
-            { title: 'Change Impact Analyzer', detail: 'Review grounded upstream and downstream dependencies before a change.' },
-            { title: 'Dictionary & exports', detail: 'Field reference and reusable architecture artifacts.' },
+            { title: 'Explain & trace', detail: 'Read each transform step by step in plain language, follow one field end to end, and read how a KPI or audience is defined.' },
+            { title: 'Ask about this org', detail: 'Optional, local only. Bring your own model; DCAT looks things up in your browser and the model narrates, with checked citations.' },
+            { title: 'ERD, lineage & Change Impact', detail: 'Relationships, tracing, evidence and gaps, and grounded upstream and downstream dependencies before a change.' },
+            { title: 'Catalog & exports', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms, segments, and a field dictionary, with reusable exports.' },
           ]}
         />
         <SlidePhase
@@ -898,7 +898,7 @@ const chapters: Chapter[] = [
             { title: 'Environment comparison', detail: 'Compare SIT, UAT and PROD in one view.' },
             { title: 'Architecture health checks', detail: 'Flag reviewable gaps, inconsistencies, and unresolved references.' },
             { title: 'Guided change reviews', detail: 'Turn dependency findings into review checklists.' },
-            { title: 'Agentic feature', detail: 'Connect your own LLMs to explore and explain the architecture.' },
+            { title: 'Assistant on the hosted site', detail: 'Needs a safe way to reach a model without weakening the hosted security posture.' },
           ]}
         />
         <SlidePhase
@@ -921,10 +921,10 @@ const chapters: Chapter[] = [
           description="Make the existing workbench dependable, coherent, and easy to use."
           current
           items={[
-            { title: 'Inventory & explorers', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms, plus segments, activations, identity, graphs, insights, and data actions.' },
-            { title: 'ERD & lineage', detail: 'Relationship visualization, tracing, evidence and gaps.' },
-            { title: 'Change Impact Analyzer', detail: 'Review grounded upstream and downstream dependencies before a change.' },
-            { title: 'Dictionary & exports', detail: 'Field reference and reusable architecture artifacts.' },
+            { title: 'Explain & trace', detail: 'Read each transform step by step in plain language, follow one field end to end, and read how a KPI or audience is defined.' },
+            { title: 'Ask about this org', detail: 'Optional, local only. Bring your own model; DCAT looks things up in your browser and the model narrates, with checked citations.' },
+            { title: 'ERD, lineage & Change Impact', detail: 'Relationships, tracing, evidence and gaps, and grounded upstream and downstream dependencies before a change.' },
+            { title: 'Catalog & exports', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms, segments, and a field dictionary, with reusable exports.' },
           ]}
         />
         <RoadmapColumn
@@ -935,7 +935,7 @@ const chapters: Chapter[] = [
             { title: 'Environment comparison', detail: 'Compare SIT, UAT and PROD in one view.' },
             { title: 'Architecture health checks', detail: 'Flag reviewable gaps, inconsistencies, and unresolved references.' },
             { title: 'Guided change reviews', detail: 'Turn dependency findings into review checklists.' },
-            { title: 'Agentic feature', detail: 'Connect your own LLMs to explore and explain the architecture.' },
+            { title: 'Assistant on the hosted site', detail: 'Needs a safe way to reach a model without weakening the hosted security posture.' },
           ]}
         />
         <RoadmapColumn

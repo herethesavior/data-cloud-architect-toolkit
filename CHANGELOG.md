@@ -16,6 +16,30 @@ by release train rather than by individual unpublished versions.
 
 ### Added
 
+- Complement-not-duplicate redesign: DCAT now explains what Data Cloud's own
+  lists and lineage canvas do not.
+  - **How it works** tab on each transform reads every step in plain language
+    (filters with their boolean logic, joins, formulas, aggregations, appends,
+    selects, type casts, splits, window functions, outputs), with a searchable,
+    exportable output-field table and confidence labels (exact, derived,
+    unknown). Large transforms are no longer cut at 120 steps.
+  - **Field Trace** page follows one field across mappings, transforms,
+    KPIs, and audiences, in both directions, with the rule at each hop and an
+    honest stop reason where the trail ends.
+  - Calculated Insights show their expression and measures; segments show
+    their rule in plain language. Only definitions are read, never members;
+    emails and phone-length numbers in criteria are masked.
+  - Question-first Home with entry points phrased as questions, a Model
+    coverage panel, and a "what this touches" breakdown in Change Impact.
+  - Navigation regrouped into Understand, Catalog, and Workspace. Every page,
+    URL, and label is unchanged.
+  - **Ask about this org** (optional, off by default, local mode only): bring
+    your own Anthropic or OpenAI-compatible model (including Ollama and LM
+    Studio). DCAT runs seven read-only lookups in the browser and sends only
+    their short results; citations are checked against the snapshot, caveats
+    are added in code, token use is capped and shown, and the key is held for
+    the session unless the user opts to remember it (encrypted). Settings
+    shows exactly what was last sent.
 - Change Impact Data Space filter moves into the always-visible analysis
   scope controls beside the target picker (with Direction, Depth, and
   Path length), so traversal scope is set before picking a target

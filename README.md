@@ -169,10 +169,11 @@ Token use stays small by design: a fixed, cacheable prompt and tool set, answers
 | DLO / DMO Explorer | Searchable objects, relationship badges, tabbed detail drawers, and exports. |
 | Mapping Explorer | Source-to-target mappings with field-level detail. |
 | Data Stream Explorer | Ingestion streams with source connectors, target objects, status, cadence, and provenance. |
-| Data Transform Explorer | Transform overview, lineage, definition, runs, schedules, and raw metadata. |
+| Data Transform Explorer | Transform overview, a **How it works** tab that reads every step (filters, joins, formulas, aggregations) in plain language with a searchable output-field table, lineage, definition, runs, schedules, and raw metadata. |
 | Audiences & Profiles | Tabbed definitions for segments, activations, targets, identity resolution, data graphs, calculated insights, data actions, and action targets, with drawers and cross-links. |
 | ERD Explorer | Interactive relationship canvas with drag, zoom/pan, full screen, auto-layout, search, details, certainty filtering, and local exports. |
 | Data Lineage Explorer | End-to-end grounded flow across sources, streams, DLOs, mappings, transforms, and DMOs with path tracing, gap detection, details, and local exports. |
+| Field Trace | Follow one field upstream or downstream across mappings, transforms, KPIs, and audiences, with the rule at each hop, a confidence label, and a stated stop reason where the trail ends. |
 | Change Impact Analyzer | Grounded upstream and downstream dependency review for a DLO, DMO, field, or relationship, with direct/all-path scopes and evidence labels. |
 | Data Dictionary | Unified field reference across DLOs and DMOs, filterable by object type and the shared Data Space choice. |
 | Settings & Diagnostics | Connector and CLI status plus privacy summary. |
