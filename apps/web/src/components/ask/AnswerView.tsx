@@ -1,6 +1,8 @@
 import type { AnswerBlock, Inline } from '../../lib/ask/answerBlocks.ts';
 import { focusHref, pageForFocus } from '../../lib/focusLink.ts';
 import type { FocusObject } from '../../lib/objectDetail.ts';
+import { Icon } from '../Icon.tsx';
+import { CopyButton } from '../ui/index.ts';
 
 interface AnswerViewProps {
   blocks: AnswerBlock[];
@@ -53,21 +55,91 @@ function Inlines({ nodes, onOpen }: { nodes: Inline[]; onOpen?: (focus: FocusObj
   );
 }
 
+const ALIGN = { left: 'text-left', right: 'text-right', center: 'text-center' } as const;
+
+function Block({ block, onOpen }: { block: AnswerBlock; onOpen?: (focus: FocusObject) => void }) {
+  switch (block.type) {
+    case 'p':
+      return <p><Inlines nodes={block.inline} onOpen={onOpen} /></p>;
+    case 'heading':
+      return (
+        <p role="heading" aria-level={block.level + 3} className={block.level === 1 ? 'pt-1 text-base font-semibold text-ink' : 'pt-1 text-sm font-semibold text-ink'}>
+          <Inlines nodes={block.inline} onOpen={onOpen} />
+        </p>
+      );
+    case 'ul':
+    case 'ol': {
+      const Tag = block.type === 'ul' ? 'ul' : 'ol';
+      return (
+        <Tag className={`${block.type === 'ul' ? 'list-disc' : 'list-decimal'} space-y-1 pl-5 marker:text-ink-faint`}>
+          {block.items.map((item, index) => <li key={index}><Inlines nodes={item} onOpen={onOpen} /></li>)}
+        </Tag>
+      );
+    }
+    case 'quote':
+      return <blockquote className="border-l-2 border-brand/40 pl-3 text-ink-soft"><Inlines nodes={block.inline} onOpen={onOpen} /></blockquote>;
+    case 'hr':
+      return <hr className="border-line" />;
+    case 'code':
+      return (
+        <figure className="overflow-hidden rounded-lg border border-line bg-surface-alt">
+          <figcaption className="flex items-center justify-between gap-2 border-b border-line px-3 py-1 text-[11px] text-ink-faint">
+            <span className="uppercase tracking-wide">{block.lang}</span>
+            <CopyButton value={block.text} label="Copy" icon="copy" className="px-1.5 py-0.5 text-[11px]" />
+          </figcaption>
+          {/* Preformatted, never wrapped: ASCII diagrams and aligned columns depend on it. */}
+          <pre className="overflow-x-auto p-3 text-[12.5px] leading-[1.55] text-ink" tabIndex={0} aria-label={`${block.lang || 'Text'} block`}>
+            <code className="mono !text-[12.5px]">{block.text}</code>
+          </pre>
+        </figure>
+      );
+    case 'table':
+      return (
+        <div className="overflow-x-auto rounded-lg border border-line" tabIndex={0} role="region" aria-label="Table">
+          <table className="w-full min-w-max border-collapse text-[13px]">
+            <thead className="bg-surface-alt">
+              <tr>
+                {block.header.map((cell, column) => (
+                  <th key={column} scope="col" className={`${ALIGN[block.align[column] ?? 'left']} whitespace-nowrap border-b border-line px-3 py-2 text-xs font-semibold text-ink`}>
+                    <Inlines nodes={cell} onOpen={onOpen} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, rowIndex) => (
+                <tr key={rowIndex} className="border-b border-line last:border-0 even:bg-surface-alt/50">
+                  {block.header.map((_, column) => (
+                    <td key={column} className={`${ALIGN[block.align[column] ?? 'left']} px-3 py-2 align-top`}>
+                      <Inlines nodes={row[column] ?? []} onOpen={onOpen} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {block.truncated ? <p className="border-t border-line px-3 py-1.5 text-xs text-ink-faint">Only the first {block.rows.length} rows are shown.</p> : null}
+        </div>
+      );
+    case 'flow':
+      return (
+        <ol aria-label="Flow" className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+          {block.steps.map((step, index) => (
+            <li key={index} className="flex items-center gap-1.5">
+              <span className="rounded-lg border border-line bg-surface-alt px-2.5 py-1 text-[13px] font-medium text-ink"><Inlines nodes={step} onOpen={onOpen} /></span>
+              {index < block.steps.length - 1 ? <><Icon name="arrowRight" size={14} className="text-ink-faint" /><span className="sr-only">then</span></> : null}
+            </li>
+          ))}
+        </ol>
+      );
+  }
+}
+
 /** Renders a parsed answer. The only links are verified citations that stay inside DCAT. */
 export function AnswerView({ blocks, onOpen }: AnswerViewProps) {
   return (
     <div className="space-y-3 text-sm leading-relaxed text-ink">
-      {blocks.map((block, index) => {
-        if (block.type === 'p') return <p key={index}><Inlines nodes={block.inline} onOpen={onOpen} /></p>;
-        const Tag = block.type === 'ul' ? 'ul' : 'ol';
-        return (
-          <Tag key={index} className={`${block.type === 'ul' ? 'list-disc' : 'list-decimal'} space-y-1 pl-5`}>
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}><Inlines nodes={item} onOpen={onOpen} /></li>
-            ))}
-          </Tag>
-        );
-      })}
+      {blocks.map((block, index) => <Block key={index} block={block} onOpen={onOpen} />)}
     </div>
   );
 }

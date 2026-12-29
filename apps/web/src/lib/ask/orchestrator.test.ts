@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildLineageGraph } from '@dcat/exporters';
 import { demoInventory, demoTransformBundles } from '@dcat/test-fixtures';
 import type { DataTransform } from '@dcat/core';
-import { runAsk } from './orchestrator.ts';
+import { describeCall, runAsk, tidyThought, unsupportedNames } from './orchestrator.ts';
 import type { AskRunInput } from './orchestrator.ts';
 import { SYSTEM_PROMPT } from './prompt.ts';
 import { estimateTokens } from './tokens.ts';
@@ -104,7 +104,7 @@ describe('runAsk: a grounded answer', () => {
     const events: string[] = [];
     await run(provider, 'q', { onProgress: (event) => events.push(`${event.type}:${event.label}`) });
     expect(events[0]).toBe('asking:Reading your question…');
-    expect(events.some((event) => event.startsWith('tool:Checking list gaps'))).toBe(true);
+    expect(events.some((event) => event.startsWith('tool:Checking what is missing'))).toBe(true);
     expect(events.some((event) => event.startsWith('tool-done:Checked completeness'))).toBe(true);
   });
 });
@@ -318,5 +318,76 @@ describe('runAsk: pressing Stop', () => {
       },
     };
     await expect(run(provider, 'q', { signal: controller.signal })).rejects.toMatchObject({ code: 'aborted' });
+  });
+});
+
+describe('runAsk: showing its thinking', () => {
+  it('surfaces what the model says before a lookup, then the lookup, in order', async () => {
+    const { provider } = scripted([
+      { ...toolTurn(['explain_transform', { name: 'Enrich_Order_Items__dtm' }]), text: 'I will read how **Enrich Order Items** filters orders. [[transform:Enrich_Order_Items__dtm]]' },
+      answerTurn('It keeps completed orders [[transform:Enrich_Order_Items__dtm]].'),
+    ]);
+    const events: Array<{ type: string; label: string }> = [];
+    const result = await run(provider, 'How are order items enriched?', { onProgress: (event) => events.push({ type: event.type, label: event.label }) });
+
+    expect(events.filter((event) => event.type !== 'asking').map((event) => event.type)).toEqual(['thought', 'tool', 'tool-done']);
+    expect(events.find((event) => event.type === 'thought')!.label).toBe('I will read how Enrich Order Items filters orders.');
+    expect(events.find((event) => event.type === 'tool')!.label).toBe('Reading how Enrich_Order_Items__dtm is built');
+    expect(result.timeline.map((entry) => entry.type)).toEqual(['thought', 'step']);
+    expect(result.timeline[1]).toMatchObject({ type: 'step', isError: false, text: 'Reading how Enrich_Order_Items__dtm is built' });
+  });
+
+  it('describes each lookup in plain words', () => {
+    expect(describeCall('find_objects', { query: 'order' })).toBe('Searching for "order"');
+    expect(describeCall('find_objects', { type: 'transform' })).toBe('Listing transform');
+    expect(describeCall('trace_field', { object: 'A', field: 'b', direction: 'downstream' })).toBe('Tracing A.b forward');
+    expect(describeCall('analyze_impact', { object: 'A' })).toBe('Checking what depends on A');
+    expect(describeCall('list_gaps', {})).toBe('Checking what is missing from the snapshot');
+  });
+
+  it('tidies a note: no citation markup or styling, one line, bounded', () => {
+    expect(tidyThought('Checking **this**\n`now` [[dmo:X__dlm]]')).toBe('Checking this now');
+    expect(tidyThought('x'.repeat(500)).length).toBe(280);
+  });
+});
+
+describe('runAsk: accuracy guards', () => {
+  it('asks a model that skipped the lookups to check first, once, then lets it answer', async () => {
+    const { provider, requests } = scripted([
+      answerTurn('It probably filters on status.'),
+      toolTurn(['explain_transform', { name: 'Enrich_Order_Items__dtm' }]),
+      answerTurn('It keeps completed orders [[transform:Enrich_Order_Items__dtm]].'),
+    ]);
+    const result = await run(provider, 'How is Enrich Order Items built?');
+    expect(requests).toHaveLength(3);
+    const second = requests[1]!.messages;
+    expect(second[second.length - 1]).toMatchObject({ role: 'user', content: expect.stringMatching(/Do not answer from memory/) });
+    expect(result.grounded).toBe(true);
+    expect(result.answer).toMatch(/completed orders/);
+  });
+
+  it('does not nag for small talk, and nudges at most once', async () => {
+    const chat = scripted([answerTurn('Hello! Ask me about this org.')]);
+    await run(chat.provider, 'hi there');
+    expect(chat.requests).toHaveLength(1);
+
+    const stubborn = scripted([answerTurn('From memory.')]);
+    await run(stubborn.provider, 'How is Enrich Order Items built?');
+    expect(stubborn.requests).toHaveLength(2);
+  });
+
+  it('names identifiers in the answer that no lookup returned', async () => {
+    const { provider } = scripted([
+      toolTurn(['describe_object', { apiName: 'Account_DMO__dlm' }]),
+      answerTurn('It has `AnnualRevenue` and also `Made_Up_Field__c`.'),
+    ]);
+    const result = await run(provider, 'What fields does Account have?');
+    expect(result.caveats.join(' ')).toMatch(/did not appear in any lookup.*Made_Up_Field__c/);
+    expect(result.caveats.join(' ')).not.toMatch(/AnnualRevenue[,.]/);
+  });
+
+  it('knows which names are real: those in lookups or in the question are not flagged', () => {
+    expect(unsupportedNames('Uses `Order_DLO__dll` and `Total.Amount`.', 'order_dlo__dll total.amount')).toEqual([]);
+    expect(unsupportedNames('Uses `Ghost__c`, `word`, and `ghost__c`.', 'nothing')).toEqual(['Ghost__c']);
   });
 });

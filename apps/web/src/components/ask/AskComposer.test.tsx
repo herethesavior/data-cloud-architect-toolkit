@@ -48,7 +48,7 @@ describe('AskComposer', () => {
 
   it('sets how deep an answer goes, in plain words', () => {
     const { update } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Depth: Quick' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Depth: Balanced' }));
     expect(within(screen.getByRole('listbox', { name: 'Depth' })).getAllByRole('option').map((option) => option.textContent)).toEqual([
       expect.stringContaining('Quick'), expect.stringContaining('Balanced'), expect.stringContaining('Thorough'),
     ]);
@@ -66,13 +66,14 @@ describe('AskComposer', () => {
 
   it('opens with the keyboard, moves with the arrows, and closes with Escape', () => {
     setup();
-    const trigger = screen.getByRole('button', { name: 'Depth: Quick' });
+    const trigger = screen.getByRole('button', { name: 'Depth: Balanced' });
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     const options = screen.getAllByRole('option');
-    expect(options[0]).toHaveFocus();
-    fireEvent.keyDown(options[0]!, { key: 'ArrowDown' });
+    // Opens on the current choice (Balanced), and the arrows move from there.
     expect(options[1]).toHaveFocus();
-    fireEvent.keyDown(options[1]!, { key: 'Escape' });
+    fireEvent.keyDown(options[1]!, { key: 'ArrowDown' });
+    expect(options[2]).toHaveFocus();
+    fireEvent.keyDown(options[2]!, { key: 'Escape' });
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
@@ -127,8 +128,8 @@ describe('model choices', () => {
 
 describe('depth sets the limits for one question', () => {
   it('scales lookups and answer length with the depth, never above the ceilings in Settings', () => {
-    expect(effectiveLimits({ effort: 'low', maxToolRounds: 8, maxOutputTokens: 3_000 })).toEqual({ toolRounds: 4, outputTokens: 1_200 });
-    expect(effectiveLimits({ effort: 'high', maxToolRounds: 8, maxOutputTokens: 3_000 })).toEqual({ toolRounds: 8, outputTokens: 3_000 });
+    expect(effectiveLimits({ effort: 'low', maxToolRounds: 8, maxOutputTokens: 4_000 })).toEqual({ toolRounds: 5, outputTokens: 1_500 });
+    expect(effectiveLimits({ effort: 'high', maxToolRounds: 8, maxOutputTokens: 4_000 })).toEqual({ toolRounds: 8, outputTokens: 4_000 });
     expect(effectiveLimits({ effort: 'high', maxToolRounds: 3, maxOutputTokens: 800 })).toEqual({ toolRounds: 3, outputTokens: 800 });
   });
 });

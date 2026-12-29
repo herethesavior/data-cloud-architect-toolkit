@@ -34,6 +34,10 @@ function answer(overrides: Partial<AskResult> = {}): AskResult {
     question: 'q',
     answer: 'raw',
     report: { segments, verified: 1, rejected: [] },
+    timeline: [
+      { type: 'thought' as const, text: 'I will read how the transform filters.' },
+      { type: 'step' as const, id: 't1', text: 'Reading how Enrich_Order_Items__dtm is built', summary: 'Explained transform Enrich_Order_Items__dtm: 13 steps', isError: false },
+    ],
     trace: [{ id: 't1', name: 'explain_transform', input: {}, summary: 'Explained transform Enrich_Order_Items__dtm: 13 steps', isError: false, evidence: ['transform:Enrich_Order_Items__dtm'] }],
     usage: { ...EMPTY_USAGE, inputTokens: 900, outputTokens: 200, cachedInputTokens: 2_400 },
     calls: 2,

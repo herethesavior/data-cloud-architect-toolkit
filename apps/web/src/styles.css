@@ -209,8 +209,10 @@ html[data-theme='dark'][data-palette='midnight'] {
     min-height: 2.125rem;
     padding-block: 0.25rem;
   }
+}
 
-  /* The footer explains itself in one line here, so the last destinations (Help, About) stay on screen. */
+/* The footer explains itself in one line on shorter windows, so the last destinations (Help, About) stay on screen. */
+@media (min-width: 1024px) and (max-height: 1060px) {
   .sidebar-footer {
     padding: 0.5rem 0.75rem;
   }

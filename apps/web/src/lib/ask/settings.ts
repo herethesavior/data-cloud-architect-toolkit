@@ -20,9 +20,9 @@ function provider(value: unknown): ProviderId {
 
 /** What each depth level asks for. The user's budgets in Settings stay hard ceilings above these. */
 export const EFFORT_PROFILES: Record<AskEffort, { label: string; hint: string; toolRounds: number; outputTokens: number }> = {
-  low: { label: 'Quick', hint: 'Fastest and cheapest. Right for most questions.', toolRounds: 4, outputTokens: 1_200 },
-  medium: { label: 'Balanced', hint: 'More lookups and a fuller answer.', toolRounds: 6, outputTokens: 1_800 },
-  high: { label: 'Thorough', hint: 'Most careful, for complex questions. Uses more tokens.', toolRounds: 8, outputTokens: 3_000 },
+  low: { label: 'Quick', hint: 'Fastest and cheapest. A few lookups, a short answer.', toolRounds: 5, outputTokens: 1_500 },
+  medium: { label: 'Balanced', hint: 'Checks more before answering. Recommended.', toolRounds: 7, outputTokens: 2_500 },
+  high: { label: 'Thorough', hint: 'Most careful, for complex questions. Uses more tokens.', toolRounds: 8, outputTokens: 4_000 },
 };
 
 /** The limits one question runs with: the chosen depth, never above the ceilings in Settings. */

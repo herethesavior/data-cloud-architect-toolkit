@@ -4,6 +4,8 @@ import type { InventorySnapshot } from '@dcat/core';
 import { answerPlainText, parseAnswerBlocks } from '../../lib/ask/answerBlocks.ts';
 import { askQuestion } from '../../lib/ask/engine.ts';
 import type { AskProgress, AskResult } from '../../lib/ask/orchestrator.ts';
+import { ThinkingView } from './ThinkingView.tsx';
+import type { LiveEntry } from './ThinkingView.tsx';
 import type { PriorTurn } from '../../lib/ask/prompt.ts';
 import { assistantStatus } from '../../lib/ask/readiness.ts';
 import { currentAskSettings } from '../../lib/ask/settings.ts';
@@ -54,7 +56,8 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
   const session = useSessionUsage();
   const [question, setQuestion] = useState('');
   const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState<AskProgress[]>([]);
+  const [live, setLive] = useState<LiveEntry[]>([]);
+  const [phase, setPhase] = useState('Reading your question…');
   const [result, setResult] = useState<AskResult | null>(null);
   const [error, setError] = useState<AskError | null>(null);
   const [history, setHistory] = useState<PriorTurn[]>([]);
@@ -82,7 +85,8 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
     setRunning(true);
     setError(null);
     setResult(null);
-    setProgress([]);
+    setLive([]);
+    setPhase('Reading your question…');
     try {
       const answer = await askQuestion({
         question: trimmed,
@@ -92,12 +96,15 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
         settings: currentAskSettings(),
         prior: history,
         signal: abort.signal,
-        onProgress: (event) => setProgress((current) => [...current.slice(-5), event]),
+        onProgress: (event) => {
+          if (event.type === 'asking') setPhase(event.label);
+          else setLive((current) => applyProgress(current, event));
+        },
       });
       setResult(answer);
       setHistory((current) => [...current, { question: trimmed, answer: answerPlainText(answer.report.segments) }].slice(-MAX_HISTORY));
     } catch (caught) {
-      if (caught instanceof AskError && caught.code === 'aborted') setProgress([]);
+      if (caught instanceof AskError && caught.code === 'aborted') setLive([]);
       else setError(caught instanceof AskError ? caught : new AskError('provider', 'Something went wrong while asking.'));
     } finally {
       controller.current = null;
@@ -206,17 +213,7 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
         </div>
       ) : null}
 
-      <div aria-live="polite" className="mt-3">
-        {running ? (
-          <ul className="space-y-1 text-xs text-ink-soft" aria-label="What the assistant is doing">
-            {progress.map((event, index) => (
-              <li key={`${index}-${event.label}`} className={index === progress.length - 1 ? 'font-medium text-ink' : ''}>
-                {event.type === 'tool-done' ? '✓ ' : ''}{event.label}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
+      {running ? <ThinkingView phase={phase} entries={live} /> : null}
 
       {error ? (
         <div role="alert" className="mt-3 rounded-lg border border-danger/20 bg-danger-soft px-3.5 py-3 text-sm text-danger">
@@ -247,15 +244,7 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
             <summary className="cursor-pointer font-medium text-ink">
               How this was found ({result.trace.length} lookup{result.trace.length === 1 ? '' : 's'})
             </summary>
-            <ul className="mt-2 space-y-1" aria-label="Lookups">
-              {result.trace.length === 0 ? <li>No lookups were made.</li> : null}
-              {result.trace.map((entry, index) => (
-                <li key={`${index}-${entry.id}`}>
-                  <span aria-hidden="true">{entry.isError ? '✗' : '✓'} </span>
-                  {entry.summary}
-                </li>
-              ))}
-            </ul>
+            <ThinkingView entries={timelineToLive(result)} finished />
             <p className="mt-2">Snapshot generated {new Date(inventory.generatedAt).toLocaleString()}. Lookups ran in this browser (a transform's detail may have been loaded from your org first); only their short results were sent to {settings.model}.</p>
           </details>
 
@@ -271,4 +260,28 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
       ) : null}
     </section>
   );
+}
+
+/** Fold one progress event into the live list: notes append, a lookup starts running, then finishes. */
+export function applyProgress(entries: LiveEntry[], event: AskProgress): LiveEntry[] {
+  if (event.type === 'thought') {
+    const note: LiveEntry = { key: `t${entries.length}`, type: 'thought', text: event.label };
+    return [...entries, note].slice(-14);
+  }
+  if (event.type === 'tool') {
+    const step: LiveEntry = { key: event.id ?? `s${entries.length}`, type: 'step', text: event.label, status: 'running' };
+    return [...entries, step].slice(-14);
+  }
+  if (event.type === 'tool-done') {
+    return entries.map((entry): LiveEntry => (entry.type === 'step' && entry.key === event.id
+      ? { ...entry, status: event.isError ? 'error' : 'done', summary: event.label }
+      : entry));
+  }
+  return entries;
+}
+
+function timelineToLive(result: AskResult): LiveEntry[] {
+  return result.timeline.map((entry, index): LiveEntry => (entry.type === 'thought'
+    ? { key: `t${index}`, type: 'thought', text: entry.text }
+    : { key: `${index}-${entry.id}`, type: 'step', text: entry.text, status: entry.isError ? 'error' : 'done', summary: entry.summary }));
 }

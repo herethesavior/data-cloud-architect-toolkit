@@ -236,7 +236,7 @@ describe('AI assistant settings', () => {
     render(<AiAssistantSettings />);
     fireEvent.click(screen.getByText('Token budgets'));
     const input = screen.getByLabelText('Input per request') as HTMLInputElement;
-    expect(input.value).toBe('20000');
+    expect(input.value).toBe('24000');
 
     // "8" on the way to 80000 is below the minimum; it must not be rewritten mid-typing.
     fireEvent.change(input, { target: { value: '' } });
@@ -244,7 +244,7 @@ describe('AI assistant settings', () => {
     fireEvent.change(input, { target: { value: '8' } });
     expect(input.value).toBe('8');
     fireEvent.change(input, { target: { value: '80000' } });
-    expect(stored().maxInputTokens).toBe(20_000);
+    expect(stored().maxInputTokens).toBe(24_000);
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(stored().maxInputTokens).toBe(80_000);
     expect(input.value).toBe('80000');
@@ -256,8 +256,8 @@ describe('AI assistant settings', () => {
     const input = screen.getByLabelText('Answer length') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.blur(input);
-    expect(input.value).toBe('3000');
-    expect(stored().maxOutputTokens).toBe(3_000);
+    expect(input.value).toBe('4000');
+    expect(stored().maxOutputTokens).toBe(4_000);
   });
 
   it('states the allowed range of each budget', () => {

@@ -194,6 +194,12 @@ const statusRows: { status: string; tone: BadgeTone; meaning: string; action: st
 
 const explorerRows: { question: string; label: string; shows: string; page: Page }[] = [
   {
+    question: 'Can I just ask in plain English?',
+    label: 'Ask about this org (Home)',
+    shows: 'Type a question and your own AI model answers from the metadata in this org, with sources you can open',
+    page: 'dashboard',
+  },
+  {
     question: 'What objects exist, and which fields do they have?',
     label: 'DLO Explorer',
     shows: 'Ingested objects with fields and provenance',

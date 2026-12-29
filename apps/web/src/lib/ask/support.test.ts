@@ -95,7 +95,7 @@ describe('settings', () => {
   it('is available by default but not consented, with a small model and conservative budgets', () => {
     expect(loadAskSettings()).toEqual(DEFAULT_ASK_SETTINGS);
     expect(DEFAULT_ASK_SETTINGS).toMatchObject({ enabled: true, consented: false, provider: 'anthropic', model: 'claude-haiku-5-5', rememberKey: false });
-    expect(DEFAULT_ASK_SETTINGS.maxInputTokens).toBeLessThanOrEqual(20_000);
+    expect(DEFAULT_ASK_SETTINGS.maxInputTokens).toBeLessThanOrEqual(30_000);
   });
 
   it('clamps nonsense and ignores unknown or malformed values', () => {
