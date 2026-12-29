@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { apiVersionStatusSchema } from './compatibility.ts';
 import { transformExplanationSchema, transformFieldFlowSchema } from './transformSteps.ts';
+import { fieldReferenceSchema, insightFieldSchema } from './definitions.ts';
 
 /**
  * The inventory path: the order data flows through an org, as shown on the
@@ -313,8 +314,10 @@ export const dataTransformSchema = z.object({
 export type DataTransform = z.infer<typeof dataTransformSchema>;
 
 /**
- * A Calculated Insight's metadata only. The SQL `expression` is deliberately
- * not part of this schema: it is never stored or exported.
+ * A Calculated Insight's definition: names, statuses, and how the KPI is
+ * computed (its SQL and the formula behind each field). That is metadata about
+ * the calculation; the rows it produces are never read. Literals that look
+ * personal (emails, phone numbers) are masked, and the SQL is length-bounded.
  */
 export const calculatedInsightSchema = z.object({
   apiName: z.string(),
@@ -326,15 +329,23 @@ export const calculatedInsightSchema = z.object({
   lastRunAt: z.string().nullish(),
   /** De-duplicated source object names from dimensions and measures. */
   sources: z.array(z.string()),
+  /** The SQL this insight runs, decoded and bounded. Absent for builder-made metrics. */
+  expression: z.string().nullish(),
+  definitionType: z.string().nullish(),
+  /** Each dimension and measure with the formula that builds it. */
+  fields: z.array(insightFieldSchema).nullish(),
+  /** Qualified `Object.field` references the SQL and formulas read. */
+  referencedFields: z.array(fieldReferenceSchema).nullish(),
   provenance: resourceProvenanceSchema,
 });
 
 export type CalculatedInsight = z.infer<typeof calculatedInsightSchema>;
 
 /**
- * A Segment's definition only. Filter logic (`includeCriteria`,
- * `parameters`), member counts, and creator/modifier identities are
- * deliberately absent: audience definitions are lineage, not people data.
+ * A Segment's definition: who it targets and the rule that builds it, as plain
+ * language plus the fields the rule reads. Member counts, parameters, and
+ * creator/modifier identities are deliberately absent: the audience's members
+ * are people data and are never read. Literals that look personal are masked.
  */
 export const segmentSchema = z.object({
   apiName: z.string(),
@@ -350,6 +361,10 @@ export const segmentSchema = z.object({
   lastPublishedEndDateTime: z.string().nullish(),
   segmentMembershipTable: z.string().nullish(),
   marketSegmentId: z.string().nullish(),
+  /** The segment's filter rule in plain language; absent when it is not a filter tree. */
+  criteriaText: z.string().nullish(),
+  /** Qualified fields the rule reads. */
+  criteriaFields: z.array(fieldReferenceSchema).nullish(),
   provenance: resourceProvenanceSchema,
 });
 

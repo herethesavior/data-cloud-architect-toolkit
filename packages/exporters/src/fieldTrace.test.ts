@@ -143,6 +143,40 @@ describe('field trace output', () => {
   });
 });
 
+describe('insights and segments as consumers of a field', () => {
+  it('shows a KPI summing a field and labels it a summary', () => {
+    const trace = traceFieldLineage(graph, { object: 'Order_DMO__dlm', field: 'Amount' }, 'downstream');
+    const hop = trace.hops.find((candidate) => candidate.via === 'insight')!;
+    expect(hop).toMatchObject({
+      kind: 'aggregate',
+      confidence: 'derived',
+      note: 'SUM(Order_DMO__dlm.Amount)',
+      to: { object: 'Account_Engagement_Score', field: 'total_spend__c', kind: 'insight' },
+    });
+    expect(describeFieldHop(hop)).toBe(
+      'Order_DMO__dlm.Amount → Account_Engagement_Score.total_spend__c: summarised by insight "Account Engagement Score" (SUM(Order_DMO__dlm.Amount))',
+    );
+  });
+
+  it('shows the audience rule that reads a field, and says where that ends', () => {
+    const trace = traceFieldLineage(graph, { object: 'Account_DMO__dlm', field: 'AnnualRevenue' }, 'downstream');
+    const hop = trace.hops.find((candidate) => candidate.via === 'segment')!;
+    expect(hop).toMatchObject({ kind: 'used', confidence: 'exact', to: { object: 'Engaged_Accounts_Segment', field: 'Audience rule', kind: 'segment' } });
+    expect(hop.note).toMatch(/^Includes records where Annual revenue greater than or equal 100000/);
+    const stop = trace.stops.find((candidate) => candidate.ref.kind === 'segment');
+    expect(stop?.reason).toMatch(/Used by|Nothing in this snapshot uses/);
+  });
+
+  it('treats a bare reference as a copy and traces upstream through an insight', () => {
+    const trace = traceFieldLineage(graph, { object: 'Account_Engagement_Score', field: 'account_id__c' }, 'upstream');
+    expect(trace.hops[0]).toMatchObject({ via: 'insight', kind: 'passthrough', confidence: 'exact', from: { object: 'Account_DMO__dlm', field: 'Id' } });
+  });
+
+  it('never suggests an insight or segment as a place to start', () => {
+    for (const ref of suggestFieldTraces(graph, 50)) expect(['insight', 'segment']).not.toContain(ref.kind);
+  });
+});
+
 describe('starting points', () => {
   it('suggests varied fields that something feeds, calculated ones first', () => {
     const suggestions = suggestFieldTraces(graph, 4);

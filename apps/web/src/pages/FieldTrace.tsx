@@ -81,10 +81,10 @@ function fieldOptions(objects: TraceableObject[], graph: ReturnType<typeof build
 }
 
 function HopRow({ hop, onFocusObject }: { hop: FieldHop; onFocusObject?: (target: FocusObject) => void }) {
-  const focus: FocusObject = hop.via === 'transform'
-    ? { kind: 'transform', apiName: hop.viaId.replace(/^transform:/, '') }
-    : { kind: 'lineage-edge', apiName: hop.viaId };
-  const page: Page = hop.via === 'transform' ? 'data-transforms' : 'lineage';
+  const focus: FocusObject = hop.via === 'mapping'
+    ? { kind: 'lineage-edge', apiName: hop.viaId }
+    : { kind: hop.via, apiName: hop.viaId.replace(/^[a-z]+:/, '') };
+  const page: Page = hop.via === 'transform' ? 'data-transforms' : hop.via === 'mapping' ? 'lineage' : 'audiences';
   return (
     <li className="rounded-lg border border-line bg-surface px-3.5 py-2.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -103,7 +103,7 @@ function HopRow({ hop, onFocusObject }: { hop: FieldHop; onFocusObject?: (target
                 onFocusObject(focus);
               }}
             >
-              Open {hop.via === 'transform' ? 'transform' : 'mapping'}
+              Open {hop.via}
             </a>
           ) : null}
         </div>

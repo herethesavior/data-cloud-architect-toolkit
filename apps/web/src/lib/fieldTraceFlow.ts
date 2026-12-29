@@ -29,6 +29,7 @@ export const FIELD_HOP_WORDS: Record<FieldHopKind, string> = {
   rename: 'Renamed',
   derived: 'Calculated',
   aggregate: 'Summarised',
+  used: 'Used as input',
 };
 
 export function fieldRefId(ref: Pick<FieldRef, 'object' | 'field'>): string {
@@ -36,7 +37,8 @@ export function fieldRefId(ref: Pick<FieldRef, 'object' | 'field'>): string {
 }
 
 function hopLabel(hop: FieldHop): string {
-  return `${hop.via === 'mapping' ? 'Mapping' : 'Transform'} · ${FIELD_HOP_WORDS[hop.kind]}`;
+  const carrier = { mapping: 'Mapping', transform: 'Transform', insight: 'Insight', segment: 'Segment rule' }[hop.via];
+  return `${carrier} · ${FIELD_HOP_WORDS[hop.kind]}`;
 }
 
 /**

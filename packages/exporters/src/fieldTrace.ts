@@ -1,4 +1,4 @@
-import type { DataTransform, InventorySnapshot, TransformFieldFlow } from '@dcat/core';
+import type { CalculatedInsight, DataTransform, InventorySnapshot, Segment, TransformFieldFlow } from '@dcat/core';
 import type { LineageEdge, LineageGraph, LineageNode } from './lineage.ts';
 
 /**
@@ -9,20 +9,21 @@ import type { LineageEdge, LineageGraph, LineageNode } from './lineage.ts';
  */
 
 export type FieldTraceDirection = 'upstream' | 'downstream' | 'both';
-export type FieldHopKind = 'passthrough' | 'rename' | 'derived' | 'aggregate';
+export type FieldHopKind = 'passthrough' | 'rename' | 'derived' | 'aggregate' | 'used';
 
 export interface FieldRef {
   object: string;
   field: string;
-  kind: 'dlo' | 'dmo' | 'unknown';
+  /** insight and segment refs are the KPI or audience a field feeds. */
+  kind: 'dlo' | 'dmo' | 'insight' | 'segment' | 'unknown';
 }
 
 export interface FieldHop {
   id: string;
   from: FieldRef;
   to: FieldRef;
-  via: 'mapping' | 'transform';
-  /** Lineage node id (transform) or edge id (mapping) that carries this hop. */
+  via: 'mapping' | 'transform' | 'insight' | 'segment';
+  /** Lineage node id (transform, insight, segment) or edge id (mapping) that carries this hop. */
   viaId: string;
   viaLabel: string;
   kind: FieldHopKind;
@@ -76,6 +77,13 @@ function mappingHopKind(source: string, target: string, transformation: string |
 
 function flowHopKind(kind: TransformFieldFlow['kind']): FieldHopKind {
   return kind === 'rename' ? 'rename' : kind === 'derived' ? 'derived' : kind === 'aggregate' ? 'aggregate' : 'passthrough';
+}
+
+/** A measure like `SUM(Order.Amount)` is a summary; a bare `Order.Amount` is a copy; anything else is a calculation. */
+function insightHopKind(formula: string | null | undefined, reference: { object: string; field: string }): FieldHopKind {
+  const text = (formula ?? '').trim();
+  if (!text || text === `${reference.object}.${reference.field}`) return 'passthrough';
+  return /^(sum|avg|count|min|max|unique|median)\s*\(/i.test(text) ? 'aggregate' : 'derived';
 }
 
 const indexCache = new WeakMap<LineageGraph, HopIndex>();
@@ -134,6 +142,41 @@ function buildIndex(graph: LineageGraph): HopIndex {
   }
 
   for (const node of graph.nodes) {
+    if (node.kind === 'insight' && node.entity?.kind === 'insight') {
+      const insight = node.entity.value as CalculatedInsight;
+      for (const insightField of insight.fields ?? []) {
+        for (const reference of insightField.references) {
+          const kind = insightHopKind(insightField.formula, reference);
+          add({
+            from: refOf(reference.object, reference.field),
+            to: { object: insight.apiName, field: insightField.apiName, kind: 'insight' },
+            via: 'insight',
+            viaId: node.id,
+            viaLabel: node.label,
+            kind,
+            confidence: kind === 'passthrough' ? 'exact' : 'derived',
+            note: kind === 'passthrough' ? null : insightField.formula ?? null,
+          });
+        }
+      }
+      continue;
+    }
+    if (node.kind === 'segment' && node.entity?.kind === 'segment') {
+      const segment = node.entity.value as Segment;
+      for (const reference of segment.criteriaFields ?? []) {
+        add({
+          from: refOf(reference.object, reference.field),
+          to: { object: segment.apiName, field: 'Audience rule', kind: 'segment' },
+          via: 'segment',
+          viaId: node.id,
+          viaLabel: node.label,
+          kind: 'used',
+          confidence: 'exact',
+          note: segment.criteriaText ?? null,
+        });
+      }
+      continue;
+    }
     if (node.kind !== 'transform' || node.entity?.kind !== 'transform') continue;
     const transform = node.entity.value as DataTransform;
     for (const flow of transform.fieldFlow ?? []) {
@@ -172,6 +215,14 @@ function nameOf(graph: LineageGraph, id: string): string {
 
 /** Why a trace ends at a field: the object-level facts that explain the missing field detail. */
 function describeStop(graph: LineageGraph, index: HopIndex, ref: FieldRef, direction: 'upstream' | 'downstream'): string {
+  if (ref.kind === 'insight' || ref.kind === 'segment') {
+    const owner = graph.nodes.find((candidate) => candidate.id === `${ref.kind}:${ref.object}`);
+    const consumers = owner ? edgesFrom(graph, owner.id) : [];
+    if (direction === 'upstream') return `${ref.kind === 'insight' ? 'The insight' : 'The segment'} is defined by the fields listed above.`;
+    if (consumers.length === 0) return `Nothing in this snapshot uses ${ref.kind === 'insight' ? 'this insight' : 'this segment'}.`;
+    const names = [...new Set(consumers.map((edge) => `"${nameOf(graph, edge.target)}"`))].slice(0, 3).join(', ');
+    return `Used by ${names} at object level only.`;
+  }
   const node = objectNode(index, ref.object);
   if (!node) return `${ref.object} is not in this snapshot, so nothing further is known about it.`;
 
@@ -263,11 +314,12 @@ const KIND_WORDS: Record<FieldHopKind, string> = {
   rename: 'renamed',
   derived: 'calculated',
   aggregate: 'summarised',
+  used: 'used as an input',
 };
 
 export function describeFieldHop(hop: FieldHop): string {
   const how = KIND_WORDS[hop.kind];
-  const where = hop.via === 'mapping' ? `mapping "${hop.viaLabel}"` : `transform "${hop.viaLabel}"`;
+  const where = `${hop.via === 'segment' ? 'the rule of segment' : hop.via} "${hop.viaLabel}"`;
   return `${hop.from.object}.${hop.from.field} → ${hop.to.object}.${hop.to.field}: ${how} by ${where}${hop.note ? ` (${hop.note})` : ''}`;
 }
 
@@ -348,6 +400,7 @@ export function suggestFieldTraces(graph: LineageGraph, limit = 6): FieldRef[] {
   const rank = (hops: FieldHop[]) => (hops.some((hop) => hop.kind === 'derived' || hop.kind === 'aggregate') ? 0
     : hops.some((hop) => hop.kind === 'rename') ? 1 : 2);
   const entries = [...index.byTarget.entries()]
+    .filter(([, hops]) => hops[0]!.to.kind !== 'insight' && hops[0]!.to.kind !== 'segment')
     .map(([key, hops]) => ({ key, ref: hops[0]!.to, rank: rank(hops) }))
     .sort((a, b) => a.rank - b.rank || a.ref.object.localeCompare(b.ref.object) || a.ref.field.localeCompare(b.ref.field));
   for (const entry of entries) {

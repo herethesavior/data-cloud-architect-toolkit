@@ -37,6 +37,16 @@ The local connector never runs in the Worker. Operational controls such as audit
 
 Loaded org lists and inventory snapshots are stored in IndexedDB for the current browser origin and expire after 7 days. The persisted cache is an explicit allowlist: session/CSRF tokens, pairing codes and commands, health checks, transform details, and disabled-query placeholders are never written. The cache contains org metadata, so treat shared browsers accordingly; clearing site data removes it.
 
+## Definitions DCAT reads (and what it never reads)
+
+DCAT reads the metadata that *defines* things, never the people or records behind them.
+
+- **Calculated Insights:** the SQL and the formula behind each field are kept, because they are the definition of the KPI. The rows an insight produces are never read.
+- **Segments:** the filter rule is kept as plain language plus the fields it reads; the raw criteria JSON is not stored. Segment members, member counts, parameters, and creator or modifier identities are never read or stored.
+- **Transforms:** the step definition is read to explain filters, joins, and formulas. No transform output rows are read.
+- **Masking:** literals in these definitions that look personal (email addresses, phone-length numbers) are masked before they are stored, shown, or exported. Masking is a safeguard, not a guarantee: a definition can still name a business value, so treat exports as org metadata and share them under your organization's policies.
+- **Enforced by tests:** `packages/data360-api/src/projection.test.ts` feeds sentinel values through every normalizer and fails if members, counts, parameters, creator identities, or raw criteria survive.
+
 ## Reporting a vulnerability
 
 Please report security issues privately through the repository's security advisory feature rather than opening a public issue. Include reproduction steps and the affected version. Do not include real org credentials or customer data in a report.

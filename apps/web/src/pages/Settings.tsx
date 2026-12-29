@@ -52,6 +52,7 @@ const densityOptions: { value: DensityPreference; label: string }[] = [
 const privacyItems = (hosted: boolean): { icon: IconName; text: string }[] => [
   { icon: 'lock', text: 'No access tokens, refresh tokens, passwords, or SFDX auth URLs are requested or stored.' },
   { icon: 'shield', text: 'No customer records are queried. Only metadata and schema information are retrieved.' },
+  { icon: 'book', text: 'Definitions are read so DCAT can explain them: transform steps, the SQL behind a calculated insight, and the filter rule behind a segment. Personal-looking values in them are masked, and segment members and rows are never read.' },
   {
     icon: 'database',
     text: hosted

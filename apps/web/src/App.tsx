@@ -878,6 +878,7 @@ export function App() {
             focusObject={focusObject}
             onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
+            onNavigate={navigate}
           />
         );
       case 'erd':

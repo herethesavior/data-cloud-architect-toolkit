@@ -3,7 +3,7 @@ import { Handle, Position } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
 import type { FieldFlowNode } from '../../lib/fieldTraceFlow.ts';
 
-const KIND_LABELS = { dlo: 'DLO', dmo: 'DMO', unknown: 'NOT IN SNAPSHOT' } as const;
+const KIND_LABELS = { dlo: 'DLO', dmo: 'DMO', insight: 'INSIGHT', segment: 'SEGMENT', unknown: 'NOT IN SNAPSHOT' } as const;
 
 const ROLE_RING: Record<FieldFlowNode['data']['role'], string> = {
   start: 'border-brand bg-brand-soft ring-2 ring-brand/30',

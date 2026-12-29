@@ -309,7 +309,7 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
   },
   {
     title: 'Definitions only',
-    body: 'DCAT reads definitions only. It never reads segment members, activation data, profiles, graph data, action trigger conditions, or the endpoint settings of an action target.',
+    body: 'DCAT reads definitions only: the SQL behind a calculated insight and the filter rule behind a segment, with personal-looking values masked. It never reads segment members, activation data, profiles, graph data, action trigger conditions, or the endpoint settings of an action target.',
     icon: 'shield',
   },
   {
@@ -351,7 +351,7 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
       },
       {
         term: 'Calculated Insight',
-        definition: 'A computed metric over one or more Data Model Objects. DCAT stores only its name, status, run state, and source objects — never the SQL expression — and shows a source that is missing from the snapshot as a Missing reference.',
+        definition: 'A computed metric over one or more Data Model Objects. DCAT stores its name, status, run state, source objects, and how it is calculated (the SQL and the formula behind each field) — never the rows it produces — and shows a source that is missing from the snapshot as a Missing reference.',
       },
       {
         term: 'Segment',

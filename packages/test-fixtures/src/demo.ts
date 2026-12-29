@@ -7,10 +7,47 @@ import type {
   TransformBundle,
   TransformVisualDefinition,
 } from '@dcat/core';
-import { explainTransform } from '@dcat/core';
+import { describeInsightDefinition, describeSegmentCriteria, explainTransform } from '@dcat/core';
 import { demoRichTransformDetail, demoStreamingTransformDetail } from './transformRich.ts';
 
 const richExplanation = explainTransform(demoRichTransformDetail);
+
+// Definitions below go through the same readers the live normalizers use, so the
+// demo shows exactly what a real org's metadata produces.
+const engagementInsight = describeInsightDefinition({
+  definitionType: 'SQL',
+  expression: 'SELECT Account_DMO__dlm.Id AS account_id__c, SUM(Order_DMO__dlm.Amount) AS total_spend__c, COUNT(Order_DMO__dlm.Id) AS order_count__c FROM Order_DMO__dlm JOIN Account_DMO__dlm ON Order_DMO__dlm.AccountId = Account_DMO__dlm.Id GROUP BY Account_DMO__dlm.Id',
+  dimensions: [{ apiName: 'account_id__c', displayName: 'Account', dataType: 'Text', formula: 'Account_DMO__dlm.Id' }],
+  measures: [
+    { apiName: 'total_spend__c', displayName: 'Total spend', dataType: 'Number', fieldAggregationType: 'AGGREGATABLE', formula: 'SUM(Order_DMO__dlm.Amount)' },
+    { apiName: 'order_count__c', displayName: 'Order count', dataType: 'Number', fieldAggregationType: 'AGGREGATABLE', formula: 'COUNT(Order_DMO__dlm.Id)' },
+  ],
+});
+
+const engagedCriteria = describeSegmentCriteria({
+  type: 'LogicalComparison',
+  operator: 'and',
+  filters: [
+    {
+      filter: {
+        subject: { objectApiName: 'Account_DMO__dlm', fieldApiName: 'AnnualRevenue', fieldLabel: 'Annual revenue' },
+        operator: 'greater than or equal',
+        subjectFieldDataType: 'NUMBER',
+        values: ['100000'],
+      },
+      containerObjectApiName: 'Account_DMO__dlm',
+    },
+    {
+      filter: {
+        subject: { objectApiName: 'Account_DMO__dlm', fieldApiName: 'Industry', fieldLabel: 'Industry' },
+        operator: 'equal',
+        subjectFieldDataType: 'TEXT',
+        values: ['Technology', 'Finance'],
+      },
+      containerObjectApiName: 'Account_DMO__dlm',
+    },
+  ],
+});
 
 export const DEMO_ORG_ALIAS = 'demo-uat';
 export const DEMO_ORG_ID = '00DDEMO000000000AAA';
@@ -873,6 +910,10 @@ export const demoInventory: InventorySnapshot = {
       lastRunStatus: 'Succeeded',
       lastRunAt: '2026-11-17T03:00:00.000Z',
       sources: ['Account_DMO__dlm', 'Contact_DMO__dlm'],
+      expression: engagementInsight.expression,
+      definitionType: engagementInsight.definitionType,
+      fields: engagementInsight.fields,
+      referencedFields: engagementInsight.references,
       provenance: provenance('/ssot/calculated-insights'),
     },
     {
@@ -902,6 +943,8 @@ export const demoInventory: InventorySnapshot = {
       lastPublishedEndDateTime: '2026-11-17T02:00:00.000Z',
       segmentMembershipTable: 'Engaged_Accounts_Segment__dll',
       marketSegmentId: null,
+      criteriaText: engagedCriteria?.text ?? null,
+      criteriaFields: engagedCriteria?.fields ?? null,
       provenance: provenance('/ssot/segments'),
     },
     {

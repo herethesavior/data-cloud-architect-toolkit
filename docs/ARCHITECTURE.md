@@ -57,7 +57,7 @@ It is defined in `apps/web/src/lib/workspace.ts` and used as the React Query key
 `InventorySnapshot` in `packages/core/src/domain.ts` is the single client-side contract. It contains:
 
 - `org` and API version metadata.
-- Fourteen discovered families: the six core families (`dataSpaces`, `dataStreams`, `dlos`, `mappings`, `dmos`, `dataTransforms`) plus eight optional families that load after the core ones — `identityResolutions`, `dataGraphs`, `dataActions`, `dataActionTargets`, `calculatedInsights` (metadata only; the SQL expression is never stored), `segments`, `activations`, and `activationTargets` (definitions only: no segment members, activation data, profiles, graph data, action trigger conditions, or action-target endpoint settings are ever stored).
+- Fourteen discovered families: the six core families (`dataSpaces`, `dataStreams`, `dlos`, `mappings`, `dmos`, `dataTransforms`) plus eight optional families that load after the core ones — `identityResolutions`, `dataGraphs`, `dataActions`, `dataActionTargets`, `calculatedInsights` (metadata only; its SQL and the formula behind each field are kept because they are the definition of the KPI, with personal-looking literals masked; the rows it produces are never read), `segments` (the filter rule is kept as plain language plus the fields it reads, never the raw criteria JSON), `activations`, and `activationTargets` (definitions only: no segment members, activation data, profiles, graph data, action trigger conditions, or action-target endpoint settings are ever stored).
 - Derived `relationships`.
 - `capabilities`, one retrieval result per family.
 - `warnings` for partial, unsupported, forbidden, omitted, and chunked results.

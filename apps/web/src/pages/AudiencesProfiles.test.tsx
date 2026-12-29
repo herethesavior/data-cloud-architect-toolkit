@@ -78,6 +78,55 @@ describe('Audiences & Profiles page', () => {
     expect(within(drawer).getByText('Technical details')).toBeInTheDocument();
   });
 
+  it('explains who a segment includes in plain language, with traceable fields', async () => {
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Segments results' });
+    fireEvent.click(within(table).getByText('Engaged Accounts'));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Who is included')).toBeInTheDocument();
+    expect(within(drawer).getByText(/Includes records where Annual revenue greater than or equal 100000 and Industry equal 'Technology', 'Finance'./)).toBeInTheDocument();
+    const fields = within(drawer).getByRole('list', { name: 'Fields this rule reads' });
+    expect(within(fields).getByTitle('Account_DMO__dlm.AnnualRevenue')).toHaveTextContent('Account DMO · AnnualRevenue');
+    expect(within(fields).getAllByRole('link', { name: /Trace field: Account_DMO__dlm./ })).toHaveLength(2);
+  });
+
+  it('says so when a segment exposes no readable filter rule', async () => {
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Segments results' });
+    fireEvent.click(within(table).getByText('Repeat Order Buyers'));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText(/No readable filter rule was returned/)).toBeInTheDocument();
+  });
+
+  it('explains how a calculated insight is computed, with its SQL and traceable fields', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Segments results' });
+    fireEvent.click(screen.getByRole('button', { name: 'Profiles & insights' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Calculated Insights' }));
+    const table = await screen.findByRole('table', { name: 'Calculated Insights results' });
+    fireEvent.click(within(table).getByText('Account Engagement Score'));
+    const drawer = await screen.findByRole('dialog');
+
+    expect(within(drawer).getByText('How it is calculated')).toBeInTheDocument();
+    const fields = within(drawer).getByRole('list', { name: 'Insight fields' });
+    expect(within(fields).getByText('Total spend')).toBeInTheDocument();
+    expect(within(fields).getByText('SUM(Order_DMO__dlm.Amount)')).toBeInTheDocument();
+    expect(within(fields).getByRole('link', { name: 'Trace Amount: Order_DMO__dlm.Amount' })).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByText('Show the SQL'));
+    expect(within(drawer).getByText((content) => content.startsWith('SELECT Account_DMO__dlm.Id AS account_id__c, SUM(Order_DMO__dlm.Amount)'))).toBeInTheDocument();
+  });
+
+  it('is honest when an insight has no field-level formulas', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Segments results' });
+    fireEvent.click(screen.getByRole('button', { name: 'Profiles & insights' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Calculated Insights' }));
+    const table = await screen.findByRole('table', { name: 'Calculated Insights results' });
+    fireEvent.click(within(table).getByText('Credit Limit Risk'));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText(/did not return field-level formulas/)).toBeInTheDocument();
+  });
+
   it('marks unresolved references honestly instead of linking them', async () => {
     renderPage();
     const table = await screen.findByRole('table', { name: 'Segments results' });

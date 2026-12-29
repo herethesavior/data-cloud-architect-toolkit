@@ -460,7 +460,7 @@ describe('Data 360 response normalization', () => {
     expect(result.items.map((item) => item.apiName)).toEqual(['Valid_Transform']);
   });
 
-  it('normalizes Calculated Insights from the collection envelope without storing SQL', () => {
+  it('normalizes Calculated Insights from the collection envelope and keeps how the KPI is computed', () => {
     const result = normalizeCalculatedInsights(JSON.parse(calculatedInsightsJson), context);
     expect(result.skipped).toBe(0);
     expect(result.items).toHaveLength(1);
@@ -475,8 +475,9 @@ describe('Data 360 response normalization', () => {
       // Dimensions then measures, de-duplicated (Account appears in both).
       sources: ['Account_DMO__dlm', 'Contact_DMO__dlm'],
     });
-    expect(JSON.stringify(result.items)).not.toContain('SELECT');
-    expect(JSON.stringify(result.items)).not.toContain('expression');
+    // The definition is metadata about the calculation, so the SQL is kept.
+    expect(result.items[0]!.expression).toBe('SELECT Id, COUNT(*) FROM Account_DMO__dlm GROUP BY Id');
+    expect(result.items[0]!.referencedFields).toBeNull();
   });
 
   it('skips Calculated Insight rows with no identifying api name', () => {

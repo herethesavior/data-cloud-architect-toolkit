@@ -18,7 +18,7 @@ import type {
   ResourceProvenance,
   TransformFieldFlow,
 } from '@dcat/core';
-import { explainTransform } from '@dcat/core';
+import { describeInsightDefinition, describeSegmentCriteria, explainTransform } from '@dcat/core';
 import { CliError, redactSensitive } from '@dcat/salesforce-cli';
 import { extractTransformLineage, parseTransformVisualDefinition } from './transformVisual.ts';
 
@@ -683,9 +683,10 @@ function insightSources(entry: JsonRecord): string[] {
 }
 
 /**
- * Calculated Insights metadata only: names, statuses, and the de-duplicated
- * source objects its dimensions/measures read. The SQL `expression` is never
- * copied into an inventory row.
+ * Calculated Insights: names, statuses, the source objects its fields read, and
+ * how the KPI is computed (decoded SQL and per-field formulas). The rows the
+ * insight produces are never requested. Creator and modifier identities are not
+ * copied.
  */
 export function normalizeCalculatedInsights(
   raw: unknown,
@@ -705,6 +706,7 @@ export function normalizeCalculatedInsights(
       skipped += 1;
       continue;
     }
+    const definition = describeInsightDefinition(entry);
     items.push({
       apiName,
       label: firstString(entry, ['displayName', 'label']),
@@ -714,6 +716,10 @@ export function normalizeCalculatedInsights(
       lastRunStatus: firstString(entry, ['lastRunStatus', 'lastRunState']),
       lastRunAt: firstString(entry, ['lastRunDateTime', 'lastRunAt']),
       sources: insightSources(entry),
+      expression: definition.expression,
+      definitionType: definition.definitionType,
+      fields: definition.fields.length > 0 ? definition.fields : null,
+      referencedFields: definition.references.length > 0 ? definition.references : null,
       provenance: makeProvenance(context),
     });
   }
@@ -722,9 +728,10 @@ export function normalizeCalculatedInsights(
 }
 
 /**
- * Segment definitions only, projected field by field: filter logic
- * (`includeCriteria`, `parameters`), member counts, and creator/modifier
- * identities are never copied into an inventory row.
+ * Segment definitions, projected field by field: the filter rule is stored as
+ * plain language plus the fields it reads (never the raw criteria JSON), while
+ * `parameters`, member counts, and creator/modifier identities are never
+ * copied into an inventory row.
  */
 export function normalizeSegments(
   raw: unknown,
@@ -744,6 +751,7 @@ export function normalizeSegments(
       skipped += 1;
       continue;
     }
+    const criteria = describeSegmentCriteria(entry.includeCriteria);
     items.push({
       apiName,
       displayName: firstString(entry, ['displayName', 'label']),
@@ -758,6 +766,8 @@ export function normalizeSegments(
       lastPublishedEndDateTime: firstString(entry, ['lastPublishedEndDateTime']),
       segmentMembershipTable: firstString(entry, ['segmentMembershipTable']),
       marketSegmentId: firstString(entry, ['marketSegmentId']),
+      criteriaText: criteria?.text ?? null,
+      criteriaFields: criteria && criteria.fields.length > 0 ? criteria.fields : null,
       provenance: makeProvenance(context),
     });
   }
