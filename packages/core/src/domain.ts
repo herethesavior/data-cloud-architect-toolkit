@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { apiVersionStatusSchema } from './compatibility.ts';
+import { transformExplanationSchema, transformFieldFlowSchema } from './transformSteps.ts';
 
 /**
  * The inventory path: the order data flows through an org, as shown on the
@@ -296,6 +297,11 @@ export const dataTransformSchema = z.object({
   definition: z.string().nullish(),
   /** Read-only canvas model extracted from Salesforce's own UI metadata when present. */
   visualDefinition: transformVisualDefinitionSchema.nullish(),
+  /**
+   * Compact source-field -> output-field links derived from the step graph
+   * (bounded; the full explanation lives on the lazy transform bundle).
+   */
+  fieldFlow: z.array(transformFieldFlowSchema).nullish(),
   dataSpace: z.string().nullish(),
   createdAt: z.string().nullish(),
   modifiedAt: z.string().nullish(),
@@ -525,6 +531,8 @@ export type TransformSchedule = z.infer<typeof transformScheduleSchema>;
 
 export const transformBundleSchema = z.object({
   transform: dataTransformSchema.nullable(),
+  /** Plain-language steps and field lineage, computed where the definition is read. */
+  explanation: transformExplanationSchema.nullish(),
   runs: z.array(transformRunSchema),
   schedule: transformScheduleSchema.nullable(),
   sections: z.object({

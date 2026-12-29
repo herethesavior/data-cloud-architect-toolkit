@@ -16,7 +16,9 @@ import type {
   DataTransform,
   RelationshipEdge,
   ResourceProvenance,
+  TransformFieldFlow,
 } from '@dcat/core';
+import { explainTransform } from '@dcat/core';
 import { CliError, redactSensitive } from '@dcat/salesforce-cli';
 import { extractTransformLineage, parseTransformVisualDefinition } from './transformVisual.ts';
 
@@ -594,6 +596,22 @@ export function normalizeDataStreams(raw: unknown, context: NormalizeContext): N
   return { items, skipped };
 }
 
+const MAX_SNAPSHOT_FIELD_FLOW = 1500;
+
+/**
+ * Bounded source-field -> output-field links for lineage. The full step-by-step
+ * explanation is built lazily with the transform bundle, so the inventory
+ * snapshot (which must stay relay-sized) only carries these links.
+ */
+function snapshotFieldFlow(entry: JsonRecord): TransformFieldFlow[] | undefined {
+  const explanation = explainTransform(entry);
+  if (!explanation.supported || explanation.fieldFlow.length === 0) return undefined;
+  return explanation.fieldFlow.slice(0, MAX_SNAPSHOT_FIELD_FLOW).map((flow) => ({
+    ...flow,
+    via: flow.via ? redactSensitive(flow.via) : null,
+  }));
+}
+
 export function normalizeDataTransforms(raw: unknown, context: NormalizeContext): NormalizedCollection<DataTransform> {
   const entries = extractCollection(raw, 'Data Transforms');
   const items: DataTransform[] = [];
@@ -634,6 +652,7 @@ export function normalizeDataTransforms(raw: unknown, context: NormalizeContext)
         return text ? redactSensitive(text) : text;
       })(),
       visualDefinition: parseTransformVisualDefinition(entry),
+      fieldFlow: snapshotFieldFlow(entry),
       dataSpace: entryDataSpace(entry),
       createdAt: firstString(entry, ['createdAt', 'createdDate', 'createdOn', 'CreatedDate']),
       modifiedAt: firstString(entry, ['modifiedAt', 'lastModifiedAt', 'modifiedDate', 'LastModifiedDate']),

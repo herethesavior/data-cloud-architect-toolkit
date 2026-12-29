@@ -199,6 +199,38 @@ describe('inventory relay chunks', () => {
       warning.code === ITEM_DETAILS_OMITTED_WARNING && warning.family === 'mappings'))).toBe(true);
   });
 
+  it('compacts oversized transform field flow and reports the omitted detail', () => {
+    const inventory = inventoryWithRows(1);
+    inventory.dataTransforms = [{
+      apiName: 'Big_Transform',
+      provenance: {
+        orgId: '00D',
+        orgAlias: 'test',
+        sourceEndpoint: '/ssot/data-transforms',
+        apiVersion: '67.0',
+        retrievedAt: '2026-01-01T00:00:00.000Z',
+        confidence: 'source' as const,
+      },
+      fieldFlow: Array.from({ length: 1_000 }, (_, index) => ({
+        fromObject: 'Source_DLO__dll',
+        fromField: `source_${index}_${'x'.repeat(400)}`,
+        toObject: 'Target_DMO__dlm',
+        toField: `target_${index}`,
+        kind: 'passthrough' as const,
+        confidence: 'exact' as const,
+        via: null,
+      })),
+    }];
+
+    const chunks = chunkInventorySnapshot(inventory, 200_000, 1);
+    const transform = chunks.flatMap((chunk) => chunk.dataTransforms)[0]!;
+
+    expect(transform.apiName).toBe('Big_Transform');
+    expect(transform.fieldFlow!.length).toBeLessThanOrEqual(200);
+    expect(chunks.some((chunk) => chunk.warnings.some((warning) =>
+      warning.code === ITEM_DETAILS_OMITTED_WARNING && warning.family === 'data-transforms'))).toBe(true);
+  });
+
   it('trims a single oversized row instead of making the whole inventory terminal', () => {
     const inventory = inventoryWithRows(1);
     inventory.dmos = [{

@@ -11,6 +11,7 @@ export const ITEM_DETAILS_OMITTED_WARNING = 'ITEM_DETAILS_OMITTED';
 export const MAX_CHUNK_ROWS = 5;
 /** Field maps are the bulkiest mapping rows; keep enough to explain the join. */
 const MAX_COMPACT_FIELD_MAPPINGS = 12;
+const MAX_COMPACT_FIELD_FLOW = 200;
 /** Identity survives every compaction pass so a trimmed row still identifies a record. */
 const IDENTITY_KEYS = new Set(['apiName', 'developerName', 'id', 'rulesetId', 'name', 'label', 'sourceObject', 'targetObject']);
 /**
@@ -126,6 +127,7 @@ function compactRow(field: ArrayField, row: unknown): unknown {
   if (field === 'dataTransforms') {
     delete compact.definition;
     delete compact.raw;
+    if (Array.isArray(compact.fieldFlow)) compact.fieldFlow = compact.fieldFlow.slice(0, MAX_COMPACT_FIELD_FLOW);
   } else if (field === 'dlos' || field === 'dmos') {
     delete compact.fields;
   } else if (field === 'mappings' && Array.isArray(compact.fieldMappings)) {

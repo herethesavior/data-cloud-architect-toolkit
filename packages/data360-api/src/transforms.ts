@@ -2,9 +2,11 @@ import type {
   DataTransform,
   RetrievalStatus,
   TransformBundle,
+  TransformExplanation,
   TransformRun,
   TransformSchedule,
 } from '@dcat/core';
+import { explainTransform } from '@dcat/core';
 import { CliError, redactSensitive, safeErrorMessage } from '@dcat/salesforce-cli';
 import { classifyRestFailure, isOutputLimitMessage } from './capabilities.ts';
 import type { RestClient } from './discover.ts';
@@ -139,6 +141,23 @@ function mergeCompactSeed(normalized: DataTransform, seed: DataTransform | null)
   };
 }
 
+/**
+ * Step-by-step explanation, computed here (where the full definition is in
+ * hand) so it is not lost when the raw definition is too large to relay. The
+ * result is redacted like every other detail field.
+ */
+function buildExplanation(record: Record<string, unknown>, compacted: boolean): TransformExplanation | null {
+  try {
+    const explained = explainTransform(record);
+    const result: TransformExplanation = !explained.supported && compacted
+      ? { ...explained, reason: 'Salesforce returned a reduced definition because the output was too large, so the steps cannot be explained.' }
+      : explained;
+    return JSON.parse(redactSensitive(JSON.stringify(result))) as TransformExplanation;
+  } catch {
+    return null;
+  }
+}
+
 function prepareSchedule(schedule: TransformSchedule): Prepared<TransformSchedule> {
   const raw = omitIfTooLarge(sanitizeRaw(schedule.raw), { omitted: true, reason: OMITTED_METADATA_MESSAGE });
   return { value: { ...schedule, raw: raw.value }, omitted: raw.omitted };
@@ -264,6 +283,7 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
   };
 
   let transform: DataTransform | null = null;
+  let explanation: TransformExplanation | null = null;
   let detailState: SectionState;
   try {
     let compacted = false;
@@ -289,6 +309,7 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
     }
     const prepared = prepareTransform(compacted ? mergeCompactSeed(normalized, seed) : normalized);
     transform = prepared.value;
+    explanation = buildExplanation(record, compacted);
     detailState = {
       status: prepared.omitted || compacted ? 'partial' : 'available',
       message: compacted
@@ -389,6 +410,7 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
 
   return {
     transform,
+    explanation,
     runs,
     schedule,
     sections: {
