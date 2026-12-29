@@ -76,7 +76,7 @@ describe('describe_object', () => {
     expect((await call('describe_object', { kind: 'dmo', apiName: 'orderitem_dmo__DLM' })).isError).toBe(false);
     const missing = await call('describe_object', { kind: 'dlo', apiName: 'Nope__dll' });
     expect(missing.isError).toBe(true);
-    expect(missing.data.error).toMatch(/No DLO named Nope__dll/);
+    expect(missing.data.error).toMatch(/No DLO named "Nope__dll"/);
     expect((await call('describe_object', { kind: 'bogus', apiName: 'x' })).isError).toBe(true);
   });
 

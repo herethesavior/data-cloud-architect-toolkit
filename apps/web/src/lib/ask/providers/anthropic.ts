@@ -132,7 +132,7 @@ export async function createAnthropicProvider(options: AnthropicProviderOptions)
       }
       // Effort trades thinking depth for tokens. The tools do the heavy lifting here,
       // so the cheapest setting is right, but only where the model accepts it.
-      if (!options.baseUrl && supportsEffort(options.model)) params.output_config = { effort: 'low' };
+      if (!options.baseUrl && supportsEffort(options.model)) params.output_config = { effort: request.effort ?? 'low' };
       try {
         return parseAnthropicResponse(await client.messages.create(params, { signal: request.signal }));
       } catch (error) {

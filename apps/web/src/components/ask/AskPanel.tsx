@@ -1,20 +1,23 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { InventorySnapshot } from '@dcat/core';
 import { answerPlainText, parseAnswerBlocks } from '../../lib/ask/answerBlocks.ts';
-import { askQuestion, unavailableReason } from '../../lib/ask/engine.ts';
-import { keyStore } from '../../lib/ask/keyStore.ts';
+import { askQuestion } from '../../lib/ask/engine.ts';
 import type { AskProgress, AskResult } from '../../lib/ask/orchestrator.ts';
 import type { PriorTurn } from '../../lib/ask/prompt.ts';
-import { keyMatchesProvider, validateBaseUrl } from '../../lib/ask/settings.ts';
+import { assistantStatus } from '../../lib/ask/readiness.ts';
+import { currentAskSettings } from '../../lib/ask/settings.ts';
 import { AskError } from '../../lib/ask/types.ts';
 import { useAskSettings } from '../../lib/ask/useAskSettings.ts';
 import { describeUsage, formatTokens, totalTokens, useSessionUsage } from '../../lib/ask/usage.ts';
 import type { FocusObject } from '../../lib/objectDetail.ts';
 import type { WorkspaceContext } from '../../lib/workspace.ts';
 import type { Page } from '../../navigation.ts';
-import { Badge, Button, CopyButton, Panel, SectionHeading } from '../ui/index.ts';
+import { Icon } from '../Icon.tsx';
+import { Badge, Button, CopyButton } from '../ui/index.ts';
 import { AnswerView } from './AnswerView.tsx';
+import { AskComposer } from './AskComposer.tsx';
+import { AskSetup } from './AskSetup.tsx';
 
 interface AskPanelProps {
   context: WorkspaceContext;
@@ -42,22 +45,12 @@ export function suggestQuestions(inventory: InventorySnapshot): string[] {
   return suggestions.slice(0, 4);
 }
 
-function needsKey(provider: string, baseUrl: string): boolean {
-  if (provider === 'anthropic') return true;
-  const checked = validateBaseUrl(baseUrl);
-  if (!checked.ok) return true;
-  try {
-    return !['localhost', '127.0.0.1', '[::1]'].includes(new URL(checked.url).hostname);
-  } catch {
-    return true;
-  }
-}
-
-const SETTINGS_ERRORS = new Set(['no-key', 'auth', 'model', 'not-enabled', 'provider']);
+/** Failures the user fixes by reconnecting the model. */
+const RECONNECT_ERRORS = new Set(['no-key', 'auth', 'model', 'provider']);
 
 export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskPanelProps) {
   const queryClient = useQueryClient();
-  const [settings] = useAskSettings();
+  const [settings, updateSettings] = useAskSettings();
   const session = useSessionUsage();
   const [question, setQuestion] = useState('');
   const [running, setRunning] = useState(false);
@@ -65,17 +58,25 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
   const [result, setResult] = useState<AskResult | null>(null);
   const [error, setError] = useState<AskError | null>(null);
   const [history, setHistory] = useState<PriorTurn[]>([]);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const suggestions = useMemo(() => suggestQuestions(inventory), [inventory]);
+  // Leaving the page stops an answer in progress: it would otherwise keep calling a paid provider.
+  useEffect(() => () => controller.current?.abort(), []);
   const blocks = useMemo(() => (result ? parseAnswerBlocks(result.report.segments) : []), [result]);
 
-  const unavailable = unavailableReason(settings);
-  const keyMissing = !unavailable && needsKey(settings.provider, settings.baseUrl)
-    && (!keyStore.has() || !keyMatchesProvider(settings));
+  const status = assistantStatus(settings);
 
   const ask = async (text: string) => {
     const trimmed = text.trim().slice(0, MAX_QUESTION);
     if (!trimmed || running) return;
+    if (assistantStatus(currentAskSettings()) === 'setup') {
+      // Keep the question, connect a model right here, then ask it.
+      setPending(trimmed);
+      setSetupOpen(true);
+      return;
+    }
     const abort = new AbortController();
     controller.current = abort;
     setRunning(true);
@@ -88,7 +89,7 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
         inventory,
         context,
         queryClient,
-        settings,
+        settings: currentAskSettings(),
         prior: history,
         signal: abort.signal,
         onProgress: (event) => setProgress((current) => [...current.slice(-5), event]),
@@ -104,37 +105,50 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
     }
   };
 
-  if (unavailable?.code === 'hosted') {
+  const title = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="ask-heading" className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
+        <span className="grid size-7 place-items-center rounded-lg bg-brand-soft text-brand"><Icon name="sparkles" size={16} /></span>
+        Ask about this org
+      </h2>
+      {status === 'ready' ? (
+        <Badge tone="success" dot title="Your questions and the metadata used to answer them go to this model.">{settings.model}</Badge>
+      ) : status === 'setup' ? (
+        <Badge tone="neutral" title="Connect a model to start asking.">Not connected</Badge>
+      ) : null}
+    </div>
+  );
+
+  if (status === 'hosted') {
     return (
-      <Panel aria-labelledby="ask-heading">
-        <SectionHeading id="ask-heading" title="Ask about this org" description="Plain-English questions, answered from this org's metadata." />
-        <p className="mt-3 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">{unavailable.message} {unavailable.hint}</p>
-      </Panel>
+      <section aria-labelledby="ask-heading">
+        {title}
+        <p className="mt-2 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">
+          Asking questions in plain English works when you run DCAT on your own computer, because the hosted site cannot call your AI provider.
+          Run <span className="mono">npx -y @dcat-toolkit/dcat@latest</span> and open <span className="mono">http://127.0.0.1:3847</span>.
+        </p>
+      </section>
     );
   }
 
-  if (unavailable) {
+  if (status === 'paused') {
     return (
-      <Panel aria-labelledby="ask-heading">
-        <SectionHeading
-          id="ask-heading"
-          title="Ask about this org"
-          description="Connect your own AI model and ask questions in plain English. DCAT looks things up in this org's metadata and shows its sources."
-          action={<Button variant="secondary" onClick={() => onNavigate('settings')}>Set up the assistant</Button>}
-        />
-        <p className="mt-3 text-xs text-ink-soft">Off by default. Questions and the metadata needed to answer them are sent to the provider you choose, never to DCAT.</p>
-      </Panel>
+      <section aria-labelledby="ask-heading">
+        {title}
+        <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">
+          <span>The assistant is paused. No questions are sent anywhere.</span>
+          <Button variant="secondary" className="px-2.5 py-1 text-xs" onClick={() => updateSettings({ enabled: true })}>Resume</Button>
+        </div>
+      </section>
     );
   }
 
   return (
-    <Panel aria-labelledby="ask-heading">
-      <SectionHeading
-        id="ask-heading"
-        title="Ask about this org"
-        description="Answers come from this org's metadata, with sources you can open. Nothing is guessed."
-        action={<Badge tone="neutral" title="Your questions and the metadata used to answer them go to this model.">{settings.model}</Badge>}
-      />
+    <section aria-labelledby="ask-heading">
+      {title}
+      <p className="mt-1 text-sm text-ink-soft">
+        Ask in plain English. Answers come from this org's metadata, with sources you can open. Nothing is guessed.
+      </p>
 
       <form
         className="mt-4 space-y-3"
@@ -143,38 +157,19 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
           void ask(question);
         }}
       >
-        <label htmlFor="ask-question" className="label-xs block">Your question</label>
-        <textarea
-          id="ask-question"
-          className="input min-h-[4.5rem] w-full resize-y py-2 text-sm"
-          rows={2}
+        <AskComposer
+          question={question}
           maxLength={MAX_QUESTION}
-          value={question}
-          placeholder="For example: How is Enrich Order Items built, and which orders does it keep?"
-          onChange={(event) => setQuestion(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              void ask(question);
-            }
-          }}
+          onChange={setQuestion}
+          onSubmit={() => void ask(question)}
+          onStop={() => controller.current?.abort()}
+          running={running}
+          settings={settings}
+          update={updateSettings}
+          ready={status === 'ready'}
+          onConnect={() => setSetupOpen(true)}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" disabled={running || keyMissing || question.trim().length === 0}>
-            {running ? 'Asking…' : 'Ask'}
-          </Button>
-          {running ? <Button variant="secondary" onClick={() => controller.current?.abort()}>Stop</Button> : null}
-          {keyMissing ? (
-            <span className="text-xs text-ink-soft">
-              Add your API key in{' '}
-              <button type="button" className="font-semibold text-brand underline underline-offset-2" onClick={() => onNavigate('settings')}>Settings</button>{' '}
-              to ask.
-            </span>
-          ) : (
-            <span className="text-xs text-ink-faint">Ctrl or ⌘ + Enter to ask</span>
-          )}
-        </div>
-        {suggestions.length > 0 && !running && !result ? (
+        {suggestions.length > 0 && !running && !result && !setupOpen ? (
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Example questions">
             <span className="text-xs text-ink-soft">Try:</span>
             {suggestions.map((suggestion) => (
@@ -182,7 +177,6 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
                 key={suggestion}
                 type="button"
                 className="btn-secondary px-2.5 py-1 text-xs"
-                disabled={keyMissing}
                 onClick={() => {
                   setQuestion(suggestion);
                   void ask(suggestion);
@@ -194,6 +188,23 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
           </div>
         ) : null}
       </form>
+
+      {setupOpen ? (
+        <div className="mt-3">
+          <AskSetup
+            settings={settings}
+            update={updateSettings}
+            pendingQuestion={pending ?? undefined}
+            onCancel={() => { setSetupOpen(false); setPending(null); }}
+            onConnected={() => {
+              setSetupOpen(false);
+              const next = pending;
+              setPending(null);
+              if (next) void ask(next);
+            }}
+          />
+        </div>
+      ) : null}
 
       <div aria-live="polite" className="mt-3">
         {running ? (
@@ -211,14 +222,17 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
         <div role="alert" className="mt-3 rounded-lg border border-danger/20 bg-danger-soft px-3.5 py-3 text-sm text-danger">
           <p className="font-medium">{error.message}</p>
           {error.hint ? <p className="mt-1 text-xs">{error.hint}</p> : null}
-          {SETTINGS_ERRORS.has(error.code) ? (
-            <Button variant="secondary" className="mt-2 px-2.5 py-1 text-xs" onClick={() => onNavigate('settings')}>Open Settings</Button>
+          {RECONNECT_ERRORS.has(error.code) ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button variant="secondary" className="px-2.5 py-1 text-xs" onClick={() => { setError(null); setSetupOpen(true); }}>Reconnect</Button>
+              <Button variant="quiet" className="px-2.5 py-1 text-xs" onClick={() => onNavigate('settings')}>Open Settings</Button>
+            </div>
           ) : null}
         </div>
       ) : null}
 
       {result ? (
-        <section className="mt-4 space-y-3" aria-label="Answer">
+        <section className="mt-4 space-y-3" aria-label="Answer" aria-live="polite">
           <div className="rounded-lg border border-line bg-surface-alt/50 p-4">
             <AnswerView blocks={blocks} onOpen={onFocusObject} />
           </div>
@@ -235,8 +249,8 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
             </summary>
             <ul className="mt-2 space-y-1" aria-label="Lookups">
               {result.trace.length === 0 ? <li>No lookups were made.</li> : null}
-              {result.trace.map((entry) => (
-                <li key={entry.id}>
+              {result.trace.map((entry, index) => (
+                <li key={`${index}-${entry.id}`}>
                   <span aria-hidden="true">{entry.isError ? '✗' : '✓'} </span>
                   {entry.summary}
                 </li>
@@ -255,6 +269,6 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
           </div>
         </section>
       ) : null}
-    </Panel>
+    </section>
   );
 }

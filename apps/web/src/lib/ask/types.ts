@@ -5,13 +5,29 @@
 
 export type ProviderId = 'anthropic' | 'openai-compatible';
 
+/** How much effort an answer gets: more lookups, longer answers, and deeper reasoning where the model supports it. */
+export type AskEffort = 'low' | 'medium' | 'high';
+export const ASK_EFFORTS: readonly AskEffort[] = ['low', 'medium', 'high'];
+
 export interface AskSettings {
-  /** Off until the user turns it on and supplies their own provider. */
+  /**
+   * Whether the assistant is shown. On by default in the local app; it only answers once
+   * a provider is connected. Turning it off hides it and stops all requests.
+   */
   enabled: boolean;
+  /**
+   * True once the user connected a provider after being told what is sent. A model on
+   * this computer needs no consent because nothing leaves it.
+   */
+  consented: boolean;
   provider: ProviderId;
   /** Required for `openai-compatible`; optional gateway override for Anthropic. */
   baseUrl: string;
   model: string;
+  /** Models used before with a provider that has no fixed list, newest first. */
+  recentModels: string[];
+  /** Answer depth chosen in the composer. The budgets below are ceilings it cannot exceed. */
+  effort: AskEffort;
   /** Hard ceiling on estimated input tokens for one request. */
   maxInputTokens: number;
   maxOutputTokens: number;
@@ -25,13 +41,16 @@ export interface AskSettings {
 }
 
 export const DEFAULT_ASK_SETTINGS: AskSettings = {
-  enabled: false,
+  enabled: true,
+  consented: false,
   provider: 'anthropic',
   baseUrl: '',
   model: 'claude-haiku-5-5',
+  recentModels: [],
+  effort: 'low',
   maxInputTokens: 20_000,
-  maxOutputTokens: 1_200,
-  maxToolRounds: 5,
+  maxOutputTokens: 3_000,
+  maxToolRounds: 8,
   sessionTokenBudget: 200_000,
   rememberKey: false,
   keyScope: '',
@@ -107,6 +126,8 @@ export interface LlmRequest {
   toolChoice?: 'auto' | 'none';
   messages: ChatMessage[];
   maxOutputTokens: number;
+  /** Answer depth; each provider maps it to what its models accept, or ignores it. */
+  effort?: AskEffort;
   signal?: AbortSignal;
 }
 

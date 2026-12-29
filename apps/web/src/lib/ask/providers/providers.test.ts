@@ -173,6 +173,22 @@ describe('OpenAI-compatible adapter', () => {
     expect(JSON.stringify(params)).not.toContain(KEY);
   });
 
+  it('passes the chosen depth to the models that take it, and to no others', async () => {
+    const send = async (baseUrl: string, model: string, effort: 'low' | 'medium' | 'high') => {
+      const { client, create } = fakeOpenAi({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] });
+      const provider = await createOpenAiCompatibleProvider({ apiKey: KEY, model, baseUrl, client });
+      await provider.complete(request({ effort }));
+      return (create.mock.calls[0] as unknown as [Record<string, any>])[0];
+    };
+    const reasoning = await send('https://api.openai.com/v1', 'gpt-5-mini', 'high');
+    expect(reasoning.reasoning_effort).toBe('high');
+    // Reasoning tokens count against the limit, so the answer is given room beyond them.
+    expect(reasoning.max_completion_tokens).toBeGreaterThan(1_200);
+    expect((await send('https://api.openai.com/v1', 'gpt-4.1-mini', 'high'))).not.toHaveProperty('reasoning_effort');
+    expect((await send('http://localhost:11434/v1', 'gpt-5-mini', 'high'))).not.toHaveProperty('reasoning_effort');
+    expect((await send('https://example.com/v1', 'o3-mini', 'high'))).not.toHaveProperty('reasoning_effort');
+  });
+
   it('forbids tool calls on the final round without dropping the definitions', async () => {
     const { client, create } = fakeOpenAi({ choices: [{ message: { content: 'done' }, finish_reason: 'stop' }] });
     const provider = await createOpenAiCompatibleProvider({ apiKey: KEY, model: 'gpt-x', baseUrl: 'https://api.openai.com/v1', client });
@@ -286,5 +302,19 @@ describe('createProvider', () => {
     await expect(createProvider({ ...base, provider: 'openai-compatible', baseUrl: '', model: 'm' }, KEY)).rejects.toMatchObject({ code: 'provider' });
     await expect(createProvider({ ...base, provider: 'openai-compatible', baseUrl: 'http://api.example.com/v1', model: 'm' }, KEY)).rejects.toMatchObject({ code: 'provider' });
     await expect(createProvider({ ...base, provider: 'anthropic', baseUrl: 'ftp://x', model: 'm' }, KEY)).rejects.toMatchObject({ code: 'provider' });
+  });
+});
+
+describe('anthropic depth', () => {
+  it('sends the chosen effort to models that accept it, and low when none is chosen', async () => {
+    const send = async (effort: 'low' | 'medium' | 'high' | undefined) => {
+      const { client, create } = fakeAnthropic({ content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } });
+      const provider = await createAnthropicProvider({ apiKey: KEY, model: 'claude-sonnet-5-5', client });
+      await provider.complete(request({ effort }));
+      return (create.mock.calls[0] as unknown as [Record<string, any>])[0];
+    };
+    expect((await send('high')).output_config).toEqual({ effort: 'high' });
+    expect((await send('medium')).output_config).toEqual({ effort: 'medium' });
+    expect((await send(undefined)).output_config).toEqual({ effort: 'low' });
   });
 });

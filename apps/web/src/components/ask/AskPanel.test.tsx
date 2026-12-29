@@ -19,6 +19,8 @@ vi.mock('../../lib/ask/engine.ts', async (importOriginal) => ({
   askQuestion: engine.askQuestion,
 }));
 vi.mock('../../lib/hosted.ts', () => ({ isHosted: () => hosted.value }));
+const connect = vi.hoisted(() => ({ connectProvider: vi.fn() }));
+vi.mock('../../lib/ask/connect.ts', () => ({ connectProvider: connect.connectProvider }));
 
 const context = createWorkspaceContext('live', { ...demoOrgs[0]!, alias: 'prod-org', orgId: '00DXX0000001PROD' })!;
 
@@ -53,7 +55,8 @@ function renderPanel() {
   return { onNavigate, onFocusObject };
 }
 
-const turnOn = (patch: Record<string, unknown> = {}) => saveAskSettings({ ...DEFAULT_ASK_SETTINGS, enabled: true, ...patch });
+/** A connected assistant: consent given and (in the tests below) a key saved. */
+const turnOn = (patch: Record<string, unknown> = {}) => saveAskSettings({ ...DEFAULT_ASK_SETTINGS, enabled: true, consented: true, ...patch });
 
 beforeEach(() => {
   localStorage.clear();
@@ -61,6 +64,7 @@ beforeEach(() => {
   resetSessionUsage();
   hosted.value = false;
   engine.askQuestion.mockReset();
+  connect.connectProvider.mockReset();
 });
 afterEach(async () => {
   cleanup();
@@ -68,45 +72,93 @@ afterEach(async () => {
 });
 
 describe('Ask panel: availability', () => {
-  it('is off by default and points to Settings instead of asking anything', () => {
-    const { onNavigate } = renderPanel();
-    expect(screen.getByText(/Off by default/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Your question')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Set up the assistant' }));
-    expect(onNavigate).toHaveBeenCalledWith('settings');
-  });
-
-  it('explains that the hosted site cannot call a model, and offers no input', () => {
-    hosted.value = true;
-    turnOn();
+  it('is on from the start: the question box is there, and nothing is sent until a model is connected', () => {
     renderPanel();
-    expect(screen.getByText(/available when you run DCAT on your own computer/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Your question')).not.toBeInTheDocument();
-  });
-
-  it('asks for a key before it will ask anything, and says where to add it', async () => {
-    turnOn();
-    const { onNavigate } = renderPanel();
-    expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(onNavigate).toHaveBeenCalledWith('settings');
+    expect(screen.getByLabelText('Your question')).toBeInTheDocument();
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Connect a model' })).not.toBeInTheDocument();
     expect(engine.askQuestion).not.toHaveBeenCalled();
   });
 
-  it('will not ask with a key that was saved for a different provider', async () => {
+  it('keeps the question and opens the connect form right there when asked before connecting', () => {
+    renderPanel();
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'How is Enrich Order Items built?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(screen.getByRole('form', { name: 'Connect a model' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect and ask' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Your question')).toHaveValue('How is Enrich Order Items built?');
+    expect(engine.askQuestion).not.toHaveBeenCalled();
+  });
+
+  it('connects, then asks the waiting question without making the user retype it', async () => {
+    connect.connectProvider.mockImplementation(async (_request: unknown, update: (patch: Record<string, unknown>) => void) => {
+      await keyStore.set('sk-test-0123456789abcdefghij', false);
+      update({ consented: true, keyScope: 'anthropic|api.anthropic.com' });
+      return { ok: true, message: 'Connected.', hint: null, usage: null };
+    });
+    engine.askQuestion.mockResolvedValue(answer());
+    renderPanel();
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'How is Enrich Order Items built?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-0123456789abcdefghij' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and ask' }));
+
+    await screen.findByRole('region', { name: 'Answer' });
+    expect(connect.connectProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: 'sk-test-0123456789abcdefghij', draft: expect.objectContaining({ provider: 'anthropic' }) }),
+      expect.any(Function),
+    );
+    expect(engine.askQuestion).toHaveBeenCalledWith(expect.objectContaining({ question: 'How is Enrich Order Items built?' }));
+    expect(screen.queryByRole('form', { name: 'Connect a model' })).not.toBeInTheDocument();
+  });
+
+  it('shows why a connection failed, keeps the form open, and does not ask', async () => {
+    connect.connectProvider.mockResolvedValue({ ok: false, message: 'The provider did not accept the API key.', hint: 'Check the key.', usage: null });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Anything' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-test-wrong-0123456789' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and ask' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The provider did not accept the API key. Check the key.');
+    expect(screen.getByRole('form', { name: 'Connect a model' })).toBeInTheDocument();
+    expect(engine.askQuestion).not.toHaveBeenCalled();
+  });
+
+  it('asks for the missing key without calling the provider, and never offers a key from another provider', async () => {
     turnOn({ provider: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', model: 'm', keyScope: 'anthropic|api.anthropic.com' });
     await keyStore.set('sk-test-0123456789abcdefghij', false);
     renderPanel();
     fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Hello?' } });
-    expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
-    expect(screen.getByText(/to ask\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(screen.getByRole('form', { name: 'Connect a model' })).toBeInTheDocument();
+    expect(engine.askQuestion).not.toHaveBeenCalled();
   });
 
-  it('does not need a key for a model running on this computer', () => {
-    turnOn({ provider: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', model: 'llama3' });
+  it('explains that the hosted site cannot call a model, and offers no input', () => {
+    hosted.value = true;
     renderPanel();
+    expect(screen.getByText(/works when you run DCAT on your own computer/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your question')).not.toBeInTheDocument();
+  });
+
+  it('can be paused, says nothing is sent while paused, and resumes', () => {
+    turnOn({ enabled: false });
+    renderPanel();
+    expect(screen.getByText(/paused\. No questions are sent anywhere/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your question')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(screen.getByLabelText('Your question')).toBeInTheDocument();
+  });
+
+  it('does not need a key or consent for a model running on this computer', async () => {
+    engine.askQuestion.mockResolvedValue(answer());
+    saveAskSettings({ ...DEFAULT_ASK_SETTINGS, provider: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', model: 'llama3' });
+    renderPanel();
+    expect(screen.queryByText('Not connected')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Hello?' } });
-    expect(screen.getByRole('button', { name: 'Ask' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    await screen.findByRole('region', { name: 'Answer' });
+    expect(screen.queryByRole('form', { name: 'Connect a model' })).not.toBeInTheDocument();
   });
 });
 
@@ -178,6 +230,15 @@ describe('Ask panel: asking', () => {
     expect(screen.queryByRole('region', { name: 'Answer' })).not.toBeInTheDocument();
     fireEvent.click(within(alert).getByRole('button', { name: 'Open Settings' }));
     expect(onNavigate).toHaveBeenCalledWith('settings');
+  });
+
+  it('offers to reconnect right there when the key or model is rejected', async () => {
+    engine.askQuestion.mockRejectedValue(new AskError('auth', 'The provider did not accept the API key.'));
+    renderPanel();
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Anything' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Reconnect' }));
+    expect(screen.getByRole('form', { name: 'Connect a model' })).toBeInTheDocument();
   });
 
   it('turns an unexpected failure into a calm message, never a stack trace', async () => {

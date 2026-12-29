@@ -4,6 +4,7 @@ import type { CitationReport } from './citations.ts';
 import { SYSTEM_PROMPT, buildUserMessage } from './prompt.ts';
 import type { PriorTurn } from './prompt.ts';
 import { compressToolResults, estimateRequest } from './tokens.ts';
+import { effectiveLimits } from './settings.ts';
 import { runTool, toolSpecs } from './tools.ts';
 import type { ToolContext } from './tools.ts';
 import { addUsage, AskError, EMPTY_USAGE } from './types.ts';
@@ -24,7 +25,7 @@ export interface ToolTraceEntry {
   evidence: string[];
 }
 
-export type StoppedBy = 'tool-rounds' | 'input-budget' | 'output-limit' | 'refusal' | null;
+export type StoppedBy = 'tool-rounds' | 'input-budget' | 'session-budget' | 'output-limit' | 'refusal' | null;
 
 export interface AskResult {
   question: string;
@@ -100,6 +101,7 @@ export function buildCaveats(args: {
   }
   if (args.stoppedBy === 'tool-rounds') caveats.push('The assistant reached its lookup limit before it could check everything.');
   if (args.stoppedBy === 'input-budget') caveats.push('Stopped early to stay within the input token limit you set. Ask about one object or transform at a time.');
+  if (args.stoppedBy === 'session-budget') caveats.push('Stopped early because this session reached the token budget you set. Raise it in Settings to continue.');
   if (args.stoppedBy === 'output-limit') caveats.push('The answer was cut off at the output token limit you set.');
   if (args.stoppedBy === 'refusal') caveats.push('The provider declined to answer this request.');
   return caveats;
@@ -133,9 +135,10 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
   let answer = '';
   let stoppedBy: StoppedBy = null;
 
-  for (let round = 1; round <= settings.maxToolRounds + 1; round += 1) {
+  const limits = effectiveLimits(settings);
+  for (let round = 1; round <= limits.toolRounds + 1; round += 1) {
     ensureActive(signal);
-    const finalRound = round > settings.maxToolRounds;
+    const finalRound = round > limits.toolRounds;
     if (finalRound) {
       stoppedBy = 'tool-rounds';
       messages = [...messages, { role: 'user', content: FINAL_NUDGE }];
@@ -155,8 +158,22 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
       break;
     }
 
+    // The budget is checked before every request, not only before the question: a question can make
+    // several requests, and each may be large, so a check at the start alone can be exceeded many times over.
+    if (settings.sessionTokenBudget > 0 && (input.sessionUsed ?? 0) + totalTokens(usage) >= settings.sessionTokenBudget) {
+      stoppedBy = 'session-budget';
+      break;
+    }
+
     input.onProgress?.({ type: 'asking', label: round === 1 ? 'Reading your question…' : 'Working out the answer…' });
-    const turn = await provider.complete({ system: SYSTEM_PROMPT, tools, toolChoice, messages, maxOutputTokens: settings.maxOutputTokens, signal });
+    let turn;
+    try {
+      turn = await provider.complete({ system: SYSTEM_PROMPT, tools, toolChoice, messages, maxOutputTokens: limits.outputTokens, effort: settings.effort, signal });
+    } catch (error) {
+      // Stop is not a failure, whatever shape the SDK's abort error takes.
+      if (signal?.aborted) throw new AskError('aborted', 'Stopped.');
+      throw error;
+    }
     calls += 1;
     usage = addUsage(usage, turn.usage);
 
@@ -199,7 +216,9 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
   }
 
   const text = answer.trim()
-    || 'I could not finish an answer within the limits you set. Try asking about one object or transform at a time.';
+    || (stoppedBy === 'session-budget'
+      ? 'I stopped because this session reached the token budget you set. Raise it in Settings to keep going.'
+      : 'I could not finish an answer within the limits you set. Try asking about one object or transform at a time.');
   const report = verifyCitations(text, inventory, evidence);
   // A lookup that succeeded counts, even one with no record to cite (such as a completeness check).
   const grounded = trace.some((entry) => !entry.isError);

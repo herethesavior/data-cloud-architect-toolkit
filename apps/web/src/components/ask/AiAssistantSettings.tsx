@@ -1,7 +1,8 @@
-import { useReducer, useState, useSyncExternalStore } from 'react';
+import { useEffect, useReducer, useState, useSyncExternalStore } from 'react';
 import { testConnection } from '../../lib/ask/engine.ts';
 import type { ConnectionTest } from '../../lib/ask/engine.ts';
 import { checkApiKey, keyStore } from '../../lib/ask/keyStore.ts';
+import { assistantStatus } from '../../lib/ask/readiness.ts';
 import { clearRequestLog, getLastRequest, subscribeRequestLog } from '../../lib/ask/requestLog.ts';
 import { keyMatchesProvider, providerScope, validateBaseUrl } from '../../lib/ask/settings.ts';
 import { DEFAULT_ASK_SETTINGS } from '../../lib/ask/types.ts';
@@ -9,7 +10,7 @@ import type { ProviderId } from '../../lib/ask/types.ts';
 import { useAskSettings } from '../../lib/ask/useAskSettings.ts';
 import { formatTokens, resetSessionUsage, totalTokens, useSessionUsage } from '../../lib/ask/usage.ts';
 import { isHosted } from '../../lib/hosted.ts';
-import { Badge, Button, ConfirmDialog, Panel, SectionHeading } from '../ui/index.ts';
+import { Badge, Button, Panel, SectionHeading } from '../ui/index.ts';
 
 const ANTHROPIC_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
 
@@ -65,9 +66,12 @@ export function AiAssistantSettings() {
   const [keyInput, setKeyInput] = useState('');
   const [keyMessage, setKeyMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [hasKey, setHasKey] = useState(() => keyStore.has());
+  // Erasing local data clears the key from outside this panel; follow the store when settings change.
+  useEffect(() => {
+    setHasKey(keyStore.has());
+  }, [settings]);
   // The key store is outside React; bump this to re-read where the key now lives.
   const [, refreshKeyState] = useReducer((count: number) => count + 1, 0);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<ConnectionTest | null>(null);
 
@@ -82,6 +86,7 @@ export function AiAssistantSettings() {
     );
   }
 
+  const status = assistantStatus(settings);
   const urlCheck = settings.baseUrl ? validateBaseUrl(settings.baseUrl) : null;
   const compat = settings.provider === 'openai-compatible';
 
@@ -97,13 +102,14 @@ export function AiAssistantSettings() {
       await keyStore.set(checked.key, settings.rememberKey);
       setKeyInput('');
       setHasKey(true);
-      update({ keyScope: scope });
+      // Saving a key next to the "what is sent" notice above is the agreement to send questions to this provider.
+      update({ keyScope: scope, consented: true });
       setKeyMessage({ tone: 'ok', text: settings.rememberKey ? 'Key saved on this device, encrypted.' : 'Key saved for this session.' });
     } catch {
       setKeyMessage({ tone: 'error', text: 'Could not save the key on this device. It will be used for this session only.' });
       await keyStore.set(checked.key, false);
       setHasKey(true);
-      update({ keyScope: scope, rememberKey: false });
+      update({ keyScope: scope, rememberKey: false, consented: true });
     }
     refreshKeyState();
   };
@@ -111,7 +117,7 @@ export function AiAssistantSettings() {
   const forgetKey = async () => {
     await keyStore.forget();
     setHasKey(false);
-    update({ keyScope: '' });
+    update({ keyScope: '', consented: false });
     setKeyMessage({ tone: 'ok', text: 'Key removed from this browser.' });
     setTest(null);
     refreshKeyState();
@@ -152,8 +158,12 @@ export function AiAssistantSettings() {
       <SectionHeading
         id="ai-settings-heading"
         title="AI assistant (bring your own model)"
-        description="Ask questions in plain English on the Dashboard. DCAT looks things up in this org's metadata and your model writes the answer, with sources you can open."
-        action={<Badge tone={settings.enabled ? 'success' : 'neutral'} dot>{settings.enabled ? 'On' : 'Off'}</Badge>}
+        description="Ask questions in plain English on the Dashboard. DCAT looks things up in this org's metadata and your model writes the answer, with sources you can open. It is available by default and starts answering as soon as you connect a model."
+        action={(
+          <Badge tone={status === 'ready' ? 'success' : 'neutral'} dot>
+            {status === 'ready' ? 'Ready' : status === 'paused' ? 'Paused' : 'Not connected'}
+          </Badge>
+        )}
       />
 
       <div className="mt-4 space-y-5">
@@ -270,8 +280,8 @@ export function AiAssistantSettings() {
           <p className="mt-2 text-xs text-ink-soft">These keep a single question, and a whole session, from costing more than you expect. Most questions use a few thousand tokens, mostly served from the provider's cache.</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             <NumberField id="ai-max-input" label="Input per request" help="Tokens sent in one request. The assistant shrinks old lookups, then stops, before going over." value={settings.maxInputTokens} min={4_000} max={200_000} step={1_000} onChange={(value) => update({ maxInputTokens: value })} />
-            <NumberField id="ai-max-output" label="Answer length" help="Most tokens the model may write in one reply." value={settings.maxOutputTokens} min={200} max={8_000} step={100} onChange={(value) => update({ maxOutputTokens: value })} />
-            <NumberField id="ai-rounds" label="Lookup rounds per question" help="How many times the model may ask DCAT to look something up." value={settings.maxToolRounds} min={1} max={8} onChange={(value) => update({ maxToolRounds: value })} />
+            <NumberField id="ai-max-output" label="Answer length" help="The longest reply allowed. The depth chosen on Home stays within this." value={settings.maxOutputTokens} min={200} max={8_000} step={100} onChange={(value) => update({ maxOutputTokens: value })} />
+            <NumberField id="ai-rounds" label="Lookup rounds per question" help="The most lookups allowed. The depth chosen on Home stays within this." value={settings.maxToolRounds} min={1} max={8} onChange={(value) => update({ maxToolRounds: value })} />
             <NumberField id="ai-session" label="Tokens per session" help="Stops new questions once this many tokens are used. 0 means no limit." value={settings.sessionTokenBudget} min={0} max={5_000_000} step={10_000} onChange={(value) => update({ sessionTokenBudget: value })} />
           </div>
           <p className="mt-3 flex flex-wrap items-center gap-3 text-xs text-ink-soft">
@@ -285,9 +295,9 @@ export function AiAssistantSettings() {
             {testing ? 'Testing…' : 'Test connection'}
           </Button>
           {settings.enabled ? (
-            <Button variant="secondary" onClick={() => update({ enabled: false })}>Turn off</Button>
+            <Button variant="quiet" onClick={() => update({ enabled: false })}>Pause the assistant</Button>
           ) : (
-            <Button variant="primary" onClick={() => setConfirmOpen(true)}>Turn on the assistant</Button>
+            <Button variant="primary" onClick={() => update({ enabled: true })}>Resume the assistant</Button>
           )}
           {test ? (
             <span className={`text-xs ${test.ok ? 'text-success' : 'text-danger'}`} role={test.ok ? 'status' : 'alert'}>
@@ -312,24 +322,6 @@ export function AiAssistantSettings() {
         </details>
       </div>
 
-      {confirmOpen ? (
-        <ConfirmDialog
-          title="Send questions and metadata to your AI provider?"
-          description="When you ask a question, DCAT sends your question and short results from metadata lookups to the provider and model you chose."
-          consequences={(
-            <ul className="list-disc space-y-1 pl-5 text-sm text-ink-soft">
-              <li>That can include object and field names, transform and KPI definitions, and segment rules from this org.</li>
-              <li>It never includes customer records, segment members, or credentials for Salesforce.</li>
-              <li>Your provider's own terms and retention apply. Check them against your organization's policy.</li>
-              <li>You can turn this off, forget your key, and see what was sent at any time.</li>
-            </ul>
-          )}
-          confirmLabel="Turn on"
-          cancelLabel="Not now"
-          onConfirm={() => { setConfirmOpen(false); update({ enabled: true }); }}
-          onClose={() => setConfirmOpen(false)}
-        />
-      ) : null}
     </Panel>
   );
 }

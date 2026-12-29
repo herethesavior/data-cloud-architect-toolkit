@@ -22,15 +22,26 @@ export function ModelCoverage({ inventory, onFocusObject }: ModelCoverageProps) 
   if (coverage.rows.length === 0 || coverage.total === 0) return null;
 
   const overall = Math.round((coverage.mapped / coverage.total) * 100);
-  const shown = coverage.rows.slice(0, MAX_ROWS);
-  const hidden = coverage.rows.length - shown.length;
+  // Only objects with a gap are worth a row; a wall of full bars says nothing.
+  const gaps = coverage.rows.filter((row) => row.mapped < row.total);
+  const shown = gaps.slice(0, MAX_ROWS);
+  const hidden = gaps.length - shown.length;
+
+  if (gaps.length === 0) {
+    return (
+      <p className="flex items-center gap-2 rounded-xl border border-success/25 bg-success-soft px-4 py-3 text-sm text-success" role="status">
+        <span aria-hidden="true">✓</span>
+        Every field on the {coverage.rows.length} mapped model {coverage.rows.length === 1 ? 'object' : 'objects'} receives data through a mapping.
+      </p>
+    );
+  }
 
   return (
     <Panel aria-labelledby="model-coverage-heading">
       <SectionHeading
         id="model-coverage-heading"
         title="Model coverage"
-        description={`${coverage.mapped.toLocaleString()} of ${coverage.total.toLocaleString()} model fields (${overall}%) receive data through a mapping. Least covered first.`}
+        description={`${coverage.mapped.toLocaleString()} of ${coverage.total.toLocaleString()} model fields (${overall}%) receive data through a mapping. ${gaps.length} ${gaps.length === 1 ? 'object has' : 'objects have'} gaps, least covered first.`}
       />
       <ul className="space-y-2" aria-label="Model objects by share of fields mapped">
         {shown.map((row) => {

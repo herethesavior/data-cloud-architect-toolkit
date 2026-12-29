@@ -6,6 +6,7 @@ import { isHosted } from '../hosted.ts';
 import { transformBundleQueryOptions } from '../useTransforms.ts';
 import type { WorkspaceContext } from '../workspace.ts';
 import { keyStore } from './keyStore.ts';
+import { assistantStatus } from './readiness.ts';
 import { runAsk } from './orchestrator.ts';
 import type { AskProgress, AskResult } from './orchestrator.ts';
 import type { PriorTurn } from './prompt.ts';
@@ -35,7 +36,9 @@ export function unavailableReason(settings: AskSettings): AskError | null {
       'The hosted site cannot call your AI provider. Run `npx -y @dcat-toolkit/dcat@latest` and open http://127.0.0.1:3847.',
     );
   }
-  if (!settings.enabled) return new AskError('not-enabled', 'The assistant is turned off.', 'Turn it on in Settings and add your own AI provider.');
+  if (!settings.enabled) return new AskError('not-enabled', 'The assistant is paused.', 'Resume it in Settings.');
+  // Defence in depth: the UI gates this too, but no request goes out before a provider is connected.
+  if (assistantStatus(settings) !== 'ready') return new AskError('no-key', 'Connect a model first.', 'Add your provider and API key on Home or in Settings.');
   return null;
 }
 

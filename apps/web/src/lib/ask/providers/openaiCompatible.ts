@@ -1,4 +1,4 @@
-import type { ChatMessage, LlmProvider, LlmRequest, LlmStopReason, LlmTurn, ToolCall } from '../types.ts';
+import type { AskEffort, ChatMessage, LlmProvider, LlmRequest, LlmStopReason, LlmTurn, ToolCall } from '../types.ts';
 import { mapProviderError } from './errors.ts';
 
 export interface OpenAiClientLike {
@@ -115,6 +115,22 @@ export function parseOpenAiResponse(response: unknown): LlmTurn {
   };
 }
 
+/**
+ * OpenAI's reasoning models (the o-series and GPT-5) take `reasoning_effort`; other models and
+ * other servers reject it, so it is sent only to api.openai.com for those families.
+ */
+export function reasoningEffort(baseUrl: string, model: string, effort: AskEffort | undefined): { effort: AskEffort; headroom: number } | null {
+  let host = '';
+  try {
+    host = new URL(baseUrl).host.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (host !== 'api.openai.com' || !/^(o\d|gpt-5)/i.test(model.trim())) return null;
+  const level = effort ?? 'low';
+  return { effort: level, headroom: level === 'low' ? 1_000 : level === 'medium' ? 3_000 : 6_000 };
+}
+
 export async function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions): Promise<LlmProvider> {
   const client: OpenAiClientLike = options.client ?? await (async () => {
     const { default: OpenAI } = await import('openai');
@@ -136,6 +152,12 @@ export async function createOpenAiCompatibleProvider(options: OpenAiCompatibleOp
         messages: toOpenAiMessages(request.system, request.messages),
         [limitParam]: request.maxOutputTokens,
       };
+      const reasoning = reasoningEffort(options.baseUrl, options.model, request.effort);
+      if (reasoning) {
+        params.reasoning_effort = reasoning.effort;
+        // Reasoning tokens count against the output limit, so give them room or the answer is cut to nothing.
+        params[limitParam] = request.maxOutputTokens + reasoning.headroom;
+      }
       if (request.tools.length > 0) {
         params.tools = request.tools.map((tool) => ({
           type: 'function',

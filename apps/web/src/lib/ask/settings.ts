@@ -1,5 +1,6 @@
 import { DEFAULT_ASK_SETTINGS } from './types.ts';
-import type { AskSettings, ProviderId } from './types.ts';
+import { ASK_EFFORTS } from './types.ts';
+import type { AskEffort, AskSettings, ProviderId } from './types.ts';
 
 /**
  * Assistant settings live in this browser's localStorage. They never contain a
@@ -17,6 +18,22 @@ function provider(value: unknown): ProviderId {
   return value === 'openai-compatible' ? 'openai-compatible' : 'anthropic';
 }
 
+/** What each depth level asks for. The user's budgets in Settings stay hard ceilings above these. */
+export const EFFORT_PROFILES: Record<AskEffort, { label: string; hint: string; toolRounds: number; outputTokens: number }> = {
+  low: { label: 'Quick', hint: 'Fastest and cheapest. Right for most questions.', toolRounds: 4, outputTokens: 1_200 },
+  medium: { label: 'Balanced', hint: 'More lookups and a fuller answer.', toolRounds: 6, outputTokens: 1_800 },
+  high: { label: 'Thorough', hint: 'Most careful, for complex questions. Uses more tokens.', toolRounds: 8, outputTokens: 3_000 },
+};
+
+/** The limits one question runs with: the chosen depth, never above the ceilings in Settings. */
+export function effectiveLimits(settings: Pick<AskSettings, 'effort' | 'maxToolRounds' | 'maxOutputTokens'>): { toolRounds: number; outputTokens: number } {
+  const profile = EFFORT_PROFILES[settings.effort] ?? EFFORT_PROFILES.low;
+  return {
+    toolRounds: Math.max(1, Math.min(profile.toolRounds, settings.maxToolRounds)),
+    outputTokens: Math.max(200, Math.min(profile.outputTokens, settings.maxOutputTokens)),
+  };
+}
+
 /** Defensive parse: unknown or malformed stored values fall back to safe defaults. */
 export function normalizeAskSettings(raw: unknown): AskSettings {
   const source = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
@@ -24,14 +41,21 @@ export function normalizeAskSettings(raw: unknown): AskSettings {
   const text = (value: unknown, fallback: string, max: number) =>
     typeof value === 'string' ? value.trim().slice(0, max) : fallback;
   const chosen = provider(source.provider);
+  const recent = Array.isArray(source.recentModels)
+    ? [...new Set(source.recentModels.filter((value): value is string => typeof value === 'string').map((value) => value.trim().slice(0, 120)).filter(Boolean))].slice(0, 5)
+    : [];
   const model = text(source.model, chosen === 'anthropic' ? defaults.model : '', 120);
   return {
-    enabled: source.enabled === true,
+    // Shown by default; only an explicit false hides it.
+    enabled: source.enabled !== false,
+    consented: source.consented === true,
     provider: chosen,
     baseUrl: text(source.baseUrl, defaults.baseUrl, 300),
     // Claude has a sensible default; for any other provider the user must name the model,
     // and a blank is kept blank rather than silently replaced with a model that provider lacks.
     model: model || (chosen === 'anthropic' ? defaults.model : ''),
+    recentModels: recent,
+    effort: ASK_EFFORTS.includes(source.effort as AskEffort) ? (source.effort as AskEffort) : defaults.effort,
     maxInputTokens: clampInt(source.maxInputTokens, 4_000, 200_000, defaults.maxInputTokens),
     maxOutputTokens: clampInt(source.maxOutputTokens, 200, 8_000, defaults.maxOutputTokens),
     maxToolRounds: clampInt(source.maxToolRounds, 1, 8, defaults.maxToolRounds),
@@ -76,9 +100,11 @@ export function saveAskSettings(settings: AskSettings, storage: Pick<Storage, 's
   for (const listener of listeners) listener();
 }
 
-/** Test seam: forget the cached copy so the next read comes from storage. */
+/** Forget the cached copy so the next read comes from storage, and tell what is showing it. */
 export function resetAskSettingsCache(): void {
   memory = null;
+  // Anything showing the old values (for example Settings after "erase all local data") re-reads them.
+  for (const listener of listeners) listener();
 }
 
 /** The provider and address a key belongs to, for example `openai-compatible|api.openai.com`. */

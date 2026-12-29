@@ -92,9 +92,9 @@ describe('prompt', () => {
 });
 
 describe('settings', () => {
-  it('defaults to off, with a small model and conservative budgets', () => {
+  it('is available by default but not consented, with a small model and conservative budgets', () => {
     expect(loadAskSettings()).toEqual(DEFAULT_ASK_SETTINGS);
-    expect(DEFAULT_ASK_SETTINGS).toMatchObject({ enabled: false, provider: 'anthropic', model: 'claude-haiku-5-5', rememberKey: false });
+    expect(DEFAULT_ASK_SETTINGS).toMatchObject({ enabled: true, consented: false, provider: 'anthropic', model: 'claude-haiku-5-5', rememberKey: false });
     expect(DEFAULT_ASK_SETTINGS.maxInputTokens).toBeLessThanOrEqual(20_000);
   });
 
@@ -104,7 +104,7 @@ describe('settings', () => {
       maxToolRounds: 99, sessionTokenBudget: -5, rememberKey: 1, baseUrl: 42, apiKey: 'sk-should-never-be-kept',
     });
     expect(settings).toMatchObject({
-      enabled: false, provider: 'anthropic', model: DEFAULT_ASK_SETTINGS.model, maxInputTokens: 4_000, maxOutputTokens: 8_000,
+      enabled: true, consented: false, provider: 'anthropic', model: DEFAULT_ASK_SETTINGS.model, maxInputTokens: 4_000, maxOutputTokens: 8_000,
       maxToolRounds: 8, sessionTokenBudget: 0, rememberKey: false, baseUrl: '',
     });
     expect(JSON.stringify(settings)).not.toContain('sk-should-never-be-kept');
@@ -112,6 +112,9 @@ describe('settings', () => {
     // Another provider's model is never silently replaced with a Claude model.
     expect(normalizeAskSettings({ provider: 'openai-compatible', model: '  ' }).model).toBe('');
     expect(normalizeAskSettings('garbage')).toEqual(DEFAULT_ASK_SETTINGS);
+    // Only an explicit false hides the assistant; consent needs an explicit true.
+    expect(normalizeAskSettings({ enabled: false, consented: 'yes' })).toMatchObject({ enabled: false, consented: false });
+    expect(normalizeAskSettings({ consented: true })).toMatchObject({ enabled: true, consented: true });
   });
 
   it('round-trips through localStorage and survives corrupt storage', () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { keyStore } from '../../lib/ask/keyStore.ts';
 import { clearRequestLog, withRequestLog } from '../../lib/ask/requestLog.ts';
 import { ASK_SETTINGS_KEY, loadAskSettings, resetAskSettingsCache } from '../../lib/ask/settings.ts';
@@ -33,33 +33,44 @@ afterEach(async () => {
 const stored = () => loadAskSettings();
 
 describe('AI assistant settings', () => {
-  it('starts off, and says plainly what is sent and where', () => {
+  it('is available from the start, not connected, and says plainly what is sent and where', () => {
     render(<AiAssistantSettings />);
-    expect(screen.getByText('Off')).toBeInTheDocument();
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
     expect(screen.getByText(/What is sent, and where/)).toBeInTheDocument();
     expect(screen.getByText(/No customer or transaction records are in this app/)).toBeInTheDocument();
     expect(screen.getByText(/use a model running locally/)).toBeInTheDocument();
-    expect(stored().enabled).toBe(false);
+    expect(stored()).toMatchObject({ enabled: true, consented: false });
   });
 
-  it('turns on only after the user reads and accepts what will be sent', () => {
+  it('saving a key is the agreement to send questions, and forgetting it withdraws that', async () => {
     render(<AiAssistantSettings />);
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on the assistant' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Send questions and metadata to your AI provider?')).toBeInTheDocument();
-    expect(within(dialog).getByText(/never includes customer records, segment members, or credentials for Salesforce/)).toBeInTheDocument();
-    expect(stored().enabled).toBe(false);
+    expect(stored().consented).toBe(false);
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+    await screen.findByText('Key saved for this session.');
+    expect(stored().consented).toBe(true);
+    expect(screen.getByText('Ready')).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Not now' }));
-    expect(stored().enabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Forget key' }));
+    await screen.findByText('Key removed from this browser.');
+    expect(stored().consented).toBe(false);
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on the assistant' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Turn on' }));
+  it('can be paused and resumed without losing the key', async () => {
+    render(<AiAssistantSettings />);
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+    await screen.findByText('Key saved for this session.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause the assistant' }));
+    expect(stored().enabled).toBe(false);
+    expect(screen.getByText('Paused')).toBeInTheDocument();
+    expect(keyStore.has()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume the assistant' }));
     expect(stored().enabled).toBe(true);
-    expect(screen.getByText('On')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
-    expect(stored().enabled).toBe(false);
+    expect(screen.getByText('Ready')).toBeInTheDocument();
   });
 
   it('switches providers, clears the model, and shows the address only where it applies', () => {
@@ -245,8 +256,8 @@ describe('AI assistant settings', () => {
     const input = screen.getByLabelText('Answer length') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.blur(input);
-    expect(input.value).toBe('1200');
-    expect(stored().maxOutputTokens).toBe(1_200);
+    expect(input.value).toBe('3000');
+    expect(stored().maxOutputTokens).toBe(3_000);
   });
 
   it('states the allowed range of each budget', () => {
@@ -290,7 +301,7 @@ describe('AI assistant settings', () => {
     expect(screen.getByText(/runs only when DCAT runs on your own computer/)).toBeInTheDocument();
     expect(screen.getByText('npx -y @dcat-toolkit/dcat@latest')).toBeInTheDocument();
     expect(screen.queryByLabelText('API key')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Turn on the assistant' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause the assistant' })).not.toBeInTheDocument();
   });
 
   it('never persists anything key-like in the settings record', () => {

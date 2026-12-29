@@ -285,3 +285,38 @@ describe('runAsk: what is sent to the provider', () => {
     expect(first.role === 'user' && first.content.length).toBeLessThan(2_000);
   });
 });
+
+describe('runAsk: session budget holds within a question, not only before it', () => {
+  it('stops before the next request once the session budget is reached, and says why', async () => {
+    const heavy = (): LlmTurn => ({ ...toolTurn(['find_objects', { query: 'order' }]), usage: usage(6_000) });
+    const { provider, requests } = scripted([heavy, heavy, heavy, answerTurn('never reached')]);
+    const result = await run(provider, 'How are order items enriched?', {
+      settings: { ...DEFAULT_ASK_SETTINGS, enabled: true, sessionTokenBudget: 10_000 },
+      sessionUsed: 2_000,
+    });
+    // The first request is allowed (2,000 used of 10,000); after it, 8,050 are used; after the second, 14,100 > 10,000.
+    expect(requests.length).toBeLessThanOrEqual(3);
+    expect(result.stoppedBy).toBe('session-budget');
+    expect(result.answer).toMatch(/token budget you set/);
+    expect(result.caveats.join(' ')).toMatch(/session reached the token budget/);
+  });
+
+  it('still refuses to start when the budget was already spent', async () => {
+    const { provider } = scripted([answerTurn('x')]);
+    await expect(run(provider, 'q', { settings: { ...DEFAULT_ASK_SETTINGS, enabled: true, sessionTokenBudget: 1_000 }, sessionUsed: 1_000 })).rejects.toMatchObject({ code: 'budget' });
+  });
+});
+
+describe('runAsk: pressing Stop', () => {
+  it('is reported as stopped, whatever the SDK calls its abort error', async () => {
+    const controller = new AbortController();
+    const provider: LlmProvider = {
+      id: 'openai-compatible',
+      async complete() {
+        controller.abort();
+        throw Object.assign(new Error('Request was aborted.'), { name: 'Error' });
+      },
+    };
+    await expect(run(provider, 'q', { signal: controller.signal })).rejects.toMatchObject({ code: 'aborted' });
+  });
+});

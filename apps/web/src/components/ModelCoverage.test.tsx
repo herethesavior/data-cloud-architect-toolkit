@@ -38,13 +38,28 @@ describe('computeModelCoverage', () => {
 });
 
 describe('ModelCoverage panel', () => {
-  it('shows each object with counts as text, and opens it in the explorer', () => {
+  const gapped = (): InventorySnapshot => {
+    const dmo = demoInventory.dmos[0]!;
+    const fields = ['a', 'b', 'c'].map(field);
+    return inventoryWith({
+      dmos: [{ ...dmo, fields }],
+      mappings: [{ ...demoInventory.mappings[0]!, targetObject: dmo.apiName, fieldMappings: [{ sourceField: 's', targetField: 'a' }] }],
+    });
+  };
+
+  it('says so in one line when every mapped object is fully covered, instead of drawing full bars', () => {
+    render(<ModelCoverage inventory={demoInventory} onFocusObject={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent(/Every field on the \d+ mapped model objects? receives data/);
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('shows each object with a gap, with counts as text, and opens it in the explorer', () => {
     const onFocusObject = vi.fn();
-    render(<ModelCoverage inventory={demoInventory} onFocusObject={onFocusObject} />);
+    render(<ModelCoverage inventory={gapped()} onFocusObject={onFocusObject} />);
     const list = screen.getByRole('list', { name: 'Model objects by share of fields mapped' });
     const links = within(list).getAllByRole('link');
     expect(links.length).toBeGreaterThan(0);
-    expect(links[0]).toHaveTextContent(/\d+ of \d+ fields · \d+%/);
+    expect(links[0]).toHaveTextContent('1 of 3 fields · 33%');
     fireEvent.click(links[0]!);
     expect(onFocusObject).toHaveBeenCalledWith(expect.objectContaining({ kind: 'dmo' }));
   });

@@ -219,31 +219,6 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                     <p className="mt-3 max-w-xl text-[15px] leading-[1.6] text-pretty text-ink-soft">
                       Trace data spaces through lake objects, model objects, and mappings — with provenance on every finding.
                     </p>
-                    <div className="mt-5 flex flex-wrap gap-2.5">
-                      <Button
-                        variant="primary"
-                        onClick={() => onNavigate('dlos')}
-                        icon={<Icon name="arrowRight" size={17} />}
-                      >
-                        Explore the inventory
-                      </Button>
-                      <Button variant="secondary" onClick={() => onNavigate('orgs')} icon={<Icon name="plug" size={17} />}>
-                        Manage connections
-                      </Button>
-                      <ExportMenu items={exportItems} />
-                    </div>
-                    {/* Export feedback lives with the Export action it reports on,
-                        not in a reserved line above the hero: that line plus the
-                        stack gaps around it put 40px of dead space between the
-                        page top (and any live-mode notice) and the hero. */}
-                    <p className={`mt-3 min-h-[1.34em] text-xs text-ink-soft${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
-                    <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-faint">
-                      <span>Read-only metadata</span>
-                      <span aria-hidden="true">·</span>
-                      <span>No credentials in the browser</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Local-first</span>
-                    </p>
                   </div>
 
                   <div className="hero-map rounded-xl border border-line p-4 shadow-panel">
@@ -278,6 +253,31 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                     ) : null}
                   </div>
                 </div>
+
+                <div className="mt-5 rounded-xl border border-brand/25 bg-surface p-4 shadow-panel sm:p-5" data-testid="home-ask">
+                  <AskPanel context={context} inventory={inventory} onNavigate={onNavigate} onFocusObject={onFocusObject} />
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="flex flex-wrap gap-2.5">
+                    <Button variant="secondary" onClick={() => onNavigate('dlos')} icon={<Icon name="arrowRight" size={17} />}>
+                      Explore the inventory
+                    </Button>
+                    <Button variant="secondary" onClick={() => onNavigate('orgs')} icon={<Icon name="plug" size={17} />}>
+                      Manage connections
+                    </Button>
+                    <ExportMenu items={exportItems} />
+                  </div>
+                  <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-faint">
+                    <span>Read-only metadata</span>
+                    <span aria-hidden="true">·</span>
+                    <span>No credentials in the browser</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Local-first</span>
+                  </p>
+                </div>
+                {/* Export feedback sits with the Export action it reports on. */}
+                <p className={`mt-2 min-h-[1.34em] text-xs text-ink-soft${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
 
                 <div className="mt-6 border-t border-line pt-5">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -328,8 +328,6 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                 </div>
               </div>
             </section>
-
-            <AskPanel context={context} inventory={inventory} onNavigate={onNavigate} onFocusObject={onFocusObject} />
 
             <QuestionCards
               inventory={inventory}
