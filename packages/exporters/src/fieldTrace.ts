@@ -276,6 +276,9 @@ export function traceFieldLineage(
   const walk = (way: 'upstream' | 'downstream') => {
     const visited = new Set<string>([refKey(start.object, start.field)]);
     let frontier: FieldRef[] = [startRef];
+    // The first field that could not be added once the cap was reached, so the
+    // trace can say it is incomplete instead of looking finished.
+    let capped: FieldRef | null = null;
     for (let depth = 1; depth <= maxDepth && frontier.length > 0; depth += 1) {
       const next: FieldRef[] = [];
       for (const ref of frontier) {
@@ -288,14 +291,25 @@ export function traceFieldLineage(
           hops.push({ ...hop, distance: depth, direction: way });
           const other = way === 'upstream' ? hop.from : hop.to;
           const key = refKey(other.object, other.field);
-          if (!visited.has(key) && refs.size < MAX_REFS) {
+          if (visited.has(key)) continue;
+          if (refs.size < MAX_REFS) {
             visited.add(key);
             refs.set(key, other);
             next.push(other);
+          } else {
+            capped ??= other;
           }
         }
       }
       frontier = next;
+    }
+    if (capped) {
+      truncated = true;
+      stops.push({
+        ref: capped,
+        direction: way,
+        reason: `This trace shows the first ${MAX_REFS} fields and stopped adding more. Trace a narrower field to see the rest.`,
+      });
     }
     if (frontier.length > 0) {
       truncated = true;

@@ -150,6 +150,61 @@ describe('describeSegmentCriteria', () => {
   });
 });
 
+describe('describeSegmentCriteria: partial rules are never presented as whole', () => {
+  const leaf = (index: number) => ({
+    filter: { subject: { objectApiName: 'A__dlm', fieldApiName: `f${index}__c`, fieldLabel: `F${index}` }, operator: 'equal', subjectFieldDataType: 'TEXT', values: ['x'] },
+  });
+
+  it('says so in the text itself when branches were dropped, so every consumer shows it', () => {
+    const wide = describeSegmentCriteria({ operator: 'or', filters: Array.from({ length: 800 }, (_, index) => leaf(index)) })!;
+    expect(wide.truncated).toBe(true);
+    expect(wide.text).toMatch(/so it is not the whole rule\.$/);
+    expect(wide.text.length).toBeLessThanOrEqual(4_000);
+  });
+
+  it('says so when there are more conditions than DCAT lists', () => {
+    const many = describeSegmentCriteria({ operator: 'and', filters: Array.from({ length: 60 }, (_, index) => leaf(index)) })!;
+    expect(many.truncated).toBe(true);
+    expect(many.conditions).toHaveLength(50);
+    expect(many.text).toContain('not the whole rule');
+  });
+
+  it('leaves a complete rule untouched', () => {
+    const complete = describeSegmentCriteria({ operator: 'and', filters: [leaf(1), leaf(2)] })!;
+    expect(complete.truncated).toBe(false);
+    expect(complete.text).toBe("Includes records where F1 equal 'x' and F2 equal 'x'.");
+  });
+});
+
+describe('describeSegmentCriteria: related-object paths', () => {
+  const path = [[{ objectApiName: 'Account__dlm', objectLabel: 'Account' }, { objectApiName: 'Order__dlm', objectLabel: 'Order' }]];
+  const inner = { subject: { objectApiName: 'Order__dlm', fieldApiName: 'Total__c', fieldLabel: 'Total' }, operator: 'greater than', subjectFieldDataType: 'NUMBER', values: ['100'] };
+
+  it('uses the wrapper path when the inner filter carries none', () => {
+    expect(describeSegmentCriteria({ filters: [{ filter: inner, path }] })?.text)
+      .toBe('Includes records where Total greater than 100 (via Account → Order).');
+  });
+
+  it('prefers the labelled path on the inner filter, as live payloads carry', () => {
+    const labelled = [[{ objectApiName: 'Account__dlm', objectLabel: 'Account' }, { objectApiName: 'Contract__dlm', objectLabel: 'Contract' }]];
+    expect(describeSegmentCriteria({ filters: [{ filter: { ...inner, path: labelled }, path }] })?.text)
+      .toBe('Includes records where Total greater than 100 (via Account → Contract).');
+  });
+
+  it('applies the wrapper path inside an aggregate condition too', () => {
+    const aggregate = describeSegmentCriteria({
+      filters: [{
+        aggregateFunction: 'count',
+        containerObjectApiName: 'Order__dlm',
+        path,
+        filter: inner,
+        comparison: { operator: 'greater than or equal', value: 2, subject: { objectApiName: 'Order__dlm', fieldApiName: 'Id__c' } },
+      }],
+    });
+    expect(aggregate?.text).toContain('(via Account → Order)');
+  });
+});
+
 describe('describeInsightDefinition', () => {
   const row = {
     apiName: 'Revenue_KPI__cio',

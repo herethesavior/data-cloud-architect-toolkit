@@ -22,6 +22,34 @@ describe('decodeEntities', () => {
   });
 });
 
+describe('decodeEntities: malformed numeric entities', () => {
+  it.each(['&#x110000;', '&#99999999999999999999;', '&#xD800;', '&#xDFFF;', '&#xFFFFFFFFFF;'])(
+    'keeps %s as written instead of throwing',
+    (entity) => {
+      expect(() => decodeEntities(`a ${entity} b`)).not.toThrow();
+      expect(decodeEntities(`a ${entity} b`)).toBe(`a ${entity} b`);
+    },
+  );
+
+  it('still decodes valid code points, including the highest', () => {
+    expect(decodeEntities('&#x41;&#66;&#x10FFFF;')).toBe(`AB${String.fromCodePoint(0x10ffff)}`);
+  });
+
+  it('does not let one bad entity stop a transform from being explained', () => {
+    const result = explainTransform({
+      definitions: [{
+        nodes: {
+          A: { action: 'load', sources: [], parameters: { dataset: { name: 'X__dll' }, fields: ['f'] } },
+          F: { action: 'formula', sources: ['A'], parameters: { fields: [{ name: 'g', label: 'g', type: 'TEXT', formulaExpression: 'upper(&quot;f&quot;) || &#x110000;' }] } },
+          O: { action: 'outputD360', sources: ['F'], parameters: { name: 'Y__dlm', fieldsMappings: [{ sourceField: 'g', targetField: 'g' }] } },
+        },
+      }],
+    });
+    expect(result.supported).toBe(true);
+    expect(result.outputs[0]!.fields[0]!.origins).toEqual([{ dataset: 'X__dll', field: 'f' }]);
+  });
+});
+
 describe('extractExpressionReferences', () => {
   it('reads quoted, qualified, and bare identifiers but not literals or functions', () => {
     const refs = extractExpressionReferences(

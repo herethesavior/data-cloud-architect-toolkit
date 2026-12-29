@@ -44,6 +44,8 @@ export const MAX_CRITERIA_TEXT = 4_000;
 const MAX_CRITERIA_BYTES = 400_000;
 const MAX_CRITERIA_DEPTH = 12;
 const MAX_CRITERIA_NODES = 500;
+const MAX_CRITERIA_CONDITIONS = 50;
+export const TRUNCATION_NOTE = ' Some conditions are not shown because this rule is longer than DCAT reads, so it is not the whole rule.';
 
 type Json = Record<string, unknown>;
 
@@ -209,13 +211,19 @@ interface Walker {
   conditions: string[];
 }
 
-function describeCondition(node: Json, walker: Walker): string | null {
+/**
+ * `wrapperPath` is the join path carried by the enclosing filter wrapper. Live
+ * payloads put a labelled path on the inner filter too, but when only the
+ * wrapper has one, a condition on a related object must still say so, or it
+ * would read as a condition on the base object.
+ */
+function describeCondition(node: Json, walker: Walker, wrapperPath?: unknown): string | null {
   const subject = fieldName(node.subject);
   if (!subject) return null;
   walker.fields.push(subject);
   const label = text(isRecord(node.subject) ? (node.subject as Json).fieldLabel : null);
   const operator = words(text(node.operator) ?? 'matches');
-  const via = pathText(node.path);
+  const via = pathText(node.path) ?? pathText(wrapperPath);
   const subjectLabel = label ?? subject.field;
   const body = `${subjectLabel} ${operator}${valueText(node) ? ` ${valueText(node)}` : ''}`;
   return via ? `${body} (via ${via})` : body;
@@ -241,7 +249,7 @@ function describeNode(node: unknown, depth: number, walker: Walker, top = false)
 
   // An aggregate: count of related records that match an inner filter.
   if (text(node.aggregateFunction) && isRecord(node.comparison)) {
-    const inner = isRecord(node.filter) ? describeCondition(node.filter, walker) : null;
+    const inner = isRecord(node.filter) ? describeCondition(node.filter, walker, node.path) : null;
     const container = text(node.containerObjectApiName) ?? 'related records';
     const fn = words(text(node.aggregateFunction)!);
     const subject = fieldName(isRecord(node.comparison) ? node.comparison.subject : null);
@@ -254,7 +262,7 @@ function describeNode(node: unknown, depth: number, walker: Walker, top = false)
 
   // A filter wrapper: { filter: {...}, containerObjectApiName, path }
   if (isRecord(node.filter)) {
-    const described = describeCondition(node.filter, walker) ?? describeNode(node.filter, depth + 1, walker);
+    const described = describeCondition(node.filter, walker, node.path) ?? describeNode(node.filter, depth + 1, walker);
     if (described) walker.conditions.push(described);
     return described;
   }
@@ -285,10 +293,19 @@ export function describeSegmentCriteria(input: unknown): SegmentCriteriaDescript
   const walker: Walker = { nodes: 0, truncated: false, fields: [], conditions: [] };
   const described = describeNode(parsed, 0, walker, true);
   if (!described) return null;
+
+  // A rule that was cut short must never read as the whole rule: dropping a branch
+  // of an OR changes who the audience is. Anything over a limit says so in the text
+  // itself, so every place that shows or exports it carries the warning.
+  const sentence = `Includes records where ${described}.`;
+  const tooLong = sentence.length > MAX_CRITERIA_TEXT - TRUNCATION_NOTE.length;
+  const truncated = walker.truncated || tooLong || walker.conditions.length > MAX_CRITERIA_CONDITIONS;
   return {
-    text: clip(`Includes records where ${described}.`, MAX_CRITERIA_TEXT),
-    conditions: walker.conditions.slice(0, 50).map((condition) => clip(condition, 400)),
+    text: truncated
+      ? `${clip(sentence, MAX_CRITERIA_TEXT - TRUNCATION_NOTE.length)}${TRUNCATION_NOTE}`
+      : sentence,
+    conditions: walker.conditions.slice(0, MAX_CRITERIA_CONDITIONS).map((condition) => clip(condition, 400)),
     fields: dedupeReferences(walker.fields),
-    truncated: walker.truncated,
+    truncated,
   };
 }

@@ -187,11 +187,24 @@ function parsedJson(value: unknown): unknown {
   }
 }
 
+/**
+ * A numeric entity becomes its character only when it names a real one. An
+ * out-of-range or surrogate value (`&#x110000;`, `&#99999999999;`) would make
+ * `String.fromCodePoint` throw, and a throw here would fail the whole metadata
+ * family it appeared in, so the original text is kept instead.
+ */
+function decodeNumericEntity(original: string, digits: string, radix: 10 | 16): string {
+  const codePoint = Number.parseInt(digits, radix);
+  const valid = Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
+    && !(codePoint >= 0xd800 && codePoint <= 0xdfff);
+  return valid ? String.fromCodePoint(codePoint) : original;
+}
+
 /** Salesforce HTML-entity encodes formula text (`&quot;`, `&#39;`, `&gt;`). */
 export function decodeEntities(value: string): string {
   return value
-    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_match, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (match, hex: string) => decodeNumericEntity(match, hex, 16))
+    .replace(/&#(\d+);/g, (match, dec: string) => decodeNumericEntity(match, dec, 10))
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&lt;/g, '<')

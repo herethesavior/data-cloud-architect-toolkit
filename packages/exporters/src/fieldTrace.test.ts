@@ -125,6 +125,33 @@ describe('traceFieldLineage', () => {
   });
 });
 
+describe('a trace that hits its field cap says so', () => {
+  it('marks the trace truncated and explains where it stopped', () => {
+    const fan = Array.from({ length: 450 }, (_, index) => ({
+      fromObject: 'Order_DLO__dll',
+      fromField: 'Status__c',
+      toObject: 'Order_DLO__dll',
+      toField: `copy_${index}`,
+      kind: 'passthrough' as const,
+      confidence: 'exact' as const,
+      via: null,
+    }));
+    const wide: InventorySnapshot = {
+      ...demoInventory,
+      dataTransforms: [{ ...enrich, apiName: 'Fan', inputs: ['Order_DLO__dll'], outputs: ['Order_DLO__dll'], fieldFlow: fan }],
+    };
+    const trace = traceFieldLineage(buildLineageGraph(wide), { object: 'Order_DLO__dll', field: 'Status__c' }, 'downstream');
+    expect(trace.refs).toHaveLength(400);
+    expect(trace.truncated).toBe(true);
+    expect(trace.stops.some((stop) => /first 400 fields/.test(stop.reason))).toBe(true);
+    expect(exportFieldTraceMarkdown(trace, 'demo')).toContain('cut short');
+  });
+
+  it('does not claim truncation for an ordinary trace', () => {
+    expect(traceFieldLineage(graph, { object: 'OrderItem_DMO__dlm', field: 'ProductName__c' }, 'upstream').truncated).toBe(false);
+  });
+});
+
 describe('field trace output', () => {
   const trace = traceFieldLineage(graph, { object: 'OrderItem_DMO__dlm', field: 'LineTotal__c' }, 'upstream');
 
