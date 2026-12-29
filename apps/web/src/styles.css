@@ -1,5 +1,25 @@
 @import 'tailwindcss';
 
+/* Inter, self-hosted (the hosted CSP allows fonts from this origin only). Only the Latin
+   subsets are bundled; the browser downloads one only when text needs it. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* All color values live here. Components reference roles, never literals. */
 @theme {
   --color-canvas: #f5f7fb;
@@ -178,6 +198,32 @@ html[data-theme='dark'][data-palette='midnight'] {
   /* The collapsed icon rail keeps full-size targets; only its labels hide. */
   .sidebar[data-collapsed='true'] .nav-item {
     min-height: 2.75rem;
+  }
+}
+
+/* Seventeen destinations on a ~900px-tall laptop: tighten desktop rows a little
+   more (still well above the 24px minimum pointer target) so every group stays
+   whole instead of scrolling. The icon rail keeps its larger targets. */
+@media (min-width: 1024px) and (max-height: 960px) {
+  .sidebar:not([data-collapsed='true']) .nav-item {
+    min-height: 2.125rem;
+    padding-block: 0.25rem;
+  }
+}
+
+/* The footer explains itself in one line on shorter windows, so the last destinations (Help, About) stay on screen. */
+@media (min-width: 1024px) and (max-height: 1060px) {
+  .sidebar-footer {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .sidebar-footer-note,
+  .sidebar-footer-tag {
+    display: none;
+  }
+
+  .sidebar-footer > div {
+    padding: 0.5rem 0.75rem;
   }
 }
 
@@ -392,12 +438,6 @@ html[data-theme='dark'][data-palette='midnight'] {
   }
 }
 
-/* The transparent mark uses fixed brand colors, so lift them in dark mode to
-   keep the same contrast against the darker surface. */
-html[data-theme='dark'] .dcat-mark {
-  filter: brightness(1.45);
-}
-
 @layer utilities {
   .animate-pop-in {
     animation: dcat-pop-in var(--duration-normal) var(--ease-standard) both;
@@ -461,10 +501,15 @@ html[data-theme='dark'] .dcat-mark {
     margin: 0;
     background: var(--color-canvas);
     color: var(--color-ink);
-    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-size: calc(14px * var(--app-font-scale));
     line-height: 1.5;
+    font-optical-sizing: auto;
+    /* Slightly open the default letter-fit and use the clearer single-storey letterforms. */
+    font-feature-settings: 'cv11', 'ss03';
+    text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   /* A quiet ambient wash keeps large dark surfaces from reading as flat black. */
@@ -3848,3 +3893,114 @@ html[data-theme='dark'] .dcat-mark {
   }
 }
 
+
+/* ---------------------------------------------------------------------------
+   Visual refinement. Roles and layout are unchanged; this tunes elevation, radius,
+   type rhythm, and interaction states so every page shares one calm, modern surface.
+   --------------------------------------------------------------------------- */
+@layer components {
+  /* Layered, low-contrast elevation instead of one heavy shadow. */
+  .panel {
+    border-radius: 0.875rem;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--color-ink) 5%, transparent), 0 6px 20px color-mix(in srgb, var(--color-ink) 4%, transparent);
+  }
+
+  h1, h2, h3 {
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-quiet,
+  .btn-danger {
+    border-radius: 0.625rem;
+    transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+  }
+
+  .btn-primary {
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--color-brand) 45%, transparent), inset 0 1px 0 color-mix(in srgb, white 16%, transparent);
+  }
+
+  .btn-primary:not(:disabled):hover {
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-brand) 32%, transparent), inset 0 1px 0 color-mix(in srgb, white 16%, transparent);
+  }
+
+  .btn-primary:not(:disabled):active,
+  .btn-secondary:not(:disabled):active {
+    transform: translateY(0.5px);
+  }
+
+  .btn-secondary {
+    box-shadow: 0 1px 1px color-mix(in srgb, var(--color-ink) 4%, transparent);
+  }
+
+  .btn-secondary:not(:disabled):hover {
+    border-color: var(--color-ink-faint);
+  }
+
+  .input {
+    border-radius: 0.625rem;
+    transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  }
+
+  /* Navigation: a calmer active state with a slim indicator. */
+  .nav-item {
+    border-radius: 0.625rem;
+  }
+
+  .nav-item-active {
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--color-brand);
+  }
+
+  /* Tables read as rows, not boxes. */
+  .data-table tbody tr {
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .data-table tbody tr:hover {
+    background-color: color-mix(in srgb, var(--color-brand) 4%, transparent);
+  }
+
+  .data-table th {
+    letter-spacing: 0.06em;
+  }
+
+  .data-table td,
+  .data-table th {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .badge {
+    letter-spacing: 0.005em;
+  }
+
+  .label-xs {
+    letter-spacing: 0.07em;
+  }
+
+  /* The hero: a soft two-tone wash rather than a single corner glow. */
+  .hero-glow {
+    background:
+      radial-gradient(circle at 92% 0%, color-mix(in srgb, var(--color-brand) 13%, transparent), transparent 46%),
+      radial-gradient(circle at 0% 100%, color-mix(in srgb, var(--color-violet) 7%, transparent), transparent 42%),
+      var(--color-surface);
+  }
+
+  .flow-chip {
+    border-radius: 0.75rem;
+  }
+
+  .flow-chip:hover {
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-brand) 12%, transparent);
+  }
+}
+
+/* Numbers that sit in columns or stat tiles should not jitter as they change. */
+.tabular-nums,
+dd,
+td {
+  font-variant-numeric: tabular-nums;
+}

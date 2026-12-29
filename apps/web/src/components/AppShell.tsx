@@ -28,12 +28,16 @@ const pageIcons: Record<Page, IconName> = {
   audiences: 'layers',
   erd: 'graph',
   lineage: 'route',
+  'field-trace': 'route',
   'change-impact': 'shield',
   dictionary: 'book',
   settings: 'settings',
   help: 'info',
   about: 'presentation',
 };
+
+/** Pages that mirror a list Data Cloud already shows in Setup. */
+const CATALOG_NOTE_PAGES = new Set<Page>(['data-spaces', 'dlos', 'dmos', 'mappings', 'data-streams']);
 
 interface AppShellProps {
   page: Page;
@@ -340,11 +344,11 @@ export function AppShell({
                 <span className="sr-only">Local-first</span>
               ) : null}
             </div>
-            <p className="sidebar-label mt-1.5 text-xs text-ink-soft">
+            <p className="sidebar-label sidebar-footer-note mt-1.5 text-xs text-ink-soft">
               Read-only metadata. Credentials stay in Salesforce CLI.
             </p>
           </div>
-          <p className="sidebar-label mt-3 text-[11px] text-ink-faint">
+          <p className="sidebar-label sidebar-footer-tag mt-3 text-[11px] text-ink-faint">
             Local-first workbench
           </p>
         </div>
@@ -389,6 +393,11 @@ export function AppShell({
             </div>
           ) : null}
           {children}
+          {CATALOG_NOTE_PAGES.has(page) ? (
+            <p className="mt-6 text-[11px] text-ink-faint" role="note">
+              Data Cloud also lists these under Setup. Use this page to find an object or export it, then open Field Trace, the Data Transform Explorer, or the Change Impact Analyzer for what Data Cloud does not explain.
+            </p>
+          ) : null}
         </main>
         {/* The live region persists so assistive tech announces transient feedback. */}
         <div className="sr-only" aria-live="polite">{modeNotice}</div>

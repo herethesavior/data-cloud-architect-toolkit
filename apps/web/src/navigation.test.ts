@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   dropForeignPageParams,
+  NAV_GROUPS,
+  PAGE_TITLES,
   isLegacyPageHash,
   pageFromLocation,
   pageFromPath,
@@ -17,6 +19,24 @@ describe('path navigation', () => {
     expect(pageFromPath('/dlos')).toBe('dlos');
     expect(pageFromPath('/data-streams/')).toBe('data-streams');
     expect(pageFromPath('/DOES-NOT-EXIST')).toBe('dashboard');
+  });
+
+  it('lists every page in exactly one group, with Catalog separate from Understand', () => {
+    const ids = NAV_GROUPS.flatMap((group) => group.items.map((item) => item.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect([...ids].sort()).toEqual(Object.keys(PAGE_TITLES).sort());
+    const group = (label: string) => NAV_GROUPS.find((candidate) => candidate.label === label)!.items.map((item) => item.id);
+    expect(group('Understand')).toEqual(expect.arrayContaining(['field-trace', 'data-transforms', 'lineage', 'change-impact']));
+    expect(group('Catalog')).toEqual(expect.arrayContaining(['dlos', 'dmos', 'mappings', 'data-streams', 'dictionary']));
+    expect(group('Catalog')).not.toContain('field-trace');
+  });
+
+  it('drops Field Trace params when leaving the page', () => {
+    const url = new URL('https://sfdcat.pages.dev/field-trace?object=A__dlm&field=F__c&dir=both');
+    dropForeignPageParams(url, 'field-trace');
+    expect(url.searchParams.get('object')).toBe('A__dlm');
+    dropForeignPageParams(url, 'dlos');
+    expect(url.search).toBe('');
   });
 
   it('gives every menu item a crawlable href', () => {

@@ -1,8 +1,11 @@
 {
   "name": "@dcat/web",
-  "version": "0.2.20",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "./src/main.tsx",
-  "types": "./src/main.tsx"
+  "types": "./src/main.tsx",
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1"
+  }
 }

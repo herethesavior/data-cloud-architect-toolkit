@@ -34,6 +34,7 @@ import { EmptyState } from '../components/DataStates.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { ImpactMix } from '../components/ImpactMix.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { Badge, CopyButton, PaginatedList, Panel, SearchField, SectionHeading } from '../components/ui/index.ts';
@@ -803,6 +804,7 @@ function AnalyzerView({
                     </span>
                   ))}
                 </p>
+                <ImpactMix counts={analysis.summary.byGroup} order={GROUP_ORDER} />
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-ink-soft">
                     <span className="shrink-0">Shareable link:</span>

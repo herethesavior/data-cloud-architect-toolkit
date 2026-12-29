@@ -27,7 +27,7 @@ const context: NormalizeContext = {
 };
 
 describe('normalizer allowlist projection', () => {
-  it('calculated-insights: never stores the SQL expression or creator identity', () => {
+  it('calculated-insights: keeps the SQL definition but never creator identity or stray fields', () => {
     const raw = {
       collection: {
         items: [{
@@ -36,7 +36,7 @@ describe('normalizer allowlist projection', () => {
           dataSpace: 'default',
           definitionStatus: 'Active',
           calculatedInsightStatus: 'Active',
-          expression: 'SENTINEL_EXPRESSION',
+          expression: "SELECT SUM(Order__dlm.Total__c) FROM Order__dlm WHERE Order__dlm.Email__c = 'sentinel@example.com'",
           includeCriteria: 'SENTINEL_CRITERIA',
           createdBy: { id: 'SENTINEL_USER' },
           lastModifiedBy: 'SENTINEL_MODIFIER',
@@ -50,10 +50,15 @@ describe('normalizer allowlist projection', () => {
 
     expect(normalized.items).toHaveLength(1);
     expect(normalized.items[0]).toMatchObject({ apiName: 'Sentinel_Insight', sources: ['Account_DMO__dlm'] });
+    // The SQL is the definition and is kept, with personal-looking literals masked.
+    expect(normalized.items[0]!.expression).toContain('SUM(Order__dlm.Total__c)');
+    expect(normalized.items[0]!.expression).toContain('‹email›');
+    expect(normalized.items[0]!.referencedFields).toContainEqual({ object: 'Order__dlm', field: 'Total__c' });
+    expect(JSON.stringify(normalized)).not.toContain('sentinel@example.com');
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
   });
 
-  it('segments: never stores criteria, parameters, counts, or creator identities', () => {
+  it('segments: keeps the rule as plain language, never raw criteria, parameters, counts, or creator identities', () => {
     const raw = {
       segments: [{
         apiName: 'Sentinel_Segment',
@@ -88,11 +93,40 @@ describe('normalizer allowlist projection', () => {
       segmentMembershipTable: 'Sentinel_Segment__dll',
     });
     expect(Object.keys(normalized.items[0]!).sort()).toEqual([
-      'apiName', 'dataSpace', 'description', 'displayName', 'lastPublishedEndDateTime',
-      'lookbackPeriod', 'marketSegmentId', 'provenance', 'publishInterval', 'publishStatus',
-      'segmentMembershipTable', 'segmentOnApiName', 'segmentStatus', 'segmentType',
+      'apiName', 'criteriaFields', 'criteriaText', 'dataSpace', 'description', 'displayName',
+      'lastPublishedEndDateTime', 'lookbackPeriod', 'marketSegmentId', 'provenance', 'publishInterval',
+      'publishStatus', 'segmentMembershipTable', 'segmentOnApiName', 'segmentStatus', 'segmentType',
     ]);
+    // Criteria that are not a readable filter tree are dropped, not stored raw.
+    expect(normalized.items[0]!.criteriaText).toBeNull();
     expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
+    expect(JSON.stringify(normalized)).not.toContain('987654');
+  });
+
+  it('segments: stores a readable rule with masked literals and never the raw criteria JSON', () => {
+    const criteria = JSON.stringify({
+      operator: 'and',
+      filters: [{
+        filter: {
+          subject: { objectApiName: 'Contact__dlm', fieldApiName: 'Email__c', fieldLabel: 'Email' },
+          operator: 'equal',
+          subjectFieldDataType: 'TEXT',
+          values: ['sentinel@example.com'],
+        },
+        containerObjectApiName: 'SENTINEL_CONTAINER',
+      }],
+    }).replace(/"/g, '&quot;');
+    const normalized = normalizeSegments({
+      segments: [{ apiName: 'Rule_Segment', includeCriteria: criteria, lastSegmentMemberCount: 987654, createdBy: 'SENTINEL_USER' }],
+      totalSize: 1,
+    }, context);
+
+    const segment = normalized.items[0]!;
+    expect(segment.criteriaText).toBe("Includes records where Email equal '‹email›'.");
+    expect(segment.criteriaFields).toEqual([{ object: 'Contact__dlm', field: 'Email__c' }]);
+    expect(JSON.stringify(normalized)).not.toContain('sentinel@example.com');
+    expect(JSON.stringify(normalized)).not.toContain('SENTINEL');
+    expect(JSON.stringify(normalized)).not.toContain('&quot;');
     expect(JSON.stringify(normalized)).not.toContain('987654');
   });
 

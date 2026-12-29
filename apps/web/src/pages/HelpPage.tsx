@@ -194,6 +194,12 @@ const statusRows: { status: string; tone: BadgeTone; meaning: string; action: st
 
 const explorerRows: { question: string; label: string; shows: string; page: Page }[] = [
   {
+    question: 'Can I just ask in plain English?',
+    label: 'Ask about this org (Home)',
+    shows: 'Type a question and your own AI model answers from the metadata in this org, with sources you can open',
+    page: 'dashboard',
+  },
+  {
     question: 'What objects exist, and which fields do they have?',
     label: 'DLO Explorer',
     shows: 'Ingested objects with fields and provenance',
@@ -220,7 +226,7 @@ const explorerRows: { question: string; label: string; shows: string; page: Page
   {
     question: 'What prepares the data before it is modelled?',
     label: 'Data Transform Explorer',
-    shows: 'Definitions, lineage, schedules, and run history',
+    shows: 'How each transform filters, joins, and calculates, in plain language, plus lineage, schedules, and run history',
     page: 'data-transforms',
   },
   {
@@ -234,6 +240,12 @@ const explorerRows: { question: string; label: string; shows: string; page: Page
     label: 'Data Lineage Explorer',
     shows: 'Sources -> streams -> DLOs -> transforms -> DMOs',
     page: 'lineage',
+  },
+  {
+    question: 'Where does this field come from, or what does it feed?',
+    label: 'Field Trace',
+    shows: 'One field followed through mappings, transforms, KPIs, and audience rules',
+    page: 'field-trace',
   },
   {
     question: 'What would a change affect before I make it?',
@@ -309,8 +321,13 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
   },
   {
     title: 'Definitions only',
-    body: 'DCAT reads definitions only. It never reads segment members, activation data, profiles, graph data, action trigger conditions, or the endpoint settings of an action target.',
+    body: 'DCAT reads definitions only: the SQL behind a calculated insight and the filter rule behind a segment, with personal-looking values masked. It never reads segment members, activation data, profiles, graph data, action trigger conditions, or the endpoint settings of an action target.',
     icon: 'shield',
+  },
+  {
+    title: 'The AI assistant is optional and yours',
+    body: 'It is local mode only and sends nothing until you connect a provider. Once connected, your question and short results of lookups run in your browser go to the provider and model you chose, never to DCAT. The snapshot itself is never sent. Settings shows exactly what was last sent.',
+    icon: 'lock',
   },
   {
     title: 'Output is redacted',
@@ -351,7 +368,7 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
       },
       {
         term: 'Calculated Insight',
-        definition: 'A computed metric over one or more Data Model Objects. DCAT stores only its name, status, run state, and source objects — never the SQL expression — and shows a source that is missing from the snapshot as a Missing reference.',
+        definition: 'A computed metric over one or more Data Model Objects. DCAT stores its name, status, run state, source objects, and how it is calculated (the SQL and the formula behind each field) — never the rows it produces — and shows a source that is missing from the snapshot as a Missing reference.',
       },
       {
         term: 'Segment',

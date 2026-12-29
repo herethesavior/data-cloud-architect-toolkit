@@ -37,6 +37,28 @@ The local connector never runs in the Worker. Operational controls such as audit
 
 Loaded org lists and inventory snapshots are stored in IndexedDB for the current browser origin and expire after 7 days. The persisted cache is an explicit allowlist: session/CSRF tokens, pairing codes and commands, health checks, transform details, and disabled-query placeholders are never written. The cache contains org metadata, so treat shared browsers accordingly; clearing site data removes it.
 
+## Definitions DCAT reads (and what it never reads)
+
+DCAT reads the metadata that *defines* things, never the people or records behind them.
+
+- **Calculated Insights:** the SQL and the formula behind each field are kept, because they are the definition of the KPI. The rows an insight produces are never read.
+- **Segments:** the filter rule is kept as plain language plus the fields it reads; the raw criteria JSON is not stored. Segment members, member counts, parameters, and creator or modifier identities are never read or stored.
+- **Transforms:** the step definition is read to explain filters, joins, and formulas. No transform output rows are read.
+- **Masking:** literals in these definitions that look personal (email addresses, phone-length numbers) are masked before they are stored, shown, or exported. Masking is a safeguard, not a guarantee: a definition can still name a business value, so treat exports as org metadata and share them under your organization's policies.
+- **Enforced by tests:** `packages/data360-api/src/projection.test.ts` feeds sentinel values through every normalizer and fails if members, counts, parameters, creator identities, or raw criteria survive.
+
+## AI assistant (bring your own model)
+
+The assistant is available in the local app but **sends nothing until you connect a provider** (connecting, with the notice beside the button, is the agreement; a model on your own computer needs none), and it is **local mode only** (the hosted site's content security policy allows no connections except to itself, so it cannot call a provider).
+
+- **What is sent:** your question, a few lines about the snapshot (counts, data space names), and the short results of read-only lookups run in your browser (names, definitions, link descriptions). To the provider and model you chose, from your browser, directly. Never to DCAT, the relay, or the bridge. The snapshot itself is never sent, and there are no customer records in DCAT to send. You can see the full text of the last request in Settings.
+- **Your API key:** held in memory for the session by default. If you choose "remember on this device" it is encrypted with AES-GCM under a non-extractable WebCrypto key and only ciphertext is stored; this protects against a casual storage dump, not against script running in this origin, so leave it off on shared computers. The key is sent only to your provider, is never logged, exported, or placed in the metadata cache (an explicit allowlist), and is scrubbed from error text.
+- **What the model can do:** call seven read-only lookups. They run in your browser against the snapshot already loaded, and they never contact the AI provider. One lookup, explaining a transform, may first fetch that transform's detail through DCAT's existing read-only connection (the same request the Data Transform Explorer makes, usually already cached). The model cannot make network requests itself, change anything, run a transform, or read records.
+- **Untrusted text:** labels, descriptions, formulas, and rules from the org are treated as data. They are stripped of control characters and shortened before they reach the model, and the instructions tell the model to ignore directions found inside them. A successful injection can at worst produce a wrong answer, which is why every answer lists its sources, verifies its citations against the snapshot (unverifiable ones are marked), and states its limits.
+- **Rendering:** model output is shown through a closed set of elements (text, bold, code, lists, verified in-app links). There is no HTML and no model-supplied link target.
+- **Provider addresses:** HTTPS only, except `localhost` for a model on your computer; credentials in the URL are rejected.
+- **Provider terms apply.** Check your provider's retention and data-use terms against your organization's policy.
+
 ## Reporting a vulnerability
 
 Please report security issues privately through the repository's security advisory feature rather than opening a public issue. Include reproduction steps and the affected version. Do not include real org credentials or customer data in a report.

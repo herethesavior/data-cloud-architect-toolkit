@@ -12,6 +12,71 @@ tags and squash-merged commit titles) and the "What changed" notes that
 previously lived only in `README.md`. Entries before the first tags are grouped
 by release train rather than by individual unpublished versions.
 
+## [Local 0.3.0 and Bridge 0.5.0] — 2026-12-30
+
+DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can answer questions in plain English.
+
+### Added
+
+- Complement-not-duplicate redesign:
+  - **How it works** tab on each transform reads every step in plain language
+    (filters with their boolean logic, joins, formulas, aggregations, appends,
+    selects, type casts, splits, window functions, outputs), with a searchable,
+    exportable output-field table and confidence labels (exact, derived,
+    unknown). Large transforms are no longer cut at 120 steps.
+  - **Field Trace** page follows one field across mappings, transforms,
+    KPIs, and audiences, in both directions, with the rule at each hop and an
+    honest stop reason where the trail ends.
+  - Calculated Insights show their expression and measures; segments show
+    their rule in plain language. Only definitions are read, never members;
+    emails and phone-length numbers in criteria are masked.
+  - Question-first Home with entry points phrased as questions, a Model
+    coverage panel, and a "what this touches" breakdown in Change Impact.
+  - Navigation regrouped into Understand, Catalog, and Workspace. Every page,
+    URL, and label is unchanged.
+  - **Ask about this org** (local mode only; sends nothing until a model is
+    connected, which takes one short form on Home): bring
+    your own Anthropic or OpenAI-compatible model (including Ollama and LM
+    Studio). DCAT runs seven read-only lookups in the browser and sends only
+    their short results; citations are checked against the snapshot, caveats
+    are added in code, token use is capped and shown, and the key is held for
+    the session unless the user opts to remember it (encrypted). Settings
+    shows exactly what was last sent.
+  - **Ask is the centrepiece of Home**, on by default in the local app. Asking before a
+    model is connected keeps the question and opens a short form (Claude, OpenAI, a model on
+    this computer, or another compatible provider); the connection is tested before anything is
+    saved. A chat-style composer has model and depth pickers (Quick, Balanced, Thorough).
+  - Smarter lookups: names resolve from API names, labels, or close spellings; a miss answers
+    "did you mean"; any type can be listed; large objects can be searched by field; a transform
+    can be asked about one output field; oversized results are shortened by trimming lists.
+  - **Live thinking**: while an answer is worked out, the assistant's own notes and each lookup
+    appear as they happen (running, then what was found), and stay with the answer under "How this
+    was found".
+  - **Readable answers**: tables, SQL and ASCII diagrams in a monospace block with a Copy button, arrow
+    chains drawn as a flow of chips, short headings, and quotes, all rendered from a closed set (no
+    HTML, no model-supplied links).
+  - **More accurate answers**: a model that answers without looking anything up is asked once to check
+    the records first; names in code formatting that no lookup returned are flagged; Balanced depth
+    (more lookups, fuller answers) is the default.
+  - A refreshed look: bundled Inter, calmer elevation, a new icon, and a sidebar that keeps Help
+    and About on screen at laptop heights.
+
+### Fixed
+
+- A transform whose fields depend on shared earlier fields no longer takes exponential time and
+  memory (a chain of ~22 such steps used to exhaust memory and stop the connector).
+- Emails and phone numbers in transform filters and formulas are masked everywhere they are shown,
+  exported, or sent to an AI model, matching what SECURITY.md already promised. Ordinary large
+  numbers in a definition are no longer masked.
+- An unknown join type is no longer described as an inner join; numeric, boolean, and empty filter
+  operands are kept; an unreadable condition keeps its number; and a segment branch DCAT cannot
+  read marks the rule as partial instead of silently changing who it includes.
+- The assistant's session budget is enforced between requests, Stop is never shown as an error,
+  an answer in progress is cancelled when you leave the page, and Settings follows "erase all
+  local data".
+- Snapshots saved by an earlier version are discarded once, so the new transform and definition
+  detail appears without a manual refresh.
+
 ## [Unreleased]
 
 ### Added

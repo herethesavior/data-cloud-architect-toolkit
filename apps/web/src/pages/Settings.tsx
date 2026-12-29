@@ -25,6 +25,7 @@ import type {
   ThemePalette,
   ThemePreference,
 } from '../lib/preferences.ts';
+import { AiAssistantSettings } from '../components/ask/AiAssistantSettings.tsx';
 import { getLoadOptionalFamilies, setLoadOptionalFamilies } from '../lib/preferences.ts';
 
 const themeOptions: { value: ThemePreference; label: string; icon: IconName }[] = [
@@ -50,8 +51,10 @@ const densityOptions: { value: DensityPreference; label: string }[] = [
 ];
 
 const privacyItems = (hosted: boolean): { icon: IconName; text: string }[] => [
-  { icon: 'lock', text: 'No access tokens, refresh tokens, passwords, or SFDX auth URLs are requested or stored.' },
+  { icon: 'lock', text: 'No Salesforce access tokens, refresh tokens, passwords, or SFDX auth URLs are requested or stored.' },
+  { icon: 'lock', text: 'Once you connect the AI assistant, your question and short metadata lookups go to the provider you chose, never to DCAT. Your provider key stays in memory unless you choose to remember it on this device, and is never exported or cached with metadata.' },
   { icon: 'shield', text: 'No customer records are queried. Only metadata and schema information are retrieved.' },
+  { icon: 'book', text: 'Definitions are read so DCAT can explain them: transform steps, the SQL behind a calculated insight, and the filter rule behind a segment. Personal-looking values in them are masked, and segment members and rows are never read.' },
   {
     icon: 'database',
     text: hosted
@@ -501,6 +504,8 @@ export function Settings({
             </div>
           </div>
         </Panel>
+
+        <AiAssistantSettings />
 
         <Panel className="xl:col-span-2">
           <SectionHeading

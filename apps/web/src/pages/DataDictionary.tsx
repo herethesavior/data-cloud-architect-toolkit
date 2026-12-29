@@ -23,6 +23,7 @@ import { focusHref, pageForFocus } from '../lib/focusLink.ts';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
+import { FieldTraceLink } from '../components/fieldTrace/FieldTraceLink.tsx';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 import type { DictionaryRow } from '../lib/inventory.ts';
 import type { InventorySnapshot } from '@dcat/core';
@@ -87,6 +88,11 @@ function makeColumns(
   // Rows carry '—' for a missing space (render/export share it); the sort
   // key must be null so spaceless rows sort last like every other explorer.
   { key: 'space', header: 'Data space', sortValue: (row) => (row.dataSpace === '—' ? null : row.dataSpace), render: (row) => <span className="mono">{row.dataSpace}</span>, hideBelow: 'lg' },
+  {
+    key: 'trace',
+    header: <span className="sr-only">Trace</span>,
+    render: (row) => <FieldTraceLink object={row.objectApiName} field={row.field.apiName} onNavigate={onNavigate} />,
+  },
   {
     key: 'impact',
     header: <span className="sr-only">Impact</span>,

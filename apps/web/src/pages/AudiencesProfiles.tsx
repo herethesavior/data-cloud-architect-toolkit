@@ -47,6 +47,7 @@ import { useInventory } from '../lib/useInventory.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
 import { pagePath } from '../navigation.ts';
 import type { Page } from '../navigation.ts';
+import { FieldTraceLink } from '../components/fieldTrace/FieldTraceLink.tsx';
 
 interface AudiencesProfilesProps {
   context: WorkspaceContext | null;
@@ -77,12 +78,12 @@ const TAB_LABELS: Record<AudiencesTabId, string> = {
 };
 
 const TAB_INTROS: Record<AudiencesTabId, string> = {
-  segments: 'A segment is an audience definition built on a Data Model Object. DCAT reads the definition only — never who is in it.',
+  segments: 'A segment is an audience definition built on a Data Model Object. DCAT reads the rule that builds it, in plain language — never who is in it.',
   activations: 'An activation publishes a segment to a target. DCAT reads which segment and target it names — never the data it sent.',
   targets: 'An activation target is a destination a segment is sent to, such as an email platform. DCAT reads its name, platform, and status only.',
   identity: 'Identity Resolution rules match records from source objects into one unified profile. DCAT reads the rules and object names — never profiles or counts.',
   graphs: 'A data graph connects related objects around a primary object. DCAT reads the participating object names — never graph data or field lists.',
-  insights: 'A calculated insight is a computed metric over one or more Data Model Objects. DCAT reads its name, status, and sources — never the SQL expression.',
+  insights: 'A calculated insight is a computed metric over one or more Data Model Objects. DCAT reads how it is calculated (its SQL and the formula behind each field) — never the rows it produces.',
   actions: 'A data action reacts when records in a source object or data graph change, then sends something to a target. DCAT reads the names only — never trigger conditions.',
   'action-targets': 'A data action target is a destination a data action sends to. DCAT reads its name, type, and status only — never its endpoint settings. Targets carry no Data Space of their own, so this list derives each one from the data actions that use it.',
 };
@@ -123,6 +124,12 @@ function OverviewField({ label, value, hint, mono = false }: {
       {hint ? <p className="mt-1 text-xs text-ink-faint">{hint}</p> : null}
     </div>
   );
+}
+
+/** A DLO or DMO's human label when the snapshot has one, else its API name. */
+function objectDisplayName(inventory: InventorySnapshot, apiName: string): string {
+  const match = [...inventory.dmos, ...inventory.dlos].find((object) => sameName(object.apiName, apiName));
+  return match?.label?.trim() || apiName;
 }
 
 /** A name link that only claims what the snapshot actually contains. */
@@ -533,7 +540,7 @@ function FamilyTab<T>(props: {
   );
 }
 
-export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocusObject }: AudiencesProfilesProps) {
+export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocusObject, onNavigate }: AudiencesProfilesProps) {
   const query = useInventory(context);
   const [storedSpace, setStoredSpace] = useDataSpacePreference(context);
   // Derived once per snapshot, not per render of every tab's content.
@@ -677,7 +684,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
                     delete next[tab];
                     return next;
                   }),
-                onFocusObject, storedSpace, setStoredSpace, targetSpaces)}
+                onFocusObject, storedSpace, setStoredSpace, targetSpaces, onNavigate)}
               </div>
             ),
           })),
@@ -737,6 +744,7 @@ function renderTab(
   dataSpaceValue: string | null,
   onDataSpaceChange: (value: string | null) => void,
   targetSpaces: ReadonlyMap<string, string[]>,
+  onNavigate?: (page: Page) => void,
 ): React.ReactNode {
   switch (tab) {
     case 'segments':
@@ -791,6 +799,28 @@ function renderTab(
                 {segment.segmentMembershipTable ? (
                   <p className="mt-2 text-xs text-ink-faint">Membership table (plain text): <span className="mono">{segment.segmentMembershipTable}</span></p>
                 ) : null}
+              </div>
+              <div>
+                <SectionHeading title="Who is included" />
+                {segment.criteriaText ? (
+                  <>
+                    <p className="mt-3 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink">{segment.criteriaText}</p>
+                    {(segment.criteriaFields ?? []).length > 0 ? (
+                      <ul className="mt-3 space-y-1.5" aria-label="Fields this rule reads">
+                        {(segment.criteriaFields ?? []).map((reference) => (
+                          <li key={`${reference.object}.${reference.field}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                            <span className="break-all text-xs text-ink-soft" title={`${reference.object}.${reference.field}`}>{objectDisplayName(inventory, reference.object)} · <span className="mono">{reference.field}</span></span>
+                            <FieldTraceLink object={reference.object} field={reference.field} direction="upstream" onNavigate={onNavigate} />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="mt-3 text-sm text-ink-soft">
+                    No readable filter rule was returned for this segment. Segments defined another way (for example with SQL) do not expose a filter tree, so DCAT shows nothing rather than guessing.
+                  </p>
+                )}
               </div>
               <TechnicalDetails provenance={segment.provenance} />
             </DrawerShell>
@@ -1135,6 +1165,38 @@ function renderTab(
                   ))}
                   <LineageLink inventory={inventory} nodeId={`insight:${insight.apiName}`} label="Open in Lineage" onFocusObject={onFocusObject} />
                 </div>
+              </div>
+              <div>
+                <SectionHeading title="How it is calculated" />
+                {(insight.fields ?? []).length > 0 ? (
+                  <ul className="mt-3 space-y-2" aria-label="Insight fields">
+                    {(insight.fields ?? []).map((field) => (
+                      <li key={`${field.role}-${field.apiName}`} className="rounded-lg border border-line px-3.5 py-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone={field.role === 'measure' ? 'brand' : 'neutral'}>{field.role === 'measure' ? 'Measure' : 'Dimension'}</Badge>
+                          <span className="text-sm font-medium text-ink">{text(field.label, field.apiName)}</span>
+                          <span className="mono text-xs text-ink-faint">{field.apiName}</span>
+                        </div>
+                        {field.formula ? <code className="mono mt-1.5 block break-words text-xs text-ink-soft">{field.formula}</code> : null}
+                        {field.references.length > 0 ? (
+                          <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                            {field.references.map((reference) => (
+                              <FieldTraceLink key={`${reference.object}.${reference.field}`} object={reference.object} field={reference.field} label={`Trace ${reference.field}`} onNavigate={onNavigate} />
+                            ))}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-sm text-ink-soft">This org did not return field-level formulas for this insight.</p>
+                )}
+                {insight.expression ? (
+                  <details className="mt-3">
+                    <summary className="cursor-pointer text-xs font-medium text-brand">Show the SQL</summary>
+                    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-lg border border-line bg-surface-alt p-3 text-xs text-ink-soft">{insight.expression}</pre>
+                  </details>
+                ) : null}
               </div>
               <TechnicalDetails provenance={insight.provenance} />
             </DrawerShell>

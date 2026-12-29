@@ -55,6 +55,8 @@ import { DataDictionary } from './pages/DataDictionary.tsx';
 import { HelpPage } from './pages/HelpPage.tsx';
 import { AboutPage } from './pages/AboutPage.tsx';
 import { ChangeImpactAnalyzer } from './pages/ChangeImpactAnalyzer.tsx';
+import { eraseAssistantData } from './lib/ask/erase.ts';
+import { FieldTrace } from './pages/FieldTrace.tsx';
 import { dropForeignPageParams, isLegacyPageHash, pageFromLocation, pagePath, writePagePath } from './navigation.ts';
 import type { Page } from './navigation.ts';
 
@@ -410,6 +412,8 @@ export function App() {
       await clearDcatCachedMetadata(queryClient);
       await clearDcatDiagnostics(queryClient);
       clearDcatLocalPreferences();
+      // The assistant's key, cached settings, request record, and token count go too.
+      await eraseAssistantData();
       resetNoticeDismissals();
       setHiddenAliases([]);
       theme.reset();
@@ -813,7 +817,7 @@ export function App() {
   const content = (() => {
     switch (page) {
       case 'dashboard':
-        return <Dashboard context={context} mode={mode} onNavigate={navigate} />;
+        return <Dashboard context={context} mode={mode} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'orgs':
         return (
           <OrgConnections
@@ -867,6 +871,7 @@ export function App() {
             focusObject={focusObject}
             onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
+            onNavigate={navigate}
           />
         );
       case 'audiences':
@@ -876,6 +881,7 @@ export function App() {
             focusObject={focusObject}
             onFocusHandled={handleFocusHandled}
             onFocusObject={openTarget}
+            onNavigate={navigate}
           />
         );
       case 'erd':
@@ -898,6 +904,8 @@ export function App() {
             onNavigate={navigate}
           />
         );
+      case 'field-trace':
+        return <FieldTrace context={context} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'change-impact':
         return <ChangeImpactAnalyzer context={context} onNavigate={navigate} onFocusObject={openTarget} />;
       case 'dictionary':

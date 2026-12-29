@@ -3,6 +3,8 @@ import type { DataTransform } from '@dcat/core';
 import { transformBundleSchema } from '@dcat/core';
 import { CliError } from '@dcat/salesforce-cli';
 import {
+  demoRichTransformDetail,
+  demoStreamingTransformDetail,
   forbiddenRestOutput,
   transformDetailJson,
   transformHistoriesJson,
@@ -101,6 +103,68 @@ describe('lazy transform bundle retrieval', () => {
     expect(bundle.schedule?.provenance.sourceEndpoint).toBe(schedulePath);
     expect(client.calls).toEqual([detailPath, runPath, schedulePath]);
     expect(transformBundleSchema.safeParse(bundle).success).toBe(true);
+  });
+
+  it('explains the steps and field lineage of a rich definition in the bundle', async () => {
+    const client = fakeClient({
+      [detailPath]: JSON.stringify(demoRichTransformDetail),
+      [runPath]: transformRunHistoryJson,
+      [schedulePath]: transformScheduleJson,
+    });
+
+    const bundle = await fetchTransformBundle(options(client));
+
+    expect(bundle.explanation).toMatchObject({ supported: true, unexplained: 0 });
+    expect(bundle.explanation!.steps.map((step) => step.id)).toEqual(
+      expect.arrayContaining(['FILTER0', 'JOIN0', 'FORMULA0', 'AGGREGATE0', 'OUTPUT0']),
+    );
+    expect(bundle.transform?.fieldFlow?.length).toBeGreaterThan(0);
+    expect(transformBundleSchema.safeParse(bundle).success).toBe(true);
+  });
+
+  it('keeps the explanation when the raw definition is too large to relay', async () => {
+    const huge = structuredClone(demoRichTransformDetail) as Record<string, unknown>;
+    ((huge.definitions as Array<Record<string, unknown>>)[0]!).padding = 'x'.repeat(MAX_TRANSFORM_METADATA_BYTES + 1_000);
+    const client = fakeClient({
+      [detailPath]: JSON.stringify(huge),
+      [runPath]: transformRunHistoryJson,
+      [schedulePath]: transformScheduleJson,
+    });
+
+    const bundle = await fetchTransformBundle(options(client));
+
+    expect(bundle.sections.detail).toBe('partial');
+    expect(bundle.transform?.definition).toMatch(/omitted/i);
+    expect(bundle.explanation?.supported).toBe(true);
+    expect(bundle.explanation!.steps.length).toBeGreaterThan(5);
+  });
+
+  it('says why a streaming transform has no steps instead of failing', async () => {
+    const client = fakeClient({
+      [detailPath]: JSON.stringify(demoStreamingTransformDetail),
+      [runPath]: transformRunHistoryJson,
+      [schedulePath]: transformScheduleJson,
+    });
+
+    const bundle = await fetchTransformBundle(options(client));
+
+    expect(bundle.explanation).toMatchObject({ supported: false, steps: [] });
+    expect(bundle.explanation?.reason).toMatch(/does not expose/);
+  });
+
+  it('flags a reduced definition when the Big read exceeded the CLI output cap', async () => {
+    const client = fakeClient({
+      [detailPath]: new CliError('COMMAND_FAILED',
+        'Salesforce CLI could not read this response because it was too large. Start a new load to use smaller pages.'),
+      [compactDetailPath]: transformLiveDetailJson,
+      [runPath]: transformRunHistoryJson,
+      [schedulePath]: transformScheduleJson,
+    });
+
+    const bundle = await fetchTransformBundle(options(client));
+
+    expect(bundle.sections.detail).toBe('partial');
+    expect(bundle.explanation).not.toBeNull();
   });
 
   it('redacts credential-shaped values from schedule raw metadata', async () => {

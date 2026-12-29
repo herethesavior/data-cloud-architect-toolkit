@@ -158,7 +158,7 @@ async function openDemo(page: Page) {
   await page.goto('/');
 }
 
-const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v3';
+const PERSISTED_CACHE_KEY = 'dcat.inventory-cache.v4';
 
 async function readPersistedCache(page: Page): Promise<string | null> {
   return page.evaluate((key) => new Promise<string | null>((resolve, reject) => {
@@ -2868,13 +2868,14 @@ test('header stays compact and groups workspace controls', async ({ page }) => {
   })).toBe(true);
 });
 
-test('brand mark is transparent and the header adapts across screen sizes', async ({ page }) => {
+test('brand mark is a self-contained tile and the header adapts across screen sizes', async ({ page }) => {
   const markResponse = await page.request.get('/dcat-mark.svg');
   expect(markResponse.ok()).toBeTruthy();
   const markSvg = await markResponse.text();
-  expect(markSvg).toContain('viewBox="0 0 512 512"');
-  expect(markSvg).not.toContain('<rect');
-  expect(markSvg).not.toContain('linearGradient');
+  expect(markSvg).toContain('viewBox="0 0 64 64"');
+  // A rounded tile with its own background reads the same on light and dark surfaces.
+  expect(markSvg).toContain('<rect');
+  expect(markSvg).toContain('linearGradient');
 
   await openDemo(page);
   const header = page.locator('header').first();
@@ -2919,7 +2920,8 @@ test('brand mark is transparent and the header adapts across screen sizes', asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: 'Switch to dark theme' }).click();
   const markFilter = await page.locator('#desktop-sidebar img.dcat-mark').evaluate((element) => getComputedStyle(element).filter);
-  expect(markFilter).toContain('brightness');
+  // The tile carries its own colours, so dark mode no longer needs to lift the mark.
+  expect(markFilter).toBe('none');
 });
 
 test('desktop sidebar collapses to an icon rail and persists the choice', async ({ page }) => {

@@ -12,7 +12,7 @@ export const PERSISTED_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 // Bump this in the same change that alters the InventorySnapshot shape or
 // its defaults; main.tsx derives the restore buster from the same constant
 // so the storage key and buster can never drift apart.
-export const PERSISTED_CACHE_VERSION = 'v3';
+export const PERSISTED_CACHE_VERSION = 'v4';
 export const PERSISTED_CACHE_KEY = `dcat.inventory-cache.${PERSISTED_CACHE_VERSION}`;
 
 /** Options for the two data sets that are allowed to survive a reload. */

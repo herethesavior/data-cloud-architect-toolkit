@@ -60,7 +60,10 @@ describe('HelpPage', () => {
     expect(screen.getByText(/never presented as a declared edge/)).toBeInTheDocument();
 
     const openButtons = screen.getAllByRole('link', { name: 'Open' });
+    // Asking in plain English comes first; the explorers follow.
     await user.click(openButtons[0]!);
+    expect(onNavigate).toHaveBeenCalledWith('dashboard');
+    await user.click(openButtons[1]!);
     expect(onNavigate).toHaveBeenCalledWith('dlos');
   });
 
