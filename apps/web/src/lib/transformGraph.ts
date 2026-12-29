@@ -156,7 +156,7 @@ export function buildTransformFlow(definition: TransformVisualDefinition): {
     label: edge.label ?? undefined,
     markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--color-brand)' },
     style: { stroke: 'var(--color-brand)', strokeWidth: 1.5 },
-    labelStyle: { fill: 'var(--color-ink-soft)', fontSize: 11 },
+    labelStyle: { fill: 'var(--color-ink-soft)', fontSize: 12 },
   }));
 
   return { nodes, edges };

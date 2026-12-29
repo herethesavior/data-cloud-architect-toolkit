@@ -138,7 +138,7 @@ export function PickerMenu({ label, valueLabel, options, selectedId, onSelect, f
             style={{ left: place.left, top: place.top, bottom: place.bottom }}
             onKeyDown={onKeyDown}
           >
-            <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">{label}</p>
+            <p className="px-2.5 pb-1 pt-1.5 text-xs font-semibold uppercase tracking-wide text-ink-faint">{label}</p>
             <div id={listId} role="listbox" aria-label={label}>
               {options.map((option, index) => {
                 const selected = option.id === selectedId;

@@ -636,7 +636,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
             <dl data-testid="inventory-summary" className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {summaryStats.map((stat) => (
                 <div key={stat.label} className="rounded-lg border border-line bg-surface px-4 py-3">
-                  <dt className="text-[11px] font-medium tracking-wide text-ink-faint uppercase">{stat.label}</dt>
+                  <dt className="text-xs font-medium tracking-wide text-ink-faint uppercase">{stat.label}</dt>
                   <dd className="mt-0.5 text-lg font-semibold tabular-nums text-ink">{stat.value}</dd>
                 </div>
               ))}

@@ -112,7 +112,7 @@ export function buildFieldTraceFlow(trace: FieldTrace): { nodes: FieldFlowNode[]
       label: hopLabel(hop),
       labelBgPadding: [6, 3],
       labelBgBorderRadius: 4,
-      labelStyle: { fontSize: 11, fill: 'var(--color-ink-soft)' },
+      labelStyle: { fontSize: 12, fill: 'var(--color-ink-soft)' },
       labelBgStyle: { fill: 'var(--color-surface)', fillOpacity: 0.95 },
       markerEnd: { type: MarkerType.ArrowClosed, color: exact ? 'var(--color-brand)' : 'var(--color-warning)' },
       style: {

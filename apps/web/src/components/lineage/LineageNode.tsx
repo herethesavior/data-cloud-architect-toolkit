@@ -40,7 +40,7 @@ export const LineageNodeComponent = memo(function LineageNodeComponent({ data, s
         type="target"
         position={lineageHandlePosition(data.direction, 'target')}
         className="lineage-handle"
-        aria-label={`Incoming lineage for ${data.label}`}
+        aria-hidden="true"
       />
       <div className="lineage-node-header">
         <span className="lineage-kind" aria-hidden="true">{stageLabels[data.kind]}</span>
@@ -60,7 +60,7 @@ export const LineageNodeComponent = memo(function LineageNodeComponent({ data, s
         type="source"
         position={lineageHandlePosition(data.direction, 'source')}
         className="lineage-handle"
-        aria-label={`Outgoing lineage for ${data.label}`}
+        aria-hidden="true"
       />
     </div>
   );

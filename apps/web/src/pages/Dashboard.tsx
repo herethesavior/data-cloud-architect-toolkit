@@ -212,7 +212,7 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                       </Badge>
                       {freshness}
                     </div>
-                    <h1 className="mt-4 max-w-2xl text-[1.9rem] leading-[1.12] font-semibold tracking-[-0.02em] text-balance text-ink sm:text-[2.4rem]">
+                    <h1 className="mt-4 max-w-2xl text-[1.9rem] leading-[2.125rem] sm:leading-[2.75rem] font-semibold tracking-[-0.02em] text-balance text-ink sm:text-[2.4rem]">
                       Your Data 360 model,{' '}
                       <span className="hero-title-accent">clearly mapped.</span>
                     </h1>
@@ -277,7 +277,7 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                   </p>
                 </div>
                 {/* Export feedback sits with the Export action it reports on. */}
-                <p className={`mt-2 min-h-[1.34em] text-xs text-ink-soft${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
+                <p className={`mt-2 min-h-4 text-xs text-ink-soft${exportMessage ? '' : ' invisible'}`} role="status">{exportMessage}</p>
 
                 <div className="mt-6 border-t border-line pt-5">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -291,8 +291,8 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                           <span className="flow-node-icon hidden lg:grid">
                             <Icon name={step.icon} size={15} />
                           </span>
-                          <span className="min-w-0 truncate text-xs font-medium text-ink lg:text-[13px]" title={step.label}>{step.label}</span>
-                          <span className="ml-auto shrink-0 text-xs font-semibold tabular-nums text-ink lg:text-[13px]">{step.value}</span>
+                          <span className="min-w-0 truncate text-xs font-medium text-ink lg:text-[13px] lg:leading-5" title={step.label}>{step.label}</span>
+                          <span className="ml-auto shrink-0 text-xs font-semibold tabular-nums text-ink lg:text-[13px] lg:leading-5">{step.value}</span>
                         </>
                       );
                       const chipClass = 'flow-chip w-full lg:w-auto';

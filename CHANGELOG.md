@@ -60,6 +60,11 @@ DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can
     (more lookups, fuller answers) is the default.
   - A refreshed look: bundled Inter, calmer elevation, a new icon, and a sidebar that keeps Help
     and About on screen at laptop heights.
+  - A final polish pass: roomier navigation (40px rows with space between them at every window
+    height, instead of squeezing rows to fit), one radius scale, a 12px minimum for text,
+    whole-pixel line heights and table rows so neighbouring cards never drift by 1px, and graph
+    handles hidden from assistive technology. An axe audit of every page in light, dark, and
+    midnight themes at phone, tablet, and desktop widths now reports no violations.
 
 ### Fixed
 
