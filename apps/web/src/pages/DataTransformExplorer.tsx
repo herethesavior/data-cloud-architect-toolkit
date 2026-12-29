@@ -30,9 +30,11 @@ import { describeError, sanitizeDetail } from '../lib/userError.ts';
 import { useInventory } from '../lib/useInventory.ts';
 import { useTransformBundle, useTransformPrefetchProgress } from '../lib/useTransforms.ts';
 import type { WorkspaceContext } from '../lib/workspace.ts';
+import type { Page } from '../navigation.ts';
 
 interface DataTransformExplorerProps {
   context: WorkspaceContext | null;
+  onNavigate?: (page: Page) => void;
   focusObject?: FocusObject | null;
   onFocusHandled?: () => void;
   onFocusObject?: (target: FocusObject) => void;
@@ -179,9 +181,10 @@ interface TransformDetailProps {
   inventory: InventorySnapshot;
   onClose: () => void;
   onFocusObject?: (target: FocusObject) => void;
+  onNavigate?: (page: Page) => void;
 }
 
-function TransformDetail({ context, transform, inventory, onClose, onFocusObject }: TransformDetailProps) {
+function TransformDetail({ context, transform, inventory, onClose, onFocusObject, onNavigate }: TransformDetailProps) {
   const id = transformId(transform);
   const bundleQuery = useTransformBundle(context, id, transform, inventory.apiVersion);
   const preview = bundleQuery.isPlaceholderData;
@@ -295,6 +298,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
           explanation={bundle?.explanation}
           title={detail.label ?? detail.apiName}
           loading={preview}
+          onNavigate={onNavigate}
         />
       ),
     },
@@ -456,7 +460,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
   );
 }
 
-export function DataTransformExplorer({ context, focusObject, onFocusHandled, onFocusObject }: DataTransformExplorerProps) {
+export function DataTransformExplorer({ context, focusObject, onFocusHandled, onFocusObject, onNavigate }: DataTransformExplorerProps) {
   const query = useInventory(context);
   const transformDetails = useTransformPrefetchProgress(context?.contextId ?? null);
   const [search, setSearch] = useState('');
@@ -731,6 +735,7 @@ export function DataTransformExplorer({ context, focusObject, onFocusHandled, on
                 inventory={inventory}
                 onClose={() => setSelectedApiName(null)}
                 onFocusObject={onFocusObject}
+                onNavigate={onNavigate}
               />
             ) : null}
           </>

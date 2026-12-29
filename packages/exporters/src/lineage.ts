@@ -180,6 +180,9 @@ function streamDataSpace(index: ObjectIndex, stream: DataStream): string | null 
   return target?.dataSpace?.trim() || null;
 }
 
+/** Keeps one very wide transform from bloating every lineage export. */
+const MAX_TRANSFORM_EDGE_LINKS = 500;
+
 function baseEdge(edge: Omit<LineageEdge, 'fieldLinks' | 'relationshipCertainty' | 'cardinality'>): LineageEdge {
   return { ...edge, fieldLinks: [], relationshipCertainty: null, cardinality: null };
 }
@@ -351,14 +354,25 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
       entity: { kind: 'transform', value: transform },
     });
 
+    const fieldFlow = transform.fieldFlow ?? [];
+
     for (const input of transform.inputs ?? []) {
       const name = text(input, '');
       if (!name) continue;
       const resolved = resolveObject(index, name);
+      const inputName = resolved ? resolved.value.apiName : name;
+      const inputLinks: LineageFieldLink[] = fieldFlow
+        .filter((flow) => key(flow.fromObject) === key(inputName))
+        .slice(0, MAX_TRANSFORM_EDGE_LINKS)
+        .map((flow) => ({
+          sourceField: flow.fromField,
+          targetField: `${flow.toObject}.${flow.toField}`,
+          transformation: flow.via,
+        }));
       const inputNode = resolved
         ? nodeId(resolved.kind, resolved.value.apiName)
         : ensureExternal(name, null, transform.provenance).id;
-      addEdge(baseEdge({
+      addEdge({ ...baseEdge({
         // Canonical resolved name in the id: the same input listed under
         // different casings resolves to one node and must stay one edge.
         id: `transform-input:${transform.apiName}:${resolved ? resolved.value.apiName : name}`,
@@ -371,17 +385,26 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
           : `Transform names input ${name}, but that object is not in the snapshot.`,
         confidence: resolved ? 'source' : 'missing',
         provenance: transform.provenance,
-      }));
+      }), fieldLinks: inputLinks });
     }
 
     for (const output of transform.outputs ?? []) {
       const name = text(output, '');
       if (!name) continue;
       const resolved = resolveObject(index, name);
+      const outputName = resolved ? resolved.value.apiName : name;
+      const outputLinks: LineageFieldLink[] = fieldFlow
+        .filter((flow) => key(flow.toObject) === key(outputName))
+        .slice(0, MAX_TRANSFORM_EDGE_LINKS)
+        .map((flow) => ({
+          sourceField: `${flow.fromObject}.${flow.fromField}`,
+          targetField: flow.toField,
+          transformation: flow.via,
+        }));
       const outputNode = resolved
         ? nodeId(resolved.kind, resolved.value.apiName)
         : ensureExternal(name, null, transform.provenance).id;
-      addEdge(baseEdge({
+      addEdge({ ...baseEdge({
         id: `transform-output:${transform.apiName}:${resolved ? resolved.value.apiName : name}`,
         kind: 'transform-output',
         source: id,
@@ -392,7 +415,7 @@ export function buildLineageGraph(inventory: InventorySnapshot): LineageGraph {
           : `Transform names output ${name}, but that object is not in the snapshot.`,
         confidence: resolved ? 'source' : 'missing',
         provenance: transform.provenance,
-      }));
+      }), fieldLinks: outputLinks });
     }
   }
 

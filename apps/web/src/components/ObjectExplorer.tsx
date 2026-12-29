@@ -34,6 +34,7 @@ import { Icon } from './Icon.tsx';
 import { PageIntro } from './PageIntro.tsx';
 import { navigateFromLink } from './AppShell.tsx';
 import { pageHref, pagePath } from '../navigation.ts';
+import { FieldTraceLink } from './fieldTrace/FieldTraceLink.tsx';
 import { Badge, Button, CopyButton, DataTable, DetailDrawer, PaginatedList, SearchField, Tabs } from './ui/index.ts';
 import type { DataTableColumn, TabItem } from './ui/index.ts';
 
@@ -416,6 +417,13 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                       columns={[
                         ...fieldColumns,
                         {
+                          key: 'trace',
+                          header: <span className="sr-only">Trace</span>,
+                          render: (field) => (
+                            <FieldTraceLink object={drawerSelected.apiName} field={field.apiName} onNavigate={onNavigate} />
+                          ),
+                        },
+                        {
                           key: 'impact',
                           header: <span className="sr-only">Impact</span>,
                           render: (field) => (
@@ -541,7 +549,7 @@ export function ObjectExplorer({ context, kind, focusObject, onFocusHandled, onN
                       />
                     )}
                     <p className="text-xs text-ink-soft">
-                      Transform linkage is not exposed in the current metadata, so none is inferred here.
+                      Streams only show how data is loaded into a DLO. To see which transforms read or write it, open the Data Transform Explorer or trace a field from the Fields tab.
                     </p>
                   </div>
                 ),

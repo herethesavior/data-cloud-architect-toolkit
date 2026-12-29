@@ -1290,6 +1290,11 @@ function DataLineageExplorerView({
                     Open in {PAGE_TITLES[selectedPage]} →
                   </a>
                 ) : null}
+                {selectedGraphNode.kind === 'transform' ? (
+                  <p className="text-xs text-ink-soft">
+                    This view shows the transform as one step. The <strong>How it works</strong> tab in the Data Transform Explorer lists each filter, join, and formula in plain language, and Field Trace follows single fields through it.
+                  </p>
+                ) : null}
               </div>
             ) : selectedGraphEdge ? (
               <div className="space-y-3">

@@ -28,6 +28,7 @@ const pageIcons: Record<Page, IconName> = {
   audiences: 'layers',
   erd: 'graph',
   lineage: 'route',
+  'field-trace': 'route',
   'change-impact': 'shield',
   dictionary: 'book',
   settings: 'settings',

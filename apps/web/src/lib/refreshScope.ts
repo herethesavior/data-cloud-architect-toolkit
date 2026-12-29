@@ -45,6 +45,7 @@ const PAGE_SCOPES: Partial<Record<Page, RefreshScope>> = {
   // alongside the objects and mappings the diagram draws.
   erd: scope(['dlos', 'dmos', 'mappings', 'data-transforms']),
   lineage: FULL_SCOPE,
+  'field-trace': FULL_SCOPE,
   'change-impact': FULL_SCOPE,
   dictionary: FULL_SCOPE,
 };

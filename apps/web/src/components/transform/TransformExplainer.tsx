@@ -16,6 +16,8 @@ import {
 } from '@dcat/exporters';
 import { Badge, Button, DataTable, PaginatedList, SearchField } from '../ui/index.ts';
 import type { BadgeTone, DataTableColumn } from '../ui/index.ts';
+import type { Page } from '../../navigation.ts';
+import { FieldTraceLink } from '../fieldTrace/FieldTraceLink.tsx';
 
 const KIND_LABELS: Record<TransformStepKind, string> = {
   load: 'Read',
@@ -122,7 +124,7 @@ function shownHops(field: TransformOutputField) {
   return field.via.filter((hop) => !(field.expression && (hop.kind === 'formula' || hop.kind === 'window')));
 }
 
-function fieldColumns(): DataTableColumn<TransformOutputField>[] {
+function fieldColumns(dataset: string, onNavigate?: (page: Page) => void): DataTableColumn<TransformOutputField>[] {
   return [
     {
       key: 'target',
@@ -154,6 +156,12 @@ function fieldColumns(): DataTableColumn<TransformOutputField>[] {
       ),
     },
     {
+      key: 'trace',
+      header: <span className="sr-only">Trace</span>,
+      hideBelow: 'md',
+      render: (field) => <FieldTraceLink object={dataset} field={field.target} onNavigate={onNavigate} />,
+    },
+    {
       key: 'confidence',
       header: 'Confidence',
       align: 'end',
@@ -173,6 +181,8 @@ interface TransformExplainerProps {
   title: string;
   /** Detail is still loading from the org. */
   loading?: boolean;
+  /** Lets output fields open Field Trace in-app. */
+  onNavigate?: (page: Page) => void;
 }
 
 /**
@@ -180,7 +190,7 @@ interface TransformExplainerProps {
  * language, which filters and joins shape each output, and where every output
  * field comes from.
  */
-export function TransformExplainer({ explanation, title, loading = false }: TransformExplainerProps) {
+export function TransformExplainer({ explanation, title, loading = false, onNavigate }: TransformExplainerProps) {
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query).trim().toLowerCase();
   const [kind, setKind] = useState<TransformStepKind | 'all'>('all');
@@ -279,7 +289,7 @@ export function TransformExplainer({ explanation, title, loading = false }: Tran
           <SearchField value={fieldQuery} onChange={setFieldQuery} label="Search output fields" placeholder="Search by field, source, or formula" />
           <div className="overflow-x-auto rounded-lg border border-line">
             <DataTable
-              columns={fieldColumns()}
+              columns={fieldColumns(output.dataset, onNavigate)}
               rows={outputFields}
               getRowKey={(field) => `${output.stepId}:${field.target}`}
               ariaLabel={`Fields written to ${output.dataset}`}

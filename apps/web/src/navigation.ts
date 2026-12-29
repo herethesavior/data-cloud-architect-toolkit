@@ -10,6 +10,7 @@ export type Page =
   | 'audiences'
   | 'erd'
   | 'lineage'
+  | 'field-trace'
   | 'change-impact'
   | 'dictionary'
   | 'settings'
@@ -46,6 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'audiences', label: 'Audiences & Profiles' },
       { id: 'erd', label: 'ERD Explorer' },
       { id: 'lineage', label: 'Data Lineage Explorer' },
+      { id: 'field-trace', label: 'Field Trace' },
       { id: 'change-impact', label: 'Change Impact Analyzer' },
     ],
   },
@@ -77,6 +79,7 @@ export const PAGE_TITLES: Record<Page, string> = {
   audiences: 'Audiences & Profiles',
   erd: 'ERD Explorer',
   lineage: 'Data Lineage Explorer',
+  'field-trace': 'Field Trace',
   'change-impact': 'Change Impact Analyzer',
   dictionary: 'Data Dictionary',
   settings: 'Settings & Diagnostics',
@@ -143,8 +146,13 @@ const CHANGE_IMPACT_PARAM_KEYS = [
   'target', 'direction', 'depth', 'hops', 'conf', 'groups', 'exact', 'space', 'sort', 'q',
 ] as const;
 
+const FIELD_TRACE_PARAM_KEYS = ['object', 'field', 'dir'] as const;
+
 export function dropForeignPageParams(url: URL, page: Page): void {
   if (page !== 'help') url.searchParams.delete('topic');
+  if (page !== 'field-trace') {
+    for (const key of FIELD_TRACE_PARAM_KEYS) url.searchParams.delete(key);
+  }
   if (page !== 'audiences') url.searchParams.delete('tab');
   if (page !== 'change-impact') {
     for (const key of CHANGE_IMPACT_PARAM_KEYS) url.searchParams.delete(key);

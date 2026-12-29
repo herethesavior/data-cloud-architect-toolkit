@@ -17,6 +17,7 @@ export type SeoPage =
   | 'audiences'
   | 'erd'
   | 'lineage'
+  | 'field-trace'
   | 'change-impact'
   | 'dictionary'
   | 'settings'
@@ -75,6 +76,10 @@ export const PAGE_SEO: Record<SeoPage, PageSeo> = {
   lineage: {
     title: 'Data Lineage Explorer | DCAT',
     description: 'Trace source-to-target data lineage and see which relationships are confirmed, derived, or unresolved.',
+  },
+  'field-trace': {
+    title: 'Field Trace | DCAT',
+    description: 'Follow one Data 360 field back to its sources or forward to what it feeds, through every mapping and transform that names it.',
   },
   'change-impact': {
     title: 'Change Impact Analyzer | DCAT',
