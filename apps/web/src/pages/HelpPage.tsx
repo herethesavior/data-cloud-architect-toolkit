@@ -319,6 +319,11 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
     icon: 'shield',
   },
   {
+    title: 'The AI assistant is optional and yours',
+    body: 'It is off by default and local mode only. When on, your question and short results of lookups run in your browser go to the provider and model you chose, never to DCAT. The snapshot itself is never sent. Settings shows exactly what was last sent.',
+    icon: 'lock',
+  },
+  {
     title: 'Output is redacted',
     body: 'Credential-shaped values are redacted before output is returned or stored, and the UI replaces technical error detail with plain-language next steps. The connector never reads the Salesforce CLI credential store.',
     icon: 'check',

@@ -10,6 +10,8 @@ import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
 import { navigateFromLink } from '../components/AppShell.tsx';
 import { QuestionCards } from '../components/QuestionCards.tsx';
+import { AskPanel } from '../components/ask/AskPanel.tsx';
+import type { FocusObject } from '../lib/objectDetail.ts';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { NoOrgState } from '../components/NoOrgState.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -38,6 +40,7 @@ interface DashboardProps {
   context: WorkspaceContext | null;
   mode: WorkspaceMode;
   onNavigate: (page: Page) => void;
+  onFocusObject?: (target: FocusObject) => void;
 }
 
 function statusTone(status: RetrievalStatus): BadgeTone {
@@ -84,7 +87,7 @@ const FLOW_STEP_META: Record<ResourceFamily, { label: string; icon: IconName; pa
   'activation-targets': { label: 'Targets', icon: 'plug', page: 'audiences', tab: 'targets' },
 };
 
-export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
+export function Dashboard({ context, mode, onNavigate, onFocusObject }: DashboardProps) {
   const query = useInventory(context);
   const inventoryActions = useInventoryActions();
   const [exportMessage, setExportMessage] = useState('');
@@ -324,6 +327,8 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 </div>
               </div>
             </section>
+
+            <AskPanel context={context} inventory={inventory} onNavigate={onNavigate} onFocusObject={onFocusObject} />
 
             <QuestionCards
               inventory={inventory}

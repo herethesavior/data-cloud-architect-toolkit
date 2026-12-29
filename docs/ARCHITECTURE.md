@@ -160,6 +160,22 @@ Large orgs can exceed the relay's 5 MiB response cap. The fix is split between t
 - **Change Impact Analyzer** computes upstream/downstream dependency groups in the browser. It separates direct from all-path results and never claims field-level continuity that the snapshot does not contain.
 - **Exporters** turn the same snapshot or derived graph into CSV, JSON, Markdown, Mermaid, or SVG. Exports are user-initiated and stay local.
 
+## The Ask assistant
+
+`apps/web/src/lib/ask/` answers plain-English questions from the snapshot using the user's own model. The principle: **the engine answers, the model narrates.** The model never receives the snapshot.
+
+| Module | Role |
+| --- | --- |
+| `tools.ts` | Seven read-only lookups (find objects, describe an object, explain a transform, trace a field, analyze impact, read an insight or segment definition, list gaps). They run in the browser over the loaded snapshot; explaining a transform may first fetch that transform's detail through the existing connection, reusing the same cache the Data Transform Explorer uses. Each returns a small, ranked, size-capped result with evidence refs, built on the existing search, lineage, impact, and transform explainers. |
+| `orchestrator.ts` | The bounded loop: tool rounds, a per-request input budget (old lookups are shrunk, then it stops), a session budget, parallel local tool calls, abort, and caveats added in code rather than left to the model. |
+| `prompt.ts` | A constant system prompt (so provider caching holds) plus a first message with a few counts, local name hints, and recent turns. |
+| `providers/` | Adapters for Anthropic and OpenAI-compatible servers, using the official SDKs loaded on first use. They send cache breakpoints and low effort where supported, parse provider usage including cached tokens, and map failures to plain wording. |
+| `citations.ts` | Answers cite `[[kind:apiName]]`. A citation becomes a link only if a lookup in this answer returned it and the record still exists; otherwise it is shown marked unverified. |
+| `keyStore.ts` | Session-memory key by default; optional AES-GCM wrapping under a non-extractable key in IndexedDB. |
+| `requestLog.ts`, `usage.ts` | The last request in plain text for the user, and this session's token use. |
+
+The assistant is gated twice: `unavailableReason` refuses on the hosted build and when it is off, and the hosted Worker's `connect-src 'self'` policy would block the call regardless.
+
 ## Security and privacy boundaries
 
 - Salesforce CLI owns authentication. DCAT never receives or stores usernames, passwords, security tokens, SFDX auth URLs, or client secrets.

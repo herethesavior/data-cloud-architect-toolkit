@@ -1,0 +1,335 @@
+import { useReducer, useState, useSyncExternalStore } from 'react';
+import { testConnection } from '../../lib/ask/engine.ts';
+import type { ConnectionTest } from '../../lib/ask/engine.ts';
+import { checkApiKey, keyStore } from '../../lib/ask/keyStore.ts';
+import { clearRequestLog, getLastRequest, subscribeRequestLog } from '../../lib/ask/requestLog.ts';
+import { keyMatchesProvider, providerScope, validateBaseUrl } from '../../lib/ask/settings.ts';
+import { DEFAULT_ASK_SETTINGS } from '../../lib/ask/types.ts';
+import type { ProviderId } from '../../lib/ask/types.ts';
+import { useAskSettings } from '../../lib/ask/useAskSettings.ts';
+import { formatTokens, resetSessionUsage, totalTokens, useSessionUsage } from '../../lib/ask/usage.ts';
+import { isHosted } from '../../lib/hosted.ts';
+import { Badge, Button, ConfirmDialog, Panel, SectionHeading } from '../ui/index.ts';
+
+const ANTHROPIC_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
+
+const PRESETS: { label: string; baseUrl: string; note: string }[] = [
+  { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', note: 'Needs an OpenAI API key.' },
+  { label: 'Ollama on this computer', baseUrl: 'http://localhost:11434/v1', note: 'Runs a model on this computer, so nothing leaves it. Start Ollama with browser access allowed (OLLAMA_ORIGINS).' },
+  { label: 'LM Studio on this computer', baseUrl: 'http://localhost:1234/v1', note: 'Runs a model on this computer. Enable CORS in LM Studio\'s server settings.' },
+];
+
+function NumberField({ id, label, help, value, min, max, step = 1, onChange }: {
+  id: string; label: string; help: string; value: number; min: number; max: number; step?: number; onChange: (value: number) => void;
+}) {
+  // Typing is kept as a draft and committed on blur or Enter. Clamping on every
+  // keystroke would turn "8" (on the way to 80000) into the minimum and make the
+  // field fight the person typing in it.
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    const parsed = Number(draft);
+    if (draft.trim() !== '' && Number.isFinite(parsed)) onChange(parsed);
+    setDraft(null);
+  };
+  return (
+    <div>
+      <label htmlFor={id} className="label-xs mb-1.5 block">{label}</label>
+      <input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        className="input h-10 w-full py-0 text-sm"
+        value={draft ?? String(value)}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
+        }}
+      />
+      <p className="mt-1 text-xs text-ink-faint">{help} Allowed: {min.toLocaleString()} to {max.toLocaleString()}.</p>
+    </div>
+  );
+}
+
+export function AiAssistantSettings() {
+  const [settings, update] = useAskSettings();
+  const session = useSessionUsage();
+  const lastRequest = useSyncExternalStore(subscribeRequestLog, getLastRequest, getLastRequest);
+  const [keyInput, setKeyInput] = useState('');
+  const [keyMessage, setKeyMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [hasKey, setHasKey] = useState(() => keyStore.has());
+  // The key store is outside React; bump this to re-read where the key now lives.
+  const [, refreshKeyState] = useReducer((count: number) => count + 1, 0);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<ConnectionTest | null>(null);
+
+  if (isHosted()) {
+    return (
+      <Panel className="xl:col-span-2" aria-labelledby="ai-settings-heading">
+        <SectionHeading id="ai-settings-heading" title="AI assistant (bring your own model)" description="Ask questions in plain English, answered from this org's metadata." />
+        <p className="mt-3 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">
+          The assistant runs only when DCAT runs on your own computer, because the hosted site is not allowed to call your AI provider. Run <span className="mono">npx -y @dcat-toolkit/dcat@latest</span> and open <span className="mono">http://127.0.0.1:3847</span> to set it up.
+        </p>
+      </Panel>
+    );
+  }
+
+  const urlCheck = settings.baseUrl ? validateBaseUrl(settings.baseUrl) : null;
+  const compat = settings.provider === 'openai-compatible';
+
+  const saveKey = async () => {
+    const checked = checkApiKey(keyInput);
+    if (!checked.ok) {
+      setKeyMessage({ tone: 'error', text: checked.message });
+      return;
+    }
+    // Remember which provider and address this key was entered for, so it is never sent anywhere else.
+    const scope = providerScope(settings);
+    try {
+      await keyStore.set(checked.key, settings.rememberKey);
+      setKeyInput('');
+      setHasKey(true);
+      update({ keyScope: scope });
+      setKeyMessage({ tone: 'ok', text: settings.rememberKey ? 'Key saved on this device, encrypted.' : 'Key saved for this session.' });
+    } catch {
+      setKeyMessage({ tone: 'error', text: 'Could not save the key on this device. It will be used for this session only.' });
+      await keyStore.set(checked.key, false);
+      setHasKey(true);
+      update({ keyScope: scope, rememberKey: false });
+    }
+    refreshKeyState();
+  };
+
+  const forgetKey = async () => {
+    await keyStore.forget();
+    setHasKey(false);
+    update({ keyScope: '' });
+    setKeyMessage({ tone: 'ok', text: 'Key removed from this browser.' });
+    setTest(null);
+    refreshKeyState();
+  };
+
+  /**
+   * Ticking or unticking "remember" must change where the key already saved lives, not
+   * only the next one. Otherwise a user who unticks it on a shared computer would still
+   * have an encrypted copy left on disk.
+   */
+  const changeRemember = async (remember: boolean) => {
+    update({ rememberKey: remember });
+    const held = await keyStore.get();
+    if (held) {
+      try {
+        await keyStore.set(held, remember);
+        setKeyMessage({
+          tone: 'ok',
+          text: remember ? 'The key is now remembered on this device, encrypted.' : 'The key is held for this session only. The saved copy was removed.',
+        });
+      } catch {
+        update({ rememberKey: false });
+        setKeyMessage({ tone: 'error', text: 'Could not save the key on this device, so it stays for this session only.' });
+      }
+    }
+    refreshKeyState();
+  };
+
+  const runTest = async () => {
+    setTesting(true);
+    setTest(null);
+    setTest(await testConnection(settings));
+    setTesting(false);
+  };
+
+  return (
+    <Panel className="xl:col-span-2" aria-labelledby="ai-settings-heading">
+      <SectionHeading
+        id="ai-settings-heading"
+        title="AI assistant (bring your own model)"
+        description="Ask questions in plain English on the Dashboard. DCAT looks things up in this org's metadata and your model writes the answer, with sources you can open."
+        action={<Badge tone={settings.enabled ? 'success' : 'neutral'} dot>{settings.enabled ? 'On' : 'Off'}</Badge>}
+      />
+
+      <div className="mt-4 space-y-5">
+        <div className="rounded-lg border border-line bg-surface-alt px-4 py-3 text-sm text-ink-soft">
+          <p className="font-medium text-ink">What is sent, and where</p>
+          <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs">
+            <li>Your question, and short results from metadata lookups run in this browser (names, definitions, link descriptions), go to <strong>the provider you choose below</strong>. Never to DCAT or its servers.</li>
+            <li>No customer or transaction records are in this app, so none can be sent. Segment members and KPI rows are never read.</li>
+            <li>Your API key stays in this browser and goes only to your provider. It is not stored unless you ask below.</li>
+            <li>For zero data leaving this computer, use a model running locally (Ollama or LM Studio).</li>
+          </ul>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label htmlFor="ai-provider" className="label-xs mb-1.5 block">Provider</label>
+            <select
+              id="ai-provider"
+              className="input h-10 w-full py-0 text-sm"
+              value={settings.provider}
+              onChange={(event) => {
+                const provider = event.target.value as ProviderId;
+                update({ provider, model: provider === 'anthropic' ? DEFAULT_ASK_SETTINGS.model : '', baseUrl: provider === 'anthropic' ? '' : settings.baseUrl });
+                setTest(null);
+              }}
+            >
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="openai-compatible">OpenAI or compatible (OpenAI, Azure OpenAI, Ollama, LM Studio, a company gateway)</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="ai-model" className="label-xs mb-1.5 block">Model</label>
+            <input
+              id="ai-model"
+              className="input h-10 w-full py-0 text-sm"
+              list={compat ? undefined : 'ai-model-options'}
+              value={settings.model}
+              placeholder={compat ? 'The model name your provider lists' : DEFAULT_ASK_SETTINGS.model}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => { update({ model: event.target.value }); setTest(null); }}
+            />
+            <datalist id="ai-model-options">{ANTHROPIC_MODELS.map((model) => <option key={model} value={model} />)}</datalist>
+            <p className="mt-1 text-xs text-ink-faint">
+              {compat ? 'A small, fast model is enough: DCAT does the heavy lifting with lookups.' : 'Claude Haiku is the cheapest and is enough for most questions. Sonnet or Opus answer harder ones.'}
+            </p>
+          </div>
+        </div>
+
+        {compat ? (
+          <div>
+            <label htmlFor="ai-base-url" className="label-xs mb-1.5 block">Base URL</label>
+            <input
+              id="ai-base-url"
+              className="input h-10 w-full py-0 text-sm"
+              value={settings.baseUrl}
+              placeholder="https://api.openai.com/v1"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={urlCheck ? !urlCheck.ok : undefined}
+              onChange={(event) => { update({ baseUrl: event.target.value }); setTest(null); }}
+            />
+            {urlCheck && !urlCheck.ok ? <p className="mt-1 text-xs text-danger" role="alert">{urlCheck.reason}</p> : null}
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Fill in a common provider">
+              {PRESETS.map((preset) => (
+                <button key={preset.label} type="button" className="btn-secondary px-2.5 py-1 text-xs" title={preset.note} onClick={() => { update({ baseUrl: preset.baseUrl }); setTest(null); }}>
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-ink-faint">Use https:// (http:// is allowed only for a model on this computer). The provider must allow requests from this page (CORS).</p>
+          </div>
+        ) : null}
+
+        <div>
+          <label htmlFor="ai-key" className="label-xs mb-1.5 block">API key</label>
+          <div className="flex flex-wrap gap-2">
+            <input
+              id="ai-key"
+              type="password"
+              className="input h-10 min-w-64 flex-1 py-0 text-sm"
+              value={keyInput}
+              placeholder={hasKey ? 'A key is set. Paste a new one to replace it.' : 'Paste your API key'}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => { setKeyInput(event.target.value); setKeyMessage(null); }}
+            />
+            <Button variant="secondary" onClick={() => void saveKey()} disabled={keyInput.trim().length === 0}>Save key</Button>
+            {hasKey ? <Button variant="quiet" onClick={() => void forgetKey()}>Forget key</Button> : null}
+          </div>
+          <label className="mt-2 flex items-start gap-2 text-xs text-ink-soft">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={settings.rememberKey}
+              onChange={(event) => void changeRemember(event.target.checked)}
+            />
+            <span>
+              Remember the key on this device. It is encrypted with a key the browser will not export, but anyone using this browser profile could use it. Leave this off on shared computers.
+            </span>
+          </label>
+          {hasKey && !keyMatchesProvider(settings) ? (
+            <p className="mt-1 text-xs text-danger" role="alert">
+              The saved key was entered for a different provider or address. DCAT will not send it here. Enter the key for this provider and save it.
+            </p>
+          ) : null}
+          {keyMessage ? <p className={`mt-1 text-xs ${keyMessage.tone === 'ok' ? 'text-success' : 'text-danger'}`} role="status">{keyMessage.text}</p> : null}
+          <p className="mt-1 text-xs text-ink-faint">{hasKey ? (keyStore.hasRemembered() ? 'A key is remembered on this device.' : 'A key is held for this session only.') : 'No key set.'}</p>
+        </div>
+
+        <details className="rounded-lg border border-line px-4 py-3">
+          <summary className="cursor-pointer text-sm font-medium text-ink">Token budgets</summary>
+          <p className="mt-2 text-xs text-ink-soft">These keep a single question, and a whole session, from costing more than you expect. Most questions use a few thousand tokens, mostly served from the provider's cache.</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <NumberField id="ai-max-input" label="Input per request" help="Tokens sent in one request. The assistant shrinks old lookups, then stops, before going over." value={settings.maxInputTokens} min={4_000} max={200_000} step={1_000} onChange={(value) => update({ maxInputTokens: value })} />
+            <NumberField id="ai-max-output" label="Answer length" help="Most tokens the model may write in one reply." value={settings.maxOutputTokens} min={200} max={8_000} step={100} onChange={(value) => update({ maxOutputTokens: value })} />
+            <NumberField id="ai-rounds" label="Lookup rounds per question" help="How many times the model may ask DCAT to look something up." value={settings.maxToolRounds} min={1} max={8} onChange={(value) => update({ maxToolRounds: value })} />
+            <NumberField id="ai-session" label="Tokens per session" help="Stops new questions once this many tokens are used. 0 means no limit." value={settings.sessionTokenBudget} min={0} max={5_000_000} step={10_000} onChange={(value) => update({ sessionTokenBudget: value })} />
+          </div>
+          <p className="mt-3 flex flex-wrap items-center gap-3 text-xs text-ink-soft">
+            <span>This session: ≈{formatTokens(totalTokens(session))} tokens across {session.questions} request{session.questions === 1 ? '' : 's'}.</span>
+            <button type="button" className="font-semibold text-brand underline underline-offset-2" onClick={resetSessionUsage}>Reset count</button>
+          </p>
+        </details>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="secondary" onClick={() => void runTest()} disabled={testing || (compat && !!urlCheck && !urlCheck.ok)}>
+            {testing ? 'Testing…' : 'Test connection'}
+          </Button>
+          {settings.enabled ? (
+            <Button variant="secondary" onClick={() => update({ enabled: false })}>Turn off</Button>
+          ) : (
+            <Button variant="primary" onClick={() => setConfirmOpen(true)}>Turn on the assistant</Button>
+          )}
+          {test ? (
+            <span className={`text-xs ${test.ok ? 'text-success' : 'text-danger'}`} role={test.ok ? 'status' : 'alert'}>
+              {test.message}{test.hint ? ` ${test.hint}` : ''}
+            </span>
+          ) : null}
+        </div>
+
+        <details className="rounded-lg border border-line px-4 py-3" open={Boolean(lastRequest)}>
+          <summary className="cursor-pointer text-sm font-medium text-ink">What was last sent to the provider</summary>
+          {lastRequest ? (
+            <>
+              <p className="mt-2 text-xs text-ink-soft">
+                {new Date(lastRequest.at).toLocaleString()} · {lastRequest.model} · {lastRequest.characters.toLocaleString()} characters. This is the full content of the most recent request, except your API key, which is added separately and never shown.
+              </p>
+              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface-alt p-3 text-xs text-ink-soft">{lastRequest.text}</pre>
+              <Button variant="quiet" className="mt-2 px-2 py-1 text-xs" onClick={clearRequestLog}>Clear this record</Button>
+            </>
+          ) : (
+            <p className="mt-2 text-xs text-ink-soft">Nothing has been sent in this session.</p>
+          )}
+        </details>
+      </div>
+
+      {confirmOpen ? (
+        <ConfirmDialog
+          title="Send questions and metadata to your AI provider?"
+          description="When you ask a question, DCAT sends your question and short results from metadata lookups to the provider and model you chose."
+          consequences={(
+            <ul className="list-disc space-y-1 pl-5 text-sm text-ink-soft">
+              <li>That can include object and field names, transform and KPI definitions, and segment rules from this org.</li>
+              <li>It never includes customer records, segment members, or credentials for Salesforce.</li>
+              <li>Your provider's own terms and retention apply. Check them against your organization's policy.</li>
+              <li>You can turn this off, forget your key, and see what was sent at any time.</li>
+            </ul>
+          )}
+          confirmLabel="Turn on"
+          cancelLabel="Not now"
+          onConfirm={() => { setConfirmOpen(false); update({ enabled: true }); }}
+          onClose={() => setConfirmOpen(false)}
+        />
+      ) : null}
+    </Panel>
+  );
+}
