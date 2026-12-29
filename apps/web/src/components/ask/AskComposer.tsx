@@ -122,7 +122,7 @@ export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, r
               type="button"
               aria-label="Ask"
               title="Ask"
-              className="grid size-9 place-items-center rounded-full bg-brand text-white transition hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-35"
+              className="grid size-9 place-items-center rounded-full bg-brand text-on-brand transition hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-35"
               disabled={question.trim().length === 0}
               onClick={onSubmit}
             >

@@ -49,7 +49,7 @@ DCAT reads the metadata that *defines* things, never the people or records behin
 
 ## AI assistant (bring your own model)
 
-The assistant is optional, **off by default**, and **local mode only** (the hosted site's content security policy allows no connections except to itself, so it cannot call a provider).
+The assistant is available in the local app but **sends nothing until you connect a provider** (connecting, with the notice beside the button, is the agreement; a model on your own computer needs none), and it is **local mode only** (the hosted site's content security policy allows no connections except to itself, so it cannot call a provider).
 
 - **What is sent:** your question, a few lines about the snapshot (counts, data space names), and the short results of read-only lookups run in your browser (names, definitions, link descriptions). To the provider and model you chose, from your browser, directly. Never to DCAT, the relay, or the bridge. The snapshot itself is never sent, and there are no customer records in DCAT to send. You can see the full text of the last request in Settings.
 - **Your API key:** held in memory for the session by default. If you choose "remember on this device" it is encrypted with AES-GCM under a non-extractable WebCrypto key and only ciphertext is stored; this protects against a casual storage dump, not against script running in this origin, so leave it off on shared computers. The key is sent only to your provider, is never logged, exported, or placed in the metadata cache (an explicit allowlist), and is scrubbed from error text.

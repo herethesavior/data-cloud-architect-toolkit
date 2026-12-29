@@ -52,7 +52,7 @@ const densityOptions: { value: DensityPreference; label: string }[] = [
 
 const privacyItems = (hosted: boolean): { icon: IconName; text: string }[] => [
   { icon: 'lock', text: 'No Salesforce access tokens, refresh tokens, passwords, or SFDX auth URLs are requested or stored.' },
-  { icon: 'lock', text: 'If you turn on the AI assistant, your question and short metadata lookups go to the provider you chose, never to DCAT. Your provider key stays in memory unless you choose to remember it on this device, and is never exported or cached with metadata.' },
+  { icon: 'lock', text: 'Once you connect the AI assistant, your question and short metadata lookups go to the provider you chose, never to DCAT. Your provider key stays in memory unless you choose to remember it on this device, and is never exported or cached with metadata.' },
   { icon: 'shield', text: 'No customer records are queried. Only metadata and schema information are retrieved.' },
   { icon: 'book', text: 'Definitions are read so DCAT can explain them: transform steps, the SQL behind a calculated insight, and the filter rule behind a segment. Personal-looking values in them are masked, and segment members and rows are never read.' },
   {

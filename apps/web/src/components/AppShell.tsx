@@ -344,11 +344,11 @@ export function AppShell({
                 <span className="sr-only">Local-first</span>
               ) : null}
             </div>
-            <p className="sidebar-label mt-1.5 text-xs text-ink-soft">
+            <p className="sidebar-label sidebar-footer-note mt-1.5 text-xs text-ink-soft">
               Read-only metadata. Credentials stay in Salesforce CLI.
             </p>
           </div>
-          <p className="sidebar-label mt-3 text-[11px] text-ink-faint">
+          <p className="sidebar-label sidebar-footer-tag mt-3 text-[11px] text-ink-faint">
             Local-first workbench
           </p>
         </div>

@@ -320,7 +320,7 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
   },
   {
     title: 'The AI assistant is optional and yours',
-    body: 'It is off by default and local mode only. When on, your question and short results of lookups run in your browser go to the provider and model you chose, never to DCAT. The snapshot itself is never sent. Settings shows exactly what was last sent.',
+    body: 'It is local mode only and sends nothing until you connect a provider. Once connected, your question and short results of lookups run in your browser go to the provider and model you chose, never to DCAT. The snapshot itself is never sent. Settings shows exactly what was last sent.',
     icon: 'lock',
   },
   {

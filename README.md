@@ -70,7 +70,7 @@ The pairing code is one-time and short-lived. The Worker checks npm for the late
 | Show Data Spaces, DLOs, DMOs, mappings, streams, transforms, and relationships. | Query or display customer or transaction records. |
 | Show source endpoint, API version, retrieval time, and confidence for metadata. | Invent counts, objects, or relationships. |
 | Mark unsupported, forbidden, and partial results explicitly. | Turn a permissions problem into an empty dataset. |
-| Keep exports local and user-initiated. | Send org metadata to a third party on its own. The optional AI assistant (off by default, local app only) sends your questions and short metadata lookups to the AI provider **you** choose, never to DCAT. |
+| Keep exports local and user-initiated. | Send org metadata to a third party on its own. The optional AI assistant (local app only, and it sends nothing until **you** connect a provider) sends your questions and short metadata lookups to that provider, never to DCAT. |
 
 ## Use cases
 
@@ -151,10 +151,10 @@ KV is only an identity/config plane: `session:<id>` and one-time `pairing:<code>
 
 ## Ask questions with your own AI model (optional)
 
-The local app can answer plain-English questions about the org, such as "How is Enrich Order Items built, and which orders does it keep?" or "Where does this field come from?". It is **off by default** and **local mode only**: the hosted site cannot call a model.
+The local app can answer plain-English questions about the org, such as "How is Enrich Order Items built, and which orders does it keep?" or "Where does this field come from?". It is part of the Home page in the local app and starts answering as soon as you connect a model. Nothing is sent anywhere until you do, and it is **local mode only**: the hosted site cannot call a model.
 
-1. Open **Settings & Diagnostics > AI assistant**, choose a provider (Anthropic, or anything OpenAI-compatible such as OpenAI, Azure OpenAI, Ollama, LM Studio, or a company gateway), enter the model name and your API key, and turn it on after reading what is sent.
-2. Ask on the **Dashboard**. DCAT looks things up **in your browser** (find an object, read a transform step by step, trace a field, check impact, read a KPI or audience definition) and sends only those short results, never the snapshot, to your model. Explaining a transform may first load that transform's detail through the same read-only connection the Data Transform Explorer uses.
+1. Type a question in the **Ask about this org** box on Home. The first time, a short form asks where your model runs (Claude, OpenAI, a model on your computer, or another OpenAI-compatible provider such as Azure OpenAI, LM Studio, or a company gateway) and for an API key if it needs one. DCAT tests the connection before saving anything, then answers your question. The same options, plus budgets, are under **Settings & Diagnostics > AI assistant**.
+2. Pick the **model** and the **depth** (Quick, Balanced, Thorough) from the pills under the question box, like in a chat app. Depth sets how many lookups and how long an answer may be, and uses the provider's own effort setting where it has one. DCAT looks things up **in your browser** (find an object, read a transform step by step, trace a field, check impact, read a KPI or audience definition) and sends only those short results, never the snapshot, to your model. Explaining a transform may first load that transform's detail through the same read-only connection the Data Transform Explorer uses.
 3. Every answer shows its sources (verified links into DCAT), any references it could not verify (marked **unverified**), plain-language limits (incomplete metadata, failed lookups), and the tokens it used.
 
 Token use stays small by design: a fixed, cacheable prompt and tool set, answers built from small lookup results, a cheap model by default (Claude Haiku), and budgets you control (tokens per request, answer length, lookup rounds, and tokens per session). The key is held in memory for the session unless you choose to remember it, in which case it is encrypted on this device. Settings shows exactly what was last sent. For zero data leaving your computer, use a model running locally.

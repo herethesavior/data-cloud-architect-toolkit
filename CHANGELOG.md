@@ -33,7 +33,8 @@ by release train rather than by individual unpublished versions.
     coverage panel, and a "what this touches" breakdown in Change Impact.
   - Navigation regrouped into Understand, Catalog, and Workspace. Every page,
     URL, and label is unchanged.
-  - **Ask about this org** (optional, off by default, local mode only): bring
+  - **Ask about this org** (local mode only; sends nothing until a model is
+    connected, which takes one short form on Home): bring
     your own Anthropic or OpenAI-compatible model (including Ollama and LM
     Studio). DCAT runs seven read-only lookups in the browser and sends only
     their short results; citations are checked against the snapshot, caveats
