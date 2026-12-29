@@ -89,7 +89,7 @@ function NavigationList({ page, onNavigate, label, collapsed = false }: Navigati
           {collapsed && groupIndex > 0 ? (
             <div aria-hidden="true" className="mx-auto my-2 h-px w-8 bg-line" />
           ) : null}
-          <div className="sidebar-nav-items flex flex-col gap-1">
+          <div className={`sidebar-nav-items flex flex-col ${collapsed ? 'gap-0.5' : 'gap-1'}`}>
             {group.items.map((item) => {
               const active = item.id === page;
               return (

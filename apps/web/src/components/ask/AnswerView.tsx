@@ -138,7 +138,7 @@ function Block({ block, onOpen }: { block: AnswerBlock; onOpen?: (focus: FocusOb
 /** Renders a parsed answer. The only links are verified citations that stay inside DCAT. */
 export function AnswerView({ blocks, onOpen }: AnswerViewProps) {
   return (
-    <div className="space-y-3 text-sm leading-relaxed text-ink">
+    <div className="space-y-3 text-sm leading-6 text-ink">
       {blocks.map((block, index) => <Block key={index} block={block} onOpen={onOpen} />)}
     </div>
   );

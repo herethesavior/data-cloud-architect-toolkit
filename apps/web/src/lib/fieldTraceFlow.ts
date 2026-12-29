@@ -20,7 +20,7 @@ export type FieldFlowNode = Node<FieldFlowNodeData, 'fieldRef'>;
 export type FieldFlowEdge = Edge<FieldFlowEdgeData, 'smoothstep'>;
 
 export const FIELD_NODE_WIDTH = 232;
-export const FIELD_NODE_HEIGHT = 78;
+export const FIELD_NODE_HEIGHT = 84;
 const COLUMN_STEP = 360;
 const ROW_STEP = 104;
 
