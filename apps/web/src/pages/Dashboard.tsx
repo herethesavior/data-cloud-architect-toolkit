@@ -11,6 +11,7 @@ import { ExportNotice } from '../components/ExportNotice.tsx';
 import { navigateFromLink } from '../components/AppShell.tsx';
 import { QuestionCards } from '../components/QuestionCards.tsx';
 import { AskPanel } from '../components/ask/AskPanel.tsx';
+import { ModelCoverage } from '../components/ModelCoverage.tsx';
 import type { FocusObject } from '../lib/objectDetail.ts';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { NoOrgState } from '../components/NoOrgState.tsx';
@@ -334,6 +335,8 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
               inventory={inventory}
               onOpen={(event, page, tab) => (tab ? openStepTab(event, page, tab) : navigateFromLink(event, page, onNavigate))}
             />
+
+            {onFocusObject ? <ModelCoverage inventory={inventory} onFocusObject={onFocusObject} /> : null}
 
             <Panel>
               <SectionHeading
