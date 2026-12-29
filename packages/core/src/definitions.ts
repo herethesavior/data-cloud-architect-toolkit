@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import { maskLiteral } from './mask.ts';
 import { decodeEntities, extractExpressionReferences } from './transformSteps.ts';
+
+export { maskLiteral };
 
 /**
  * Plain-language readers for the two definitions business users ask about most:
@@ -61,19 +64,6 @@ function text(value: unknown): string | null {
 
 function clip(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
-}
-
-/**
- * Literal values in a definition (`email = x@y.com`) are criteria, not people
- * data, but they can still look personal. Mask emails and long digit runs so a
- * shared export never carries them.
- */
-export function maskLiteral(value: string): string {
-  return value
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '‹email›')
-    .replace(/\+?\d[\d\s().-]{8,}\d/g, (match) => (
-      // Dates and short numbers are ordinary criteria; only phone-length digit runs are masked.
-      /^\d{4}-\d{2}-\d{2}/.test(match) || match.replace(/\D/g, '').length < 10 ? match : '‹number›'));
 }
 
 function toReference(token: string): FieldReference | null {
@@ -243,6 +233,9 @@ function describeNode(node: unknown, depth: number, walker: Walker, top = false)
     const parts = node.filters
       .map((child) => describeNode(child, depth + 1, walker))
       .filter((part): part is string => Boolean(part));
+    // A branch that could not be read changes who the rule includes (dropping an OR branch narrows
+    // it, dropping an AND branch widens it), so the rule must not read as complete.
+    if (parts.length < node.filters.length) walker.truncated = true;
     if (parts.length === 0) return null;
     return parts.length === 1 || top ? parts.join(joiner) : `(${parts.join(joiner)})`;
   }

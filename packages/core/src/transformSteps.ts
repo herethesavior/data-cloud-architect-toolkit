@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { maskLiteral } from './mask.ts';
 
 /**
  * Transform understanding engine.
@@ -171,6 +172,19 @@ function stringList(value: unknown): string[] {
   return value.flatMap((entry) => {
     const item = text(entry);
     return item ? [item] : [];
+  });
+}
+
+/**
+ * Filter operands as written. Numbers and booleans are real values ([100], [true]) and an empty
+ * string is a real value too ("is one of '', 'x'"), so none of them may be dropped.
+ */
+function operandList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (typeof entry === 'string') return [entry.trim()];
+    if (typeof entry === 'number' || typeof entry === 'boolean') return [String(entry)];
+    return [];
   });
 }
 
@@ -382,7 +396,7 @@ function words(value: string): string {
 
 function quoted(value: string, type: string | null): string {
   const kind = (type ?? '').toUpperCase();
-  return kind === 'NUMBER' || kind === 'BOOLEAN' ? value : `'${value}'`;
+  return kind === 'NUMBER' || kind === 'BOOLEAN' ? value : `'${value.replace(/'/g, "''")}'`;
 }
 
 interface FilterCondition {
@@ -395,7 +409,7 @@ export function describeFilterCondition(expression: Json): FilterCondition | nul
   if (!field) return null;
   const operator = (text(expression.operator) ?? '').toUpperCase();
   const type = text(expression.type);
-  const operands = stringList(expression.operands);
+  const operands = operandList(expression.operands);
   const first = operands[0] ?? '';
   const list = operands.map((operand) => quoted(operand, type)).join(', ');
   let phrase: string;
@@ -621,9 +635,9 @@ function explainStep(step: RawStep, context: Context): TransformStep {
       break;
     }
     case 'filter': {
+      // An unreadable condition keeps its place, so "1 OR 2" in the logic still points at the right ones.
       const conditions = (Array.isArray(params.filterExpressions) ? params.filterExpressions : [])
-        .flatMap((entry) => (isRecord(entry) ? [describeFilterCondition(entry)] : []))
-        .flatMap((entry) => (entry ? [entry.text] : []));
+        .map((entry) => (isRecord(entry) ? describeFilterCondition(entry)?.text : undefined) ?? 'a condition DCAT could not read');
       const logic = text(params.filterBooleanLogic);
       const rendered = describeFilterLogic(conditions, logic);
       sentence = conditions.length > 0
@@ -656,8 +670,12 @@ function explainStep(step: RawStep, context: Context): TransformStep {
         case 'LOOKUP':
           sentence = `For each row of ${leftName}, look up one matching row from ${rightName}${on}.`;
           break;
-        default:
+        case 'INNER':
           sentence = `Keep only rows that match in both ${leftName} and ${rightName}${on}.`;
+          break;
+        default:
+          // A join type DCAT does not know must not be described as an inner join.
+          sentence = `Join ${leftName} and ${rightName} (${words(joinType)} join)${on}.`;
       }
       details.push(detail('Join type', JOIN_TYPE_LABELS[joinType] ?? words(joinType)));
       details.push(detail('Left input', leftName));
@@ -821,6 +839,33 @@ function weakerConfidence(a: FieldConfidence, b: FieldConfidence): FieldConfiden
   return order[Math.max(order.indexOf(a), order.indexOf(b))]!;
 }
 
+/** More distinct sources than this for one field is noise, and each one costs memory and time. */
+const MAX_RESOLUTIONS_PER_FIELD = 64;
+
+/**
+ * Two paths that reach the same source field the same way say the same thing. Without this,
+ * a field that depends on two fields sharing an ancestor doubles its list at every level, so a
+ * chain of 22 such steps exhausts memory. The first path found is kept.
+ */
+function dedupeResolutions(resolutions: Resolution[]): Resolution[] {
+  if (resolutions.length < 2) return resolutions;
+  const seen = new Set<string>();
+  const unique: Resolution[] = [];
+  for (const resolution of resolutions) {
+    const key = JSON.stringify([
+      resolution.origin ? [resolution.origin.dataset, resolution.origin.field] : null,
+      resolution.derivation,
+      resolution.confidence,
+      resolution.expression ?? '',
+    ]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(resolution);
+    if (unique.length >= MAX_RESOLUTIONS_PER_FIELD) break;
+  }
+  return unique;
+}
+
 class FieldResolver {
   private readonly memo = new Map<string, Resolution[]>();
 
@@ -832,7 +877,7 @@ class FieldResolver {
     const cached = this.memo.get(key);
     if (cached) return cached;
     this.memo.set(key, []); // break cycles: a field cannot depend on itself
-    const result = this.compute(stepId, field, depth);
+    const result = dedupeResolutions(this.compute(stepId, field, depth));
     this.memo.set(key, result);
     return result;
   }
@@ -1243,7 +1288,7 @@ export function explainTransform(raw: unknown): TransformExplanation {
     .map((group) => ({ ...group, stepIds: group.stepIds.filter((id) => knownIds.has(id)) }))
     .filter((group) => group.stepIds.length > 0);
 
-  return {
+  return maskExplanation({
     version: 1,
     name: parsed.name,
     label: parsed.label,
@@ -1255,5 +1300,30 @@ export function explainTransform(raw: unknown): TransformExplanation {
     fieldFlow,
     truncated,
     unexplained: steps.filter((step) => !step.explained).length,
+  });
+}
+
+/**
+ * Filter values, join conditions, and formulas can contain literals that look personal (an email
+ * address, a phone number). The explanation feeds the snapshot, exports, Field Trace, and the AI
+ * assistant, so it is masked once, here, rather than in each place that shows it.
+ */
+function maskExplanation(explanation: TransformExplanation): TransformExplanation {
+  return {
+    ...explanation,
+    steps: explanation.steps.map((step) => ({
+      ...step,
+      sentence: maskLiteral(step.sentence),
+      details: step.details.map((detail) => ({ ...detail, value: maskLiteral(detail.value) })),
+    })),
+    outputs: explanation.outputs.map((output) => ({
+      ...output,
+      fields: output.fields.map((field) => ({
+        ...field,
+        expression: field.expression === null ? null : maskLiteral(field.expression),
+        via: field.via.map((hop) => ({ ...hop, text: maskLiteral(hop.text) })),
+      })),
+    })),
+    fieldFlow: explanation.fieldFlow.map((flow) => ({ ...flow, via: flow.via === null ? null : maskLiteral(flow.via) })),
   };
 }

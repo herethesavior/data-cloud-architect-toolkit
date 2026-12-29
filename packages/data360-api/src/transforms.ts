@@ -152,10 +152,37 @@ function buildExplanation(record: Record<string, unknown>, compacted: boolean): 
     const result: TransformExplanation = !explained.supported && compacted
       ? { ...explained, reason: 'Salesforce returned a reduced definition because the output was too large, so the steps cannot be explained.' }
       : explained;
-    return JSON.parse(redactSensitive(JSON.stringify(result))) as TransformExplanation;
+    return fitExplanation(JSON.parse(redactSensitive(JSON.stringify(result))) as TransformExplanation);
   } catch {
     return null;
   }
+}
+
+/**
+ * The bundle is relayed whole, so an enormous explanation must not push it over the response limit
+ * and take the run history and schedule with it. Drop the per-step detail rows first (the sentences
+ * carry the meaning), then cut the longest lists, and say so.
+ */
+export function fitExplanation(explanation: TransformExplanation): TransformExplanation | null {
+  if (metadataBytes(explanation) <= MAX_TRANSFORM_METADATA_BYTES) return explanation;
+  const slim: TransformExplanation = {
+    ...explanation,
+    steps: explanation.steps.map((step) => ({ ...step, details: [] })),
+    truncated: true,
+  };
+  if (metadataBytes(slim) <= MAX_TRANSFORM_METADATA_BYTES) return slim;
+  const cut: TransformExplanation = {
+    ...slim,
+    steps: slim.steps.slice(0, 300),
+    groups: slim.groups.slice(0, 100).map((group) => ({ ...group, stepIds: group.stepIds.slice(0, 300) })),
+    outputs: slim.outputs.slice(0, 5).map((output) => ({
+      ...output,
+      fields: output.fields.slice(0, 200).map((field) => ({ ...field, via: field.via.slice(0, 8), origins: field.origins.slice(0, 8) })),
+      upstreamStepIds: output.upstreamStepIds.slice(0, 300),
+    })),
+    fieldFlow: slim.fieldFlow.slice(0, 500),
+  };
+  return metadataBytes(cut) <= MAX_TRANSFORM_METADATA_BYTES ? cut : null;
 }
 
 function prepareSchedule(schedule: TransformSchedule): Prepared<TransformSchedule> {
