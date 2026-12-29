@@ -213,7 +213,7 @@ export const richTransformUi: Json = {
 /** Raw `filterGroup=Big` detail for the "Enrich Order Items" demo transform. */
 export const demoRichTransformDetail: Json = {
   id: '0TfDEMO000000004AAA',
-  name: 'Enrich_Order_Items',
+  name: 'Enrich_Order_Items__dtm',
   label: 'Enrich Order Items',
   type: 'BATCH',
   status: 'ACTIVE',

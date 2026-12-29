@@ -107,10 +107,10 @@ describe('explainTransform: steps', () => {
 
   it('explains joins by type, naming both sides', () => {
     expect(step('JOIN0').sentence).toBe(
-      'Keep only rows that match in both Current and archived items and Completed recent orders where OrderId__c = OrderId__c.',
+      'Keep only rows that match in both "Current and archived items" and "Completed recent orders" where OrderId__c = OrderId__c.',
     );
     expect(step('JOIN1').sentence).toBe(
-      'Keep every row from Attach order and add the matching Product_DLO__dll data where ProductId__c = ProductId__c.',
+      'Keep every row from "Attach order" and add the matching Product_DLO__dll data where ProductId__c = ProductId__c.',
     );
     expect(step('JOIN1').details).toContainEqual({ label: 'Right-hand fields are named', value: 'PRD.<field>' });
   });
@@ -173,6 +173,20 @@ describe('explainTransform: field lineage', () => {
     expect(key.origins.map((origin) => origin.dataset)).toEqual(
       expect.arrayContaining(['OrderItem_DLO__dll', 'OrderItemArchive_DLO__dll']),
     );
+  });
+
+  it('keeps a branch-specific hop off the field and on the flow of that origin', () => {
+    const id = field('OrderItem_DMO__dlm', 'Id__c');
+    expect(id.origins).toHaveLength(2);
+    expect(id.via.some((hop) => hop.kind === 'append')).toBe(false);
+    const archiveFlow = explanation.fieldFlow.find(
+      (flow) => flow.fromObject === 'OrderItemArchive_DLO__dll' && flow.toField === 'Id__c',
+    )!;
+    expect(archiveFlow.via).toBe('Stacked in from OrderItemArchive_DLO__dll');
+    const currentFlow = explanation.fieldFlow.find(
+      (flow) => flow.fromObject === 'OrderItem_DLO__dll' && flow.toField === 'Id__c',
+    )!;
+    expect(currentFlow.via).toBeNull();
   });
 
   it('lists every step that can affect an output, in execution order', () => {

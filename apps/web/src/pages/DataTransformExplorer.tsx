@@ -9,6 +9,7 @@ import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
 import { TransformDefinitionViewer } from '../components/transform/TransformDefinitionViewer.tsx';
+import { TransformExplainer } from '../components/transform/TransformExplainer.tsx';
 import { Badge, Button, CopyButton, DataTable, DetailDrawer, PaginatedList, SearchField, Tabs } from '../components/ui/index.ts';
 import type { DataTableColumn, TabItem } from '../components/ui/index.ts';
 import {
@@ -284,6 +285,17 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
             )}
           </div>
         </div>
+      ),
+    },
+    {
+      id: 'how-it-works',
+      label: 'How it works',
+      content: (
+        <TransformExplainer
+          explanation={bundle?.explanation}
+          title={detail.label ?? detail.apiName}
+          loading={preview}
+        />
       ),
     },
     {

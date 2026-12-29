@@ -7,6 +7,10 @@ import type {
   TransformBundle,
   TransformVisualDefinition,
 } from '@dcat/core';
+import { explainTransform } from '@dcat/core';
+import { demoRichTransformDetail, demoStreamingTransformDetail } from './transformRich.ts';
+
+const richExplanation = explainTransform(demoRichTransformDetail);
 
 export const DEMO_ORG_ALIAS = 'demo-uat';
 export const DEMO_ORG_ID = '00DDEMO000000000AAA';
@@ -183,6 +187,7 @@ export const demoTransforms: DataTransform[] = [
     lastRunAt: '2026-11-17T02:30:00.000Z',
     schedule: 'Every 30 minutes',
     definition: '{"nodes":[{"name":"Join product catalog","type":"transform"}]}',
+    fieldFlow: richExplanation.fieldFlow,
     dataSpace: 'sales_space',
     createdAt: '2026-10-12T08:00:00.000Z',
     modifiedAt: '2026-11-16T18:00:00.000Z',
@@ -261,6 +266,7 @@ const streamingBundle: TransformBundle = {
     ...demoTransforms[1]!,
     provenance: provenance(transformEndpoint(DEMO_TRANSFORM_IDS.streaming)),
   },
+  explanation: explainTransform(demoStreamingTransformDetail),
   runs: [
     {
       id: 'run-stream-2026-11-17-001',
@@ -329,6 +335,7 @@ const orderItemsBundle: TransformBundle = {
     ...demoTransforms[3]!,
     provenance: provenance(transformEndpoint(DEMO_TRANSFORM_IDS.orderItems)),
   },
+  explanation: richExplanation,
   runs: [
     {
       id: 'run-2026-11-17-002',

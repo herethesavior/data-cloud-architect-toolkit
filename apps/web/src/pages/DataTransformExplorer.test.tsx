@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { InventorySnapshot } from '@dcat/core';
-import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
+import { demoInventory, demoOrgs, demoTransformBundles } from '@dcat/test-fixtures';
 import { api } from '../lib/api.ts';
 import { InventoryActionsProvider } from '../lib/inventoryActions.tsx';
 import { useTransformDetailPrefetch } from '../lib/useTransforms.ts';
@@ -65,6 +65,33 @@ describe('Data Transform Explorer detail warming', () => {
     expect(screen.getByText(
       new RegExp(`Data Transform Details 0/${inventory.dataTransforms.length} loaded`),
     )).toBeInTheDocument();
+  });
+
+  it('explains how a transform works in plain language from its detail tab', async () => {
+    vi.spyOn(api, 'transformBundle').mockImplementation(async (_context, id) => demoTransformBundles[id]!);
+    renderExplorer();
+
+    const table = await screen.findByRole('table', { name: 'Data Transform Explorer results' });
+    const row = within(table).getByText('Enrich_Order_Items__dtm').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: /Details/ }));
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'How it works' }));
+
+    const steps = await screen.findByRole('region', { name: 'Step-by-step explanation' });
+    expect(within(steps).getByText(/Keep only rows where Status__c is 'Completed'/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Fields written to OrderItem_DMO__dlm' })).toBeInTheDocument();
+  });
+
+  it('says honestly when a transform has no step detail', async () => {
+    vi.spyOn(api, 'transformBundle').mockImplementation(async (_context, id) => demoTransformBundles[id]!);
+    renderExplorer();
+
+    const table = await screen.findByRole('table', { name: 'Data Transform Explorer results' });
+    const row = within(table).getByText('Stream_Click_Events__dtm').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: /Details/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'How it works' }));
+
+    expect(await screen.findByText('No step-by-step detail')).toBeInTheDocument();
   });
 
   it('filters transforms by the shared Data Space choice and persists changes', async () => {

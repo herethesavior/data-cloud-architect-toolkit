@@ -1098,7 +1098,8 @@ export function explainTransform(raw: unknown): TransformExplanation {
       const step = byId.get(id);
       if (!step) return id;
       if (kindOf(step.action) === 'load') return datasetName(step.params) ?? step.label;
-      return step.label;
+      // Quoted so a step called "Current and archived items" cannot be misread as two inputs.
+      return `"${step.label}"`;
     },
   };
 
@@ -1146,8 +1147,6 @@ export function explainTransform(raw: unknown): TransformExplanation {
       let expression: string | null = null;
       const origins: Origin[] = [];
       const seenOrigins = new Set<string>();
-      const via: Hop[] = [];
-      const seenHops = new Set<string>();
       for (const resolution of resolutions) {
         derivation = stronger(derivation, resolution.derivation);
         confidence = weakerConfidence(confidence, resolution.confidence);
@@ -1159,12 +1158,21 @@ export function explainTransform(raw: unknown): TransformExplanation {
             origins.push(resolution.origin);
           }
         }
-        for (const hop of resolution.hops) {
-          const hopKey = `${hop.stepId}\u0000${hop.text}`;
-          if (!seenHops.has(hopKey) && via.length < MAX_HOPS_PER_FIELD) {
-            seenHops.add(hopKey);
-            via.push(hop);
-          }
+      }
+      // Only hops every origin passes through describe the field as a whole; a
+      // hop on just one branch (for example a stacked-in archive) belongs to
+      // that origin's own flow below, not to the field.
+      const hopKey = (hop: Hop) => `${hop.stepId}\u0000${hop.text}`;
+      const sharedKeys = resolutions
+        .map((resolution) => new Set(resolution.hops.map(hopKey)))
+        .reduce((common, next) => new Set([...common].filter((key) => next.has(key))));
+      const via: Hop[] = [];
+      const seenHops = new Set<string>();
+      for (const hop of resolutions[0]!.hops) {
+        const key = hopKey(hop);
+        if (sharedKeys.has(key) && !seenHops.has(key) && via.length < MAX_HOPS_PER_FIELD) {
+          seenHops.add(key);
+          via.push(hop);
         }
       }
       if (derivation === 'passthrough' && isRenamed(mapping.sourceField, mapping.targetField)) derivation = 'renamed';
