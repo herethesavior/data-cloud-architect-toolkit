@@ -9,6 +9,7 @@ import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
 import { navigateFromLink } from '../components/AppShell.tsx';
+import { QuestionCards } from '../components/QuestionCards.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { NoOrgState } from '../components/NoOrgState.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -323,6 +324,11 @@ export function Dashboard({ context, mode, onNavigate }: DashboardProps) {
                 </div>
               </div>
             </section>
+
+            <QuestionCards
+              inventory={inventory}
+              onOpen={(event, page, tab) => (tab ? openStepTab(event, page, tab) : navigateFromLink(event, page, onNavigate))}
+            />
 
             <Panel>
               <SectionHeading

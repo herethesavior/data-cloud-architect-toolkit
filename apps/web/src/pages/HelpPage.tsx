@@ -220,7 +220,7 @@ const explorerRows: { question: string; label: string; shows: string; page: Page
   {
     question: 'What prepares the data before it is modelled?',
     label: 'Data Transform Explorer',
-    shows: 'Definitions, lineage, schedules, and run history',
+    shows: 'How each transform filters, joins, and calculates, in plain language, plus lineage, schedules, and run history',
     page: 'data-transforms',
   },
   {
@@ -234,6 +234,12 @@ const explorerRows: { question: string; label: string; shows: string; page: Page
     label: 'Data Lineage Explorer',
     shows: 'Sources -> streams -> DLOs -> transforms -> DMOs',
     page: 'lineage',
+  },
+  {
+    question: 'Where does this field come from, or what does it feed?',
+    label: 'Field Trace',
+    shows: 'One field followed through mappings, transforms, KPIs, and audience rules',
+    page: 'field-trace',
   },
   {
     question: 'What would a change affect before I make it?',

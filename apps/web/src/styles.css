@@ -186,7 +186,7 @@ html[data-theme='dark'][data-palette='midnight'] {
    whole instead of scrolling. The icon rail keeps its larger targets. */
 @media (min-width: 1024px) and (max-height: 960px) {
   .sidebar:not([data-collapsed='true']) .nav-item {
-    min-height: 2.25rem;
+    min-height: 2.125rem;
     padding-block: 0.25rem;
   }
 }

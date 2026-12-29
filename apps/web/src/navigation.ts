@@ -36,31 +36,35 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Explore',
+    // What Data Cloud does not explain for you: how things are built, where a
+    // field comes from, and what a change touches.
+    label: 'Understand',
+    items: [
+      { id: 'field-trace', label: 'Field Trace' },
+      { id: 'data-transforms', label: 'Data Transform Explorer' },
+      { id: 'lineage', label: 'Data Lineage Explorer' },
+      { id: 'change-impact', label: 'Change Impact Analyzer' },
+      { id: 'erd', label: 'ERD Explorer' },
+      { id: 'audiences', label: 'Audiences & Profiles' },
+    ],
+  },
+  {
+    // Lists Data Cloud also shows in Setup. Kept for finding an object quickly
+    // and for exports; the Understand views are where DCAT adds explanation.
+    label: 'Catalog',
     items: [
       { id: 'data-spaces', label: 'Data Spaces' },
       { id: 'dlos', label: 'DLO Explorer' },
       { id: 'dmos', label: 'DMO Explorer' },
       { id: 'mappings', label: 'Mapping Explorer' },
       { id: 'data-streams', label: 'Data Stream Explorer' },
-      { id: 'data-transforms', label: 'Data Transform Explorer' },
-      { id: 'audiences', label: 'Audiences & Profiles' },
-      { id: 'erd', label: 'ERD Explorer' },
-      { id: 'lineage', label: 'Data Lineage Explorer' },
-      { id: 'field-trace', label: 'Field Trace' },
-      { id: 'change-impact', label: 'Change Impact Analyzer' },
-    ],
-  },
-  {
-    label: 'Outputs',
-    items: [
       { id: 'dictionary', label: 'Data Dictionary' },
-      { id: 'settings', label: 'Settings & Diagnostics' },
     ],
   },
   {
-    label: 'Support',
+    label: 'Workspace',
     items: [
+      { id: 'settings', label: 'Settings & Diagnostics' },
       { id: 'help', label: 'Help' },
       { id: 'about', label: 'About DCAT' },
     ],
