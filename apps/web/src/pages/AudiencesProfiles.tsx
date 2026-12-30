@@ -677,7 +677,7 @@ export function AudiencesProfiles({ context, focusObject, onFocusHandled, onFocu
             label: TAB_LABELS[tab],
             content: (
               <div key={focusNonce}>
-                <p className="mb-4 max-w-3xl text-sm leading-relaxed text-ink-soft">{TAB_INTROS[tab]}</p>
+                <p className="mb-4 max-w-3xl text-sm leading-6 text-ink-soft">{TAB_INTROS[tab]}</p>
                 {renderTab(tab, inventory, selectedByTab[tab] ?? null, select(tab), () =>
                   setSelectedByTab((current) => {
                     const next = { ...current };

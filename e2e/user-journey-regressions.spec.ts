@@ -204,6 +204,8 @@ test('data space cards keep one height and chip paging does not shift the grid',
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto('/data-spaces');
   await expect(page.locator('main section.panel')).toHaveCount(9);
+  // Measure with the page font in place, or a late font swap reads as a layout shift.
+  await page.evaluate(() => document.fonts.ready);
   const before = await geometry();
   expect(Math.max(...before.heights) - Math.min(...before.heights)).toBeLessThanOrEqual(2);
 

@@ -879,7 +879,7 @@ function ErdExplorerView({
             ).slice(0, 200).map((label, index) => <option key={`${label}-${index}`} value={label} />)}
           </datalist>
           {search ? (
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-ink-faint">
+            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-ink-faint">
               {searchMatches} match{searchMatches === 1 ? '' : 'es'}
             </span>
           ) : null}
@@ -1219,7 +1219,7 @@ function ErdExplorerView({
                   >
                     Draw all {namePatternMatchCount} anyway
                   </button>
-                  <p className="mt-1 text-[11px] text-ink-faint">This may be slow.</p>
+                  <p className="mt-1 text-xs text-ink-faint">This may be slow.</p>
                 </div>
               </div>
             </div>
@@ -1314,16 +1314,16 @@ function ErdExplorerView({
       </div>
 
       {graph.skippedFlowReferences > 0 ? (
-        <p className="mt-2 text-[11px] text-ink-faint">
+        <p className="mt-2 text-xs text-ink-faint">
           {graph.skippedFlowReferences} reference{graph.skippedFlowReferences === 1 ? '' : 's'} not in this snapshot
         </p>
       ) : null}
       {graph.ambiguousFlowReferences > 0 ? (
-        <p className="mt-2 text-[11px] text-ink-faint">
+        <p className="mt-2 text-xs text-ink-faint">
           {graph.ambiguousFlowReferences} transform flow{graph.ambiguousFlowReferences === 1 ? '' : 's'} not drawn: the metadata does not say which input feeds which output. See Data Lineage Explorer for the transform-mediated path.
         </p>
       ) : null}
-      <p className="mt-2 text-[11px] text-ink-faint">
+      <p className="mt-2 text-xs text-ink-faint">
         ERD exports contain DMO relationships; use the Lineage export for data flow.
       </p>
 
@@ -1565,7 +1565,7 @@ function ErdExplorerView({
         </Panel>
       </div>
 
-      <p className="mt-3 text-[11px] text-ink-faint">
+      <p className="mt-3 text-xs text-ink-faint">
         Graph powered by React Flow. Layout and viewport preferences are stored only in this browser.
       </p>
     </>

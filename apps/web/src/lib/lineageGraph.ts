@@ -137,7 +137,7 @@ export function buildLineageFlow(
       sourcePosition: lineageHandlePosition(direction, 'source'),
       targetPosition: lineageHandlePosition(direction, 'target'),
       label: edge.label,
-      labelStyle: { fill: 'var(--color-ink-soft)', fontSize: 10, fontWeight: 500 },
+      labelStyle: { fill: 'var(--color-ink-soft)', fontSize: 12, fontWeight: 500 },
       labelBgStyle: { fill: 'var(--color-surface)', stroke: 'var(--color-line)' },
       labelBgPadding: [5, 3],
       labelBgBorderRadius: 4,

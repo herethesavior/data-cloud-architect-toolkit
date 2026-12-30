@@ -19,9 +19,9 @@ export const FieldTraceNodeComponent = memo(function FieldTraceNodeComponent({ d
     >
       <Handle type="target" position={Position.Left} className="!size-2 !border-line-strong !bg-surface" />
       <div className="flex items-center justify-between gap-2">
-        <span className="label-xs">{KIND_LABELS[data.kind]}</span>
-        {data.role === 'start' ? <span className="text-[10px] font-semibold text-brand">TRACED FIELD</span> : null}
-        {data.stopReason ? <span className="text-[10px] font-medium text-ink-faint" aria-label="The trace ends here">ENDS HERE</span> : null}
+        <span className="label-xs min-w-0 truncate">{KIND_LABELS[data.kind]}</span>
+        {data.role === 'start' ? <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-brand">TRACED FIELD</span> : null}
+        {data.stopReason ? <span className="shrink-0 whitespace-nowrap text-xs font-medium text-ink-faint" aria-label="The trace ends here">ENDS HERE</span> : null}
       </div>
       <p className="mono mt-0.5 truncate text-sm font-semibold text-ink">{data.field}</p>
       <p className="mono truncate text-xs text-ink-soft">{data.object}</p>

@@ -186,12 +186,12 @@ export function DataSpaces({ context, focusObject, onFocusHandled, onFocusObject
                         ].map((stat) => (
                           <div key={stat.label} className="px-4 py-3 text-center">
                             <p className="text-lg font-semibold tabular-nums text-ink">{stat.value}</p>
-                            <p className="text-[11px] font-medium tracking-wide text-ink-faint uppercase">{stat.label}</p>
+                            <p className="text-xs font-medium tracking-wide text-ink-faint uppercase">{stat.label}</p>
                           </div>
                         ))}
                       </div>
                       <div className="flex flex-1 flex-col px-5 py-4 sm:px-6 sm:py-5">
-                        <SectionHeading title="Linked objects" as="h4" />
+                        <SectionHeading title="Linked objects" as="h3" />
                         {linkedObjects.length === 0 ? (
                           <>
                             <div className="mt-3 flex h-[7.625rem] items-center">

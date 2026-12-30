@@ -858,7 +858,7 @@ function DataLineageExplorerView({
             {visibleGraph.nodes.map((node) => <option key={node.id} value={node.label} />)}
           </datalist>
           {search ? (
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] text-ink-faint">
+            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-ink-faint">
               {searchMatches} match{searchMatches === 1 ? '' : 'es'}
             </span>
           ) : null}
@@ -1100,7 +1100,7 @@ function DataLineageExplorerView({
                     onChange={handleConnectedOnlyChange}
                   />
                 </div>
-                <p className="text-[11px] text-ink-faint">
+                <p className="text-xs text-ink-faint">
                   Step-type toggles above the canvas also narrow the view.
                 </p>
                 <div>
@@ -1111,7 +1111,7 @@ function DataLineageExplorerView({
                   >
                     Draw all {visibleGraph.nodes.length} anyway
                   </button>
-                  <p className="mt-1 text-[11px] text-ink-faint">This may be slow.</p>
+                  <p className="mt-1 text-xs text-ink-faint">This may be slow.</p>
                 </div>
               </div>
             </div>
@@ -1218,10 +1218,10 @@ function DataLineageExplorerView({
                   <Badge tone={confidenceTone(edge.data?.confidence ?? 'source')} dot>
                     {confidenceLabels[edge.data?.confidence ?? 'source']}
                   </Badge>
-                  <span className="text-[11px] text-ink-faint">{edge.data?.kind?.replace(/-/g, ' ')}</span>
-                  {edge.data?.fieldCount ? <span className="text-[11px] tabular-nums text-ink-faint">{edge.data.fieldCount} fields</span> : null}
+                  <span className="text-xs text-ink-faint">{edge.data?.kind?.replace(/-/g, ' ')}</span>
+                  {edge.data?.fieldCount ? <span className="text-xs tabular-nums text-ink-faint">{edge.data.fieldCount} fields</span> : null}
                 </div>
-                <p className="mono mt-1.5 truncate text-[11px] text-ink">
+                <p className="mono mt-1.5 truncate text-xs text-ink">
                   {edge.source} <span className="text-ink-faint">→</span> {edge.target}
                 </p>
                 <p className="mt-0.5 text-xs text-ink-soft">Link: {edge.data?.label}</p>
@@ -1257,7 +1257,7 @@ function DataLineageExplorerView({
                   <p className="text-xs text-ink-soft">{selectedNodeFlow.data.subtitle}</p>
                 ) : null}
                 {selectedGraphNode.provenance ? (
-                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border border-line bg-surface-alt px-3 py-2 text-[11px]">
+                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border border-line bg-surface-alt px-3 py-2 text-xs">
                     <dt className="text-ink-faint">Endpoint</dt>
                     <dd className="mono break-all text-ink">{selectedGraphNode.provenance.sourceEndpoint}</dd>
                     <dt className="text-ink-faint">Retrieved</dt>
@@ -1303,7 +1303,7 @@ function DataLineageExplorerView({
                 </Badge>
                 <div>
                   <p className="text-sm font-semibold text-ink">{selectedGraphEdge.label}</p>
-                  <p className="mono mt-0.5 break-all text-[11px] text-ink-faint">
+                  <p className="mono mt-0.5 break-all text-xs text-ink-faint">
                     {selectedGraphEdge.source} → {selectedGraphEdge.target}
                   </p>
                 </div>
@@ -1344,7 +1344,7 @@ function DataLineageExplorerView({
                   </div>
                 ) : null}
                 {selectedGraphEdge.provenance ? (
-                  <p className="text-[11px] text-ink-faint">
+                  <p className="text-xs text-ink-faint">
                     {selectedGraphEdge.provenance.sourceEndpoint} · {selectedGraphEdge.provenance.retrievedAt}
                   </p>
                 ) : null}
@@ -1396,7 +1396,7 @@ function DataLineageExplorerView({
                     <Badge tone={gap.severity === 'warning' ? 'danger' : 'neutral'} dot>{gap.severity}</Badge>
                     <span className="min-w-0 break-all text-xs font-medium text-ink">{gap.label}</span>
                   </div>
-                  <p className="mt-1 break-all text-[11px] text-ink-soft">{gap.detail}</p>
+                  <p className="mt-1 break-all text-xs text-ink-soft">{gap.detail}</p>
                 </button>
               )}
             />
@@ -1404,7 +1404,7 @@ function DataLineageExplorerView({
         </div>
       </div>
 
-      <p className="mt-3 text-[11px] text-ink-faint">
+      <p className="mt-3 text-xs text-ink-faint">
         Graph powered by React Flow. Layout, filters, and viewport preferences are stored only in this browser.
       </p>
     </>

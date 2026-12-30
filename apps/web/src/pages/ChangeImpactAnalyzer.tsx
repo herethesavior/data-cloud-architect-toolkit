@@ -1009,7 +1009,7 @@ function AnalyzerView({
         </div>
       </div>
 
-      <p className="mt-3 text-[11px] text-ink-faint">
+      <p className="mt-3 text-xs text-ink-faint">
         Impact is computed from the current inventory snapshot in this browser. It shows metadata DCAT can identify; it does not scan code, run-time behavior, or unrecorded field logic.
       </p>
     </>

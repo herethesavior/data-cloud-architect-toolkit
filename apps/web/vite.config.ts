@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -12,9 +13,32 @@ const connectorPort = Number.isInteger(parsedPort) && parsedPort >= 1024 && pars
   ? parsedPort
   : 3847;
 
+/**
+ * Load the UI font with the page, so text is set in it from the first paint instead of
+ * jumping when it arrives. The file name is hashed at build time, so the preload tag is
+ * written here, once the bundle is known. (The dev server needs no preload.)
+ */
+function preloadUiFont(): Plugin {
+  return {
+    name: 'dcat-preload-ui-font',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, context) {
+        const asset = Object.keys(context.bundle ?? {}).find((name) => /inter-latin-wght-normal-.*\.woff2$/.test(name));
+        if (!asset) return [];
+        return [{
+          tag: 'link',
+          injectTo: 'head',
+          attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: `/${asset}` },
+        }];
+      },
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   root: fromRoot('./'),
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), preloadUiFont()],
   resolve: {
     alias: {
       '@dcat/core': fromRoot('../../packages/core/src/index.ts'),

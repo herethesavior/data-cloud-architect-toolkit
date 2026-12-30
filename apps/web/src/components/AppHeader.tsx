@@ -141,7 +141,7 @@ export function AppHeader({
           >
             <Icon name="search" size={17} />
             <span className="hidden xl:inline">Search</span>
-            <kbd className="hidden rounded border border-line px-1.5 py-0.5 text-[11px] text-ink-faint 2xl:inline">{shortcutLabel}</kbd>
+            <kbd className="hidden rounded border border-line px-1.5 py-0.5 text-xs text-ink-faint 2xl:inline">{shortcutLabel}</kbd>
           </Button>
         </div>
 

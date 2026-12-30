@@ -83,9 +83,9 @@ function Block({ block, onOpen }: { block: AnswerBlock; onOpen?: (focus: FocusOb
     case 'code':
       return (
         <figure className="overflow-hidden rounded-lg border border-line bg-surface-alt">
-          <figcaption className="flex items-center justify-between gap-2 border-b border-line px-3 py-1 text-[11px] text-ink-faint">
+          <figcaption className="flex items-center justify-between gap-2 border-b border-line px-3 py-1 text-xs text-ink-faint">
             <span className="uppercase tracking-wide">{block.lang}</span>
-            <CopyButton value={block.text} label="Copy" icon="copy" className="px-1.5 py-0.5 text-[11px]" />
+            <CopyButton value={block.text} label="Copy" icon="copy" className="px-1.5 py-0.5 text-xs" />
           </figcaption>
           {/* Preformatted, never wrapped: ASCII diagrams and aligned columns depend on it. */}
           <pre className="overflow-x-auto p-3 text-[12.5px] leading-[1.55] text-ink" tabIndex={0} aria-label={`${block.lang || 'Text'} block`}>
@@ -138,7 +138,7 @@ function Block({ block, onOpen }: { block: AnswerBlock; onOpen?: (focus: FocusOb
 /** Renders a parsed answer. The only links are verified citations that stay inside DCAT. */
 export function AnswerView({ blocks, onOpen }: AnswerViewProps) {
   return (
-    <div className="space-y-3 text-sm leading-relaxed text-ink">
+    <div className="space-y-3 text-sm leading-6 text-ink">
       {blocks.map((block, index) => <Block key={index} block={block} onOpen={onOpen} />)}
     </div>
   );

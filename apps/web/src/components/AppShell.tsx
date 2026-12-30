@@ -82,14 +82,14 @@ export function navigateFromLink(
 
 function NavigationList({ page, onNavigate, label, collapsed = false }: NavigationListProps) {
   return (
-    <nav aria-label={label} className={collapsed ? 'space-y-0' : 'space-y-5'}>
+    <nav aria-label={label} className={`sidebar-nav flex flex-col ${collapsed ? 'gap-0' : 'gap-6'}`}>
       {NAV_GROUPS.map((group, groupIndex) => (
         <div key={group.label}>
-          <p className="label-xs sidebar-group-label mb-1 px-3">{group.label}</p>
+          <p className="label-xs sidebar-group-label mb-2 px-3">{group.label}</p>
           {collapsed && groupIndex > 0 ? (
             <div aria-hidden="true" className="mx-auto my-2 h-px w-8 bg-line" />
           ) : null}
-          <div className="space-y-0.5">
+          <div className={`sidebar-nav-items flex flex-col ${collapsed ? 'gap-0.5' : 'gap-1'}`}>
             {group.items.map((item) => {
               const active = item.id === page;
               return (
@@ -348,7 +348,7 @@ export function AppShell({
               Read-only metadata. Credentials stay in Salesforce CLI.
             </p>
           </div>
-          <p className="sidebar-label sidebar-footer-tag mt-3 text-[11px] text-ink-faint">
+          <p className="sidebar-label sidebar-footer-tag mt-3 text-xs text-ink-faint">
             Local-first workbench
           </p>
         </div>
@@ -394,7 +394,7 @@ export function AppShell({
           ) : null}
           {children}
           {CATALOG_NOTE_PAGES.has(page) ? (
-            <p className="mt-6 text-[11px] text-ink-faint" role="note">
+            <p className="mt-6 text-xs text-ink-faint" role="note">
               Data Cloud also lists these under Setup. Use this page to find an object or export it, then open Field Trace, the Data Transform Explorer, or the Change Impact Analyzer for what Data Cloud does not explain.
             </p>
           ) : null}

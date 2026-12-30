@@ -20,7 +20,7 @@ export type FieldFlowNode = Node<FieldFlowNodeData, 'fieldRef'>;
 export type FieldFlowEdge = Edge<FieldFlowEdgeData, 'smoothstep'>;
 
 export const FIELD_NODE_WIDTH = 232;
-export const FIELD_NODE_HEIGHT = 78;
+export const FIELD_NODE_HEIGHT = 84;
 const COLUMN_STEP = 360;
 const ROW_STEP = 104;
 
@@ -112,7 +112,7 @@ export function buildFieldTraceFlow(trace: FieldTrace): { nodes: FieldFlowNode[]
       label: hopLabel(hop),
       labelBgPadding: [6, 3],
       labelBgBorderRadius: 4,
-      labelStyle: { fontSize: 11, fill: 'var(--color-ink-soft)' },
+      labelStyle: { fontSize: 12, fill: 'var(--color-ink-soft)' },
       labelBgStyle: { fill: 'var(--color-surface)', fillOpacity: 0.95 },
       markerEnd: { type: MarkerType.ArrowClosed, color: exact ? 'var(--color-brand)' : 'var(--color-warning)' },
       style: {

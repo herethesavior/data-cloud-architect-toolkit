@@ -149,7 +149,7 @@ export function CommandPalette({
             aria-activedescendant={visible.length > 0 ? `${baseId}-option-${activeIndex}` : undefined}
             className="min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink-faint focus:ring-0"
           />
-          <kbd className="hidden shrink-0 rounded border border-line px-1.5 py-0.5 text-[11px] text-ink-faint sm:block">Esc</kbd>
+          <kbd className="hidden shrink-0 rounded border border-line px-1.5 py-0.5 text-xs text-ink-faint sm:block">Esc</kbd>
         </div>
 
         {visible.length === 0 ? (
