@@ -25,6 +25,20 @@ export function LoadingState({ label = 'Loading...', action }: LoadingStateProps
   );
 }
 
+/**
+ * The small version of {@link LoadingState}: one line with the same moving dot, for a part of a page
+ * (a drawer tab, one section) that is loading while the rest is already usable. Same look and the
+ * same announcement as the full state, so loading never reads three different ways.
+ */
+export function InlineLoading({ label, className = '' }: { label: string; className?: string }) {
+  return (
+    <p role="status" aria-live="polite" className={`flex items-center gap-2 text-sm text-ink-soft ${className}`.trim()}>
+      <span aria-hidden="true" className="loading-dot size-2 shrink-0 rounded-full bg-brand" />
+      <span>{label}</span>
+    </p>
+  );
+}
+
 interface EmptyStateProps {
   title: string;
   description: string;

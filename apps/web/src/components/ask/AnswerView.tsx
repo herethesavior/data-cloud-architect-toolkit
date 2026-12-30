@@ -88,15 +88,15 @@ function Block({ block, onOpen }: { block: AnswerBlock; onOpen?: (focus: FocusOb
             <CopyButton value={block.text} label="Copy" icon="copy" className="px-1.5 py-0.5 text-xs" />
           </figcaption>
           {/* Preformatted, never wrapped: ASCII diagrams and aligned columns depend on it. */}
-          <pre className="overflow-x-auto p-3 text-[12.5px] leading-[1.55] text-ink" tabIndex={0} aria-label={`${block.lang || 'Text'} block`}>
-            <code className="mono !text-[12.5px]">{block.text}</code>
+          <pre className="overflow-x-auto p-3 text-compact text-ink" tabIndex={0} aria-label={`${block.lang || 'Text'} block`}>
+            <code className="mono !text-compact">{block.text}</code>
           </pre>
         </figure>
       );
     case 'table':
       return (
         <div className="overflow-x-auto rounded-lg border border-line" tabIndex={0} role="region" aria-label="Table">
-          <table className="w-full min-w-max border-collapse text-[13px]">
+          <table className="w-full min-w-max border-collapse text-compact">
             <thead className="bg-surface-alt">
               <tr>
                 {block.header.map((cell, column) => (
@@ -126,7 +126,7 @@ function Block({ block, onOpen }: { block: AnswerBlock; onOpen?: (focus: FocusOb
         <ol aria-label="Flow" className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
           {block.steps.map((step, index) => (
             <li key={index} className="flex items-center gap-1.5">
-              <span className="rounded-lg border border-line bg-surface-alt px-2.5 py-1 text-[13px] font-medium text-ink"><Inlines nodes={step} onOpen={onOpen} /></span>
+              <span className="rounded-lg border border-line bg-surface-alt px-2.5 py-1 text-compact font-medium text-ink"><Inlines nodes={step} onOpen={onOpen} /></span>
               {index < block.steps.length - 1 ? <><Icon name="arrowRight" size={14} className="text-ink-faint" /><span className="sr-only">then</span></> : null}
             </li>
           ))}

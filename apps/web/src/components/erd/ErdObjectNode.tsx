@@ -55,7 +55,7 @@ export const ErdObjectNodeComponent = memo(function ErdObjectNodeComponent({ dat
       <div className="erd-node-header">
         <span className="erd-node-dot" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold leading-tight text-ink" title={data.label}>{data.label}</p>
+          <p className="truncate text-compact font-semibold leading-tight text-ink" title={data.label}>{data.label}</p>
           <p
             className="mono mt-0.5 truncate text-xs leading-tight text-ink-faint"
             title={[data.apiName, data.category, data.dataSpace].filter(Boolean).join(' · ')}
@@ -86,7 +86,7 @@ export const ErdObjectNodeComponent = memo(function ErdObjectNodeComponent({ dat
               />
               <span className="mono min-w-0 flex-1 truncate text-xs text-ink-soft">{field.apiName}</span>
               {key ? <span className={`erd-key erd-key-${key.replace('/', '-').toLowerCase()}`}>{key}</span> : null}
-              <span className="max-w-[70px] truncate text-xs text-ink-faint">{field.dataType}</span>
+              <span className="max-w-[84px] truncate text-xs text-ink-faint">{field.dataType}</span>
               <Handle
                 id={erdSourceHandleId(field.apiName)}
                 type="source"

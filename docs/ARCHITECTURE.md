@@ -177,6 +177,16 @@ Large orgs can exceed the relay's 5 MiB response cap. The fix is split between t
 | `keyStore.ts` | Session-memory key by default; optional AES-GCM wrapping under a non-extractable key in IndexedDB. |
 | `requestLog.ts`, `usage.ts` | The last request in plain text for the user, and this session's token use. |
 
+### While the inventory is still loading
+
+Ask is mounted above the inventory boundary on Home, so it exists before the first batch arrives. `snapshotState.ts` turns the snapshot (or its absence) into one of: no org, discovering, loading, partial, empty, not enabled, error, complete, with what is still loading and what this user cannot read. That state is told to the model in the first message (`prompt.ts`), shown to the person (`AskPanel`), and used by the tools.
+
+- **Freshest snapshot per lookup.** Tools read the newest snapshot when they run (`ToolContext.latest`), so a record that arrived mid-question is answered from the snapshot and costs no read. The answer records the freshest snapshot it saw, and the panel offers to ask again when more has loaded since.
+- **Live reads are decided in code, not by the model.** `describe_object`, `get_definition` and `explain_transform` fall back to a read from the org only when the name could be an exact API name, the family is still loading (`mayStillArrive`) and the user can read it. A type that has finished loading, or is forbidden or unsupported, is never read. A DMO and its mappings are read side by side.
+- **Route and lane.** `GET /api/orgs/:alias/live/:kind/:name` (`apps/local-connector/src/routes/live.ts`, `live-lookup.ts`) reads one object through `buildObjectDetailPath` and the inventory normalizers, with a size cap, a 60 s cache, shared identical reads and two reads at once per alias. Version lookup never waits for the inventory (`resolveApiVersionOnly`). The CLI queue (`packages/salesforce-cli/src/run.ts`) has an interactive lane: such reads go ahead of queued background reads (never ahead of an exclusive command) and may use two slots above the normal limit. Each read is a separate CLI process and takes seconds, so the web side starts the reads a question names before the first model round, shares them through the query cache, gives a question four new reads, and stops them when the question is stopped (`engine.ts`).
+- **Transform detail** for a question reads only the definition (`scope=explanation`), one CLI read instead of three or more, and is cached apart from the full bundle the Transform view shows.
+- **Citations** to a record read live are verified against the tools that returned it and shown as live; there is no page to open until the snapshot has it.
+
 The assistant is gated twice: `unavailableReason` refuses on the hosted build and when it is off, and the hosted Worker's `connect-src 'self'` policy would block the call regardless.
 
 ## Security and privacy boundaries

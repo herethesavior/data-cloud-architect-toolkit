@@ -9,6 +9,7 @@ import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
 import { navigateFromLink } from '../components/AppShell.tsx';
+import { DemoWelcome } from '../components/DemoWelcome.tsx';
 import { QuestionCards } from '../components/QuestionCards.tsx';
 import { AskPanel } from '../components/ask/AskPanel.tsx';
 import { ModelCoverage } from '../components/ModelCoverage.tsx';
@@ -76,7 +77,7 @@ const FLOW_STEP_META: Record<ResourceFamily, { label: string; icon: IconName; pa
   'data-spaces': { label: 'Data Spaces', icon: 'layers', page: 'data-spaces' },
   'data-streams': { label: 'Data Streams', icon: 'stream', page: 'data-streams' },
   dlos: { label: 'Data Lake Objects', icon: 'database', page: 'dlos' },
-  mappings: { label: 'Mappings', icon: 'route', page: 'mappings' },
+  mappings: { label: 'Mappings', icon: 'link', page: 'mappings' },
   dmos: { label: 'Data Model Objects', icon: 'cube', page: 'dmos' },
   'data-transforms': { label: 'Data Transforms', icon: 'sparkles', page: 'data-transforms' },
   'identity-resolutions': { label: 'Identity', icon: 'graph', page: 'audiences', tab: 'identity' },
@@ -206,18 +207,27 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
           { label: 'Data Spaces', description: 'Boundaries and ownership', page: 'data-spaces', icon: 'layers' },
           { label: 'DLO Explorer', description: 'Raw ingested objects', page: 'dlos', icon: 'database' },
           { label: 'DMO Explorer', description: 'Unified model objects', page: 'dmos', icon: 'cube' },
-          { label: 'Mapping Explorer', description: 'Source-to-target lineage', page: 'mappings', icon: 'route' },
+          { label: 'Mapping Explorer', description: 'Source-to-target lineage', page: 'mappings', icon: 'link' },
           { label: 'Data Stream Explorer', description: 'Ingestion streams and cadence', page: 'data-streams', icon: 'stream' },
           { label: 'Data Transform Explorer', description: 'Batch and streaming transforms', page: 'data-transforms', icon: 'sparkles' },
-          { label: 'Audiences & Profiles', description: 'Segments, activations, identity, graphs, actions', page: 'audiences', icon: 'layers' },
+          { label: 'Audiences & Profiles', description: 'Segments, activations, identity, graphs, actions', page: 'audiences', icon: 'users' },
           { label: 'ERD Explorer', description: 'Relationships and certainty', page: 'erd', icon: 'graph' },
           { label: 'Data Lineage Explorer', description: 'End-to-end grounded flow', page: 'lineage', icon: 'route' },
+          { label: 'Field Trace', description: 'Where one field comes from, step by step', page: 'field-trace', icon: 'crosshair' },
+          { label: 'Change Impact Analyzer', description: 'What a change would affect', page: 'change-impact', icon: 'shield' },
           { label: 'Data Dictionary', description: 'Fields and exports', page: 'dictionary', icon: 'book' },
         ];
 
         return (
           <div className="space-y-6">
             <ExportNotice mode={mode} className="" />
+            {mode === 'demo' ? <DemoWelcome onConnect={() => onNavigate('orgs')} onTour={() => onNavigate('help')} /> : null}
+            {/* The guided questions sit right under Ask: no model needed, each opens the right view. */}
+            <QuestionCards
+              inventory={inventory}
+              onOpen={(event, page, tab) => (tab ? openStepTab(event, page, tab) : navigateFromLink(event, page, onNavigate))}
+            />
+
             <section className="panel hero-glow overflow-hidden">
               <div className="p-5 sm:p-6 lg:p-7">
                 <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)] xl:gap-10">
@@ -232,7 +242,7 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                       Your Data 360 model,{' '}
                       <span className="hero-title-accent">clearly mapped.</span>
                     </h1>
-                    <p className="mt-3 max-w-xl text-[15px] leading-[1.6] text-pretty text-ink-soft">
+                    <p className="mt-3 max-w-xl text-lead text-pretty text-ink-soft">
                       Trace data spaces through lake objects, model objects, and mappings — with provenance on every finding.
                     </p>
                   </div>
@@ -303,8 +313,8 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                           <span className="flow-node-icon hidden lg:grid">
                             <Icon name={step.icon} size={15} />
                           </span>
-                          <span className="min-w-0 truncate text-xs font-medium text-ink lg:text-[13px] lg:leading-5" title={step.label}>{step.label}</span>
-                          <span className="ml-auto shrink-0 text-xs font-semibold tabular-nums text-ink lg:text-[13px] lg:leading-5">{step.value}</span>
+                          <span className="min-w-0 truncate text-xs font-medium text-ink lg:text-compact" title={step.label}>{step.label}</span>
+                          <span className="ml-auto shrink-0 text-xs font-semibold tabular-nums text-ink lg:text-compact">{step.value}</span>
                         </>
                       );
                       const chipClass = 'flow-chip w-full lg:w-auto';
@@ -340,11 +350,6 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                 </div>
               </div>
             </section>
-
-            <QuestionCards
-              inventory={inventory}
-              onOpen={(event, page, tab) => (tab ? openStepTab(event, page, tab) : navigateFromLink(event, page, onNavigate))}
-            />
 
             {onFocusObject ? <ModelCoverage inventory={inventory} onFocusObject={onFocusObject} /> : null}
 

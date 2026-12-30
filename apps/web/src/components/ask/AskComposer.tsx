@@ -48,7 +48,7 @@ export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, r
       <textarea
         id="ask-question"
         ref={box}
-        className="block max-h-[200px] min-h-[3.75rem] w-full resize-none rounded-t-2xl bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 text-ink placeholder:text-ink-faint focus:outline-none"
+        className="block max-h-[200px] min-h-[3.75rem] w-full resize-none rounded-t-2xl bg-transparent px-4 pb-1 pt-3.5 text-lead text-ink placeholder:text-ink-faint focus:outline-none"
         rows={2}
         maxLength={maxLength}
         value={question}
@@ -120,7 +120,7 @@ export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, r
           <span className="hidden text-xs text-ink-faint sm:inline">Enter to send · Shift+Enter for a new line</span>
           {running ? (
             <button type="button" aria-label="Stop" title="Stop" className="grid size-9 place-items-center rounded-full bg-ink text-surface hover:opacity-90" onClick={onStop}>
-              <span aria-hidden="true" className="block size-3 rounded-[3px] bg-current" />
+              <span aria-hidden="true" className="block size-3 rounded-sm bg-current" />
             </button>
           ) : (
             <button

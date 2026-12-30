@@ -39,6 +39,7 @@ import type { InventorySnapshot } from '@dcat/core';
 import { navigateFromLink } from '../components/AppShell.tsx';
 import { LineageNodeComponent } from '../components/lineage/LineageNode.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
+import { MoreOptionsButton } from '../components/MoreOptionsButton.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
 import { EmptyState } from '../components/DataStates.tsx';
@@ -209,6 +210,8 @@ function DataLineageExplorerView({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
+  // The second toolbar row (step types, layout, grid, minimap) stays out of the way until it is wanted.
+  const [moreOptions, setMoreOptions] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const layoutKeyRef = useRef<string | null>(null);
@@ -875,7 +878,7 @@ function DataLineageExplorerView({
               onChange={(event) => handleDataSpace(event.target.value)}
               value={activeDataSpace ?? ''}
             >
-              <option value="">All spaces</option>
+              <option value="">All data spaces</option>
               {lineageSpaceOptions.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
             </select>
           </div>
@@ -937,7 +940,25 @@ function DataLineageExplorerView({
             ? `${trace.upstreamCount} upstream · ${trace.downstreamCount} downstream steps in view`
             : 'Select a step to highlight every path into and out of it.'}
         </span>
-        <div className="inline-flex basis-full flex-wrap items-center gap-1.5" role="group" aria-label="Show or hide step types">
+        <div className="ml-auto inline-flex flex-wrap items-center gap-1.5">
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Zoom in" onClick={handleZoomIn}>Zoom in</button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Fit diagram" onClick={handleFit}>Fit</button>
+          <MoreOptionsButton open={moreOptions} onToggle={() => setMoreOptions((open) => !open)} controls="lineage-more-options" hint="Step types, layout, grid and minimap" />
+          <button
+            type="button"
+            className="btn-secondary px-2.5 text-xs"
+            aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+            onClick={() => void handleFullscreen()}
+          >
+            {isFullscreen ? 'Exit full screen' : 'Full screen'}
+          </button>
+        </div>
+      </div>
+
+      <div id="lineage-more-options" hidden={!moreOptions} className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
+        <span className="label-xs">Step types</span>
+        <div className="inline-flex flex-wrap items-center gap-1.5" role="group" aria-label="Show or hide step types">
           {ALL_LINEAGE_NODE_KINDS.map((kind) => (
             <button
               key={kind}
@@ -965,19 +986,8 @@ function DataLineageExplorerView({
           </label>
           <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} onClick={() => handleDirection(direction)}>Auto layout</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" onClick={handleReset}>Reset view</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>Zoom out</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Zoom in" onClick={handleZoomIn}>Zoom in</button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={visibleGraph.nodes.length === 0 || showLineageGuard} title={visibleGraph.nodes.length === 0 ? 'Available once steps are loaded' : showLineageGuard ? 'Available once the view is narrowed to draw' : undefined} aria-label="Fit diagram" onClick={handleFit}>Fit</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={grid} onClick={toggleGrid}>Grid {grid ? 'on' : 'off'}</button>
           <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={minimap} onClick={toggleMinimap}>Minimap {minimap ? 'on' : 'off'}</button>
-          <button
-            type="button"
-            className="btn-secondary px-2.5 text-xs"
-            aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
-            onClick={() => void handleFullscreen()}
-          >
-            {isFullscreen ? 'Exit full screen' : 'Full screen'}
-          </button>
         </div>
       </div>
       </Panel>
@@ -1077,7 +1087,7 @@ function DataLineageExplorerView({
                       onChange={(event) => handleDataSpace(event.target.value)}
                       value={activeDataSpace ?? ''}
                     >
-                      <option value="">All spaces</option>
+                      <option value="">All data spaces</option>
                       {lineageSpaceOptions.map((space) => <option key={space} value={space}>{spaceOptionLabel(space)}</option>)}
                     </select>
                   </div>

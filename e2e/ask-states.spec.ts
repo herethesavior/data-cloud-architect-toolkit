@@ -1,53 +1,13 @@
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
-import { createApiVersionStatus } from '@dcat/core';
 import type { InventorySnapshot } from '@dcat/core';
-import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
+import { demoInventory } from '@dcat/test-fixtures';
+import { mockDemoConnector } from './support/demoConnector.ts';
 
 /**
  * Ask on Home has to work in every state of the inventory: before anything has arrived, while
  * it loads, when it fails, and when Data 360 is off. These tests hold the inventory back (or
  * break it) and look at what the person sees.
  */
-
-const health = {
-  status: 'ok',
-  mode: 'demo',
-  version: '0.1.0',
-  time: '2026-11-18T00:00:00.000Z',
-  cli: { installed: true, version: '2.116.6', error: null },
-};
-
-interface Options {
-  /** The inventory is not answered until this resolves. */
-  gate?: Promise<void>;
-  inventory?: InventorySnapshot;
-  failWith?: string;
-}
-
-async function mockConnector(page: Page, options: Options = {}) {
-  const compatibility = { ...createApiVersionStatus({ mode: 'latest' }), used: '68.0', latest: '68.0', verifiedAt: '2026-11-18T00:00:00.000Z', probeStatus: 'available' as const };
-  await page.route('**/api/session', (route: Route) => route.fulfill({ json: { token: 'e2e-token', mode: 'demo' } }));
-  await page.route('**/api/mode', (route: Route) => route.fulfill({ json: { mode: 'demo' } }));
-  await page.route('**/api/health', (route: Route) => route.fulfill({ json: { ...health, compatibility } }));
-  await page.route('**/api/compatibility', (route: Route) => route.fulfill({ json: compatibility }));
-  await page.route('**/api/cli/refresh', (route: Route) => route.fulfill({ json: health.cli }));
-  await page.route('**/api/orgs**', async (route: Route) => {
-    const segments = new URL(route.request().url()).pathname.split('/').filter(Boolean);
-    if (segments.length === 2) return route.fulfill({ json: demoOrgs });
-    if (segments[3] === 'inventory') {
-      await options.gate;
-      if (options.failWith) {
-        return route.fulfill({ status: 502, json: { error: { code: 'COMMAND_FAILED', message: options.failWith } } });
-      }
-      const inventory = options.inventory ?? demoInventory;
-      return segments[4] === 'session'
-        ? route.fulfill({ json: { sessionId: segments[5] ?? 'e2e-session', snapshot: inventory } })
-        : route.fulfill({ json: inventory });
-    }
-    return route.fulfill({ json: demoOrgs.find((org) => org.alias === decodeURIComponent(segments[2] ?? '')) ?? demoOrgs[0] });
-  });
-}
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -63,7 +23,7 @@ test.beforeEach(async ({ page }) => {
 test('Ask is on screen and usable while the inventory loads, and keeps what was typed when it arrives', async ({ page }) => {
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  await mockConnector(page, { gate });
+  await mockDemoConnector(page, { gate });
   await page.goto('/');
 
   const ask = page.getByTestId('home-ask');
@@ -90,7 +50,7 @@ test('Ask is on screen and usable while the inventory loads, and keeps what was 
 });
 
 test('a failed load says why in the Ask box instead of leaving a box that cannot work', async ({ page }) => {
-  await mockConnector(page, { failWith: 'The Salesforce CLI was not found.' });
+  await mockDemoConnector(page, { failWith: 'The Salesforce CLI was not found.' });
   await page.goto('/');
 
   const ask = page.getByTestId('home-ask');
@@ -112,7 +72,7 @@ test('an org without Data 360 says there is nothing to ask instead of showing a 
       message: 'FUNCTIONALITY_NOT_ENABLED: Data 360 is not enabled for this user or org.',
     })),
   };
-  await mockConnector(page, { inventory: off });
+  await mockDemoConnector(page, { inventory: off });
   await page.goto('/');
 
   const ask = page.getByTestId('home-ask');
@@ -121,7 +81,7 @@ test('an org without Data 360 says there is nothing to ask instead of showing a 
 });
 
 test('the example questions come from this org, not from a fixed example', async ({ page }) => {
-  await mockConnector(page);
+  await mockDemoConnector(page);
   await page.goto('/');
   const ask = page.getByTestId('home-ask');
   const examples = ask.getByRole('group', { name: 'Example questions' }).getByRole('button');

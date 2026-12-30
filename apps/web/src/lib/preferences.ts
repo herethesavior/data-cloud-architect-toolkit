@@ -15,6 +15,7 @@ const DENSITY_KEY = 'dcat.density';
 const SIDEBAR_KEY = 'dcat.sidebarCollapsed';
 const OPTIONAL_FAMILIES_KEY = 'dcat.optionalFamilies';
 const DRAWER_FULL_WIDTH_KEY = 'dcat.drawerFullWidth';
+const DEMO_WELCOME_KEY = 'dcat.demoWelcomeDismissed';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 const ORG_ALIAS_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
 const MAX_HIDDEN_ORGS = 200;
@@ -128,6 +129,16 @@ export function getDrawerFullWidth(): boolean {
 export function setDrawerFullWidth(fullWidth: boolean): void {
   if (fullWidth) safeSetItem(DRAWER_FULL_WIDTH_KEY, 'true');
   else safeRemoveItem(DRAWER_FULL_WIDTH_KEY);
+}
+
+/** The "you are looking at sample data" card on Home stays away once it has been dismissed. */
+export function getDemoWelcomeDismissed(): boolean {
+  return safeGetItem(DEMO_WELCOME_KEY) === 'true';
+}
+
+export function setDemoWelcomeDismissed(dismissed: boolean): void {
+  if (dismissed) safeSetItem(DEMO_WELCOME_KEY, 'true');
+  else safeRemoveItem(DEMO_WELCOME_KEY);
 }
 
 export function getThemePreference(): ThemePreference {

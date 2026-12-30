@@ -418,7 +418,7 @@ export function OrgConnections({
         </div>
       ),
     },
-    { key: 'username', header: 'Username', render: (org) => <span className="text-ink-soft">{org.username ?? '-'}</span> },
+    { key: 'username', header: 'Username', render: (org) => <span className="text-ink-soft">{org.username ?? '—'}</span> },
     { key: 'environment', header: 'Environment', render: (org) => org.environment },
     {
       key: 'status',
@@ -604,7 +604,7 @@ export function OrgConnections({
               </div>
               <p className="flex items-start gap-2 text-xs text-ink-soft">
                 <Icon name="lock" size={14} className="mt-0.5 text-brand" />
-                The installer runs `sf` only through fixed, allowlisted commands. Never paste passwords, tokens, or SFDX auth URLs here.
+                The installer runs <span className="mono">sf</span> only through a short, fixed list of commands. Never paste passwords, tokens, or SFDX auth URLs here.
               </p>
             </div>
           ) : null}

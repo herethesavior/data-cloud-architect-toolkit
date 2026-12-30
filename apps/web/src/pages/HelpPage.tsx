@@ -196,7 +196,7 @@ const explorerRows: { question: string; label: string; shows: string; page: Page
   {
     question: 'Can I just ask in plain English?',
     label: 'Ask about this org (Home)',
-    shows: 'Type a question and your own AI model answers from the metadata in this org, with sources you can open',
+    shows: 'Type a question and your own AI model answers from the metadata in this org, with sources you can open. It works while the inventory is still loading: name an object by its exact API name and it is read straight from your org',
     page: 'dashboard',
   },
   {

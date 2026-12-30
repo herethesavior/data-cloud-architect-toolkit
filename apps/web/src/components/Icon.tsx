@@ -30,7 +30,10 @@ export type IconName =
   | 'moon'
   | 'monitor'
   | 'panelLeft'
-  | 'presentation';
+  | 'presentation'
+  | 'link'
+  | 'crosshair'
+  | 'users';
 
 const paths: Record<IconName, ReactNode> = {
   dashboard: (
@@ -68,6 +71,30 @@ const paths: Record<IconName, ReactNode> = {
       <path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z" />
       <path d="m3 7 9 5 9-5" />
       <path d="M12 12v10" />
+    </>
+  ),
+  // Mappings join one object to another.
+  link: (
+    <>
+      <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+      <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+    </>
+  ),
+  // Field Trace homes in on one field.
+  crosshair: (
+    <>
+      <circle cx="12" cy="12" r="7.5" />
+      <circle cx="12" cy="12" r="1.5" />
+      <path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" />
+    </>
+  ),
+  // Audiences and profiles are people.
+  users: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+      <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
+      <path d="M18 14.2a6.5 6.5 0 0 1 3.5 5.8" />
     </>
   ),
   route: (

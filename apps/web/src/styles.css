@@ -58,6 +58,13 @@
   --color-info-soft: #eef3ff;
   --color-violet: #6d4fd8;
   --color-violet-soft: #f2eefe;
+  /* Two sizes between the standard steps, as tokens so each carries a whole-pixel line height and the
+     markup never needs an arbitrary value: compact (13px) for dense tables and cards, lead (15px) for
+     introductory text and the question box. */
+  --text-compact: 0.8125rem;
+  --text-compact--line-height: 1.25rem;
+  --text-lead: 0.9375rem;
+  --text-lead--line-height: 1.5rem;
   /* One radius scale: chips 6, controls 10, surfaces 14, pills round. */
   --radius-md: 0.375rem;
   --radius-lg: 0.625rem;
@@ -644,6 +651,17 @@ html[data-theme='dark'][data-palette='midnight'] {
 
   .btn-quiet {
     @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition-colors hover:bg-surface-alt hover:text-ink disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  /* A toggle that is on shows it with a tinted fill and a check mark, never by colour alone. */
+  .btn-quiet[aria-pressed='true'] {
+    @apply bg-brand-soft text-brand;
+  }
+
+  .btn-quiet[aria-pressed='true']::before {
+    /* The empty alternative keeps the glyph out of the accessible name: aria-pressed already says it. */
+    content: '✓' / '';
+    font-weight: 700;
   }
 
   .btn-danger {
@@ -4035,34 +4053,43 @@ td {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------------------------------------------------------------------------
-   Whole-pixel rhythm. Arbitrary font sizes inherit a 1.5 line height, which gives
-   half-pixel heights (13px -> 19.5px) and 1px drift between neighbouring cards.
-   Give each off-scale size a line height that lands on the 4px grid.
-   --------------------------------------------------------------------------- */
-@layer utilities {
-  /* :where() keeps these at zero specificity, so an explicit leading-* class on the same element still wins. */
-  :where(.text-\[13px\]) { line-height: 1.25rem; }
-  :where(.text-\[15px\]) { line-height: 1.5rem; }
+/* These sit in the components layer, so a utility class on the same element (a stretched link's
+   `absolute`, a button's own `my-*`) still wins instead of being silently overridden. */
+@layer components {
+  /* The action in the last column lines up with the first line of its row, not the middle of a 36px button. */
+  .data-table td:last-child > .btn-quiet,
+  .data-table td:last-child > a.btn-quiet {
+    margin-block: -0.5rem;
+  }
+
+  /*
+   * A lone link in a table cell is its own target; widen the hit area without moving anything.
+   * Only a link with no sibling: beside another link, a copy button or a second line, the widened
+   * area would overlap its neighbour and a click near the edge would land on the wrong one.
+   */
+  .data-table td > a:only-child,
+  .data-table td > div > a:only-child {
+    position: relative;
+  }
+
+  .data-table td > a:only-child::after,
+  .data-table td > div > a:only-child::after {
+    content: '';
+    position: absolute;
+    inset: -0.375rem -0.125rem;
+  }
 }
 
-/* The action in the last column lines up with the first line of its row, not the middle of a 36px button. */
-.data-table td:last-child > .btn-quiet,
-.data-table td:last-child > a.btn-quiet {
-  margin-block: -0.5rem;
-}
-
-/* A standalone link in a table cell is its own target; widen the hit area without moving anything. */
-.data-table td > a,
-.data-table td > div > a {
-  position: relative;
-}
-
-.data-table td > a::after,
-.data-table td > div > a::after {
-  content: '';
-  position: absolute;
-  inset: -0.375rem -0.125rem;
+/* The soft edge under a scrolling menu that has more below. See ScrollFade. */
+@layer components {
+  .scroll-fade-bottom {
+    pointer-events: none;
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 1.75rem;
+    background: linear-gradient(to top, var(--color-surface), transparent);
+  }
 }
 
 /* The canvas attribution link is third-party; widen its hit area without growing its box, so it

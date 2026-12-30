@@ -34,6 +34,7 @@ import { EmptyState } from '../components/DataStates.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
+import { Icon } from '../components/Icon.tsx';
 import { ImpactMix } from '../components/ImpactMix.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
 import { PageIntro } from '../components/PageIntro.tsx';
@@ -785,9 +786,12 @@ function AnalyzerView({
                     <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{analysis.exactFieldMatchCount}</dd>
                   </div>
                   <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
-                    <dt className="text-xs text-ink-soft">Integrity gaps</dt>
-                    <dd className={`mt-1 text-lg font-semibold tabular-nums ${analysis.summary.gapCount > 0 ? 'text-danger' : 'text-ink'}`}>
+                    <dt className="text-xs text-ink-soft">Missing links</dt>
+                    <dd className={`mt-1 flex items-center gap-1.5 text-lg font-semibold tabular-nums ${analysis.summary.gapCount > 0 ? 'text-danger' : 'text-ink'}`}>
+                      {/* A number in red is not enough on its own: the icon and the words carry it too. */}
+                      {analysis.summary.gapCount > 0 ? <Icon name="warning" size={16} /> : null}
                       {analysis.summary.gapCount}
+                      {analysis.summary.gapCount > 0 ? <span className="sr-only"> need attention</span> : null}
                     </dd>
                   </div>
                   <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">

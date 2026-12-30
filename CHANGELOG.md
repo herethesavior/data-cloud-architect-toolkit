@@ -12,6 +12,33 @@ tags and squash-merged commit titles) and the "What changed" notes that
 previously lived only in `README.md`. Entries before the first tags are grouped
 by release train rather than by individual unpublished versions.
 
+## [Unreleased]
+
+Ask works while the inventory is still loading, empty or partial, and the interface is easier to read for people who are not architects.
+
+### Added
+
+- **Ask on Home from the first moment.** It is the first card on Home and is no longer hidden behind the inventory loader. Before anything has loaded it is usable and says so; while loading it says how much is in; with gaps it says what did not load and what this user cannot read; an org without Data 360, an empty org, a failed load, and no org each say so instead of showing a box that cannot work. The placeholder and example questions come from the org's own records.
+- **Live lookups.** A question that names an object by its exact API name is answered by reading that one record from the org while the inventory is still loading (data model and lake objects with their mappings, streams, insights, segments, and transforms). GET-only Data 360 metadata through the existing Salesforce CLI connection, the same projection and masking as the inventory, never records. The lookup is shown as it runs, with how long it has taken, and tagged **from your org** afterwards. Whether to read live is decided in code, only for a type that is still loading and that the user can read.
+- **Honest answers about loading.** The model is told how much has loaded and not to claim a record does not exist while its type is still loading. Answers say when the inventory was still loading, how many records were read from the org, and what this org will not let the user read, and offer to ask again once more has loaded.
+- **Interactive lane for Salesforce CLI reads** so a question is not queued behind loading, and transform detail for a question reads only the definition.
+- Home: a dismissible "You are looking at sample data" note with next steps, the guided questions right under Ask, and Field Trace and Change Impact in "Go deeper".
+- Graph toolbars (Lineage, ERD): the controls people reach for stay in view (search, filters, trace, zoom, fit, full screen) and step types, layout, grid and minimap are one click away under **More options**.
+
+### Changed
+
+- Toggled-on buttons are filled and carry a check mark, not only a colour; the Change Impact gap count carries an icon and words, and is called **Missing links**.
+- Mappings, Audiences and Field Trace have their own navigation icons. The sidebar and the mobile drawer fade out when more is below and re-measure when the text size or density changes.
+- Two type sizes between the standard steps (13px and 15px) are theme tokens with whole-pixel line heights instead of arbitrary values. Table links no longer override utility classes and widen their hit area only when they are the only link in the cell. The font preload follows the configured base path.
+- Loading lines in the transform drawer use one shared loading style.
+
+### Fixed
+
+- A literal backtick showed in the Org Connections pairing text, and an empty username showed a hyphen.
+- The ERD data-type label is wide enough for common types at 12px.
+- A transform's detail no longer waits for the whole inventory to load just to find the API version.
+- Stopping a question now stops its transform read instead of leaving it running.
+
 ## [Local 0.3.0 and Bridge 0.5.0] — 2026-12-30
 
 DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can answer questions in plain English.
