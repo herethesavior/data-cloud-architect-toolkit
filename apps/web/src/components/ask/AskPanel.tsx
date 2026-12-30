@@ -13,6 +13,8 @@ import { planRefresh, parseRefreshCommand } from '../../lib/ask/refreshPlan.ts';
 import type { RefreshProposal } from '../../lib/ask/refreshPlan.ts';
 import { askInventoryState, placeholderSnapshot } from '../../lib/ask/snapshotState.ts';
 import type { AskInventoryState } from '../../lib/ask/snapshotState.ts';
+import { parseSkillCommand } from '../../lib/ask/skills/command.ts';
+import { useSkills } from '../../lib/ask/skills/useSkills.ts';
 import { AskError } from '../../lib/ask/types.ts';
 import { useAskSettings } from '../../lib/ask/useAskSettings.ts';
 import { describeUsage, formatTokens, totalTokens, useSessionUsage } from '../../lib/ask/usage.ts';
@@ -145,6 +147,11 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
   const [refreshState, setRefreshState] = useState<RefreshCardState>('offered');
   const [refreshError, setRefreshError] = useState('');
   const [notice, setNotice] = useState('');
+  // Skills that are on and approved. The picker lists them; a skill that is turned off stops being used at once.
+  const { skills: skillEntries } = useSkills();
+  const activeSkills = useMemo(() => skillEntries.filter((entry) => entry.active).map((entry) => entry.record), [skillEntries]);
+  const [pickedSkill, setPickedSkill] = useState<string | null>(null);
+  const chosenSkill = pickedSkill && activeSkills.some((skill) => skill.name === pickedSkill) ? pickedSkill : null;
   const controller = useRef<AbortController | null>(null);
   const snapshotState = useMemo(
     () => givenState ?? askInventoryState(inventory, { hasContext: Boolean(context) }),
@@ -162,12 +169,22 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
   const canRefreshHere = context?.mode === 'live' && Boolean(actions?.refreshFamilies);
   const canAsk = snapshotState.phase !== 'no-org' && snapshotState.phase !== 'error' && snapshotState.phase !== 'not-enabled';
 
-  const ask = async (text: string) => {
+  const ask = async (text: string, forcedSkill?: string | null) => {
     const trimmed = text.trim().slice(0, MAX_QUESTION);
     if (!trimmed || running || !context || !canAsk) return;
+    // "/skill-name question" uses that skill for this question; "/skill-name" alone selects it for the next ones.
+    const slash = parseSkillCommand(trimmed, activeSkills.map((skill) => skill.name));
+    if (slash && !slash.rest) {
+      setPickedSkill(slash.name);
+      setQuestion('');
+      setNotice(`The skill "${slash.name}" is selected. Type your question.`);
+      return;
+    }
+    const skillForThis = slash ? slash.name : forcedSkill !== undefined ? forcedSkill : chosenSkill;
+    const asked = slash ? slash.rest : trimmed;
     // "refresh the DMOs" is an instruction to DCAT, not a question for the model: recognise it here, with
     // no model involved, and ask the person to confirm. It works before a model is connected.
-    const command = parseRefreshCommand(trimmed);
+    const command = parseRefreshCommand(asked);
     if (command) {
       setNotice('');
       if (!canRefreshHere) {
@@ -204,7 +221,8 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
     setPhase('Reading your question…');
     try {
       const answer = await askQuestion({
-        question: trimmed,
+        question: asked,
+        skillName: skillForThis ?? undefined,
         // Before the first batch there is no snapshot: an empty one stands in, and the tools read live.
         inventory: inventory ?? placeholderSnapshot(context),
         state: snapshotState,
@@ -219,7 +237,7 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
         },
       });
       setResult(answer);
-      setHistory((current) => [...current, { question: trimmed, answer: answerPlainText(answer.report.segments) }].slice(-MAX_HISTORY));
+      setHistory((current) => [...current, { question: asked, answer: answerPlainText(answer.report.segments) }].slice(-MAX_HISTORY));
     } catch (caught) {
       if (caught instanceof AskError && caught.code === 'aborted') setLive([]);
       else setError(caught instanceof AskError ? caught : new AskError('provider', 'Something went wrong while asking.'));
@@ -333,6 +351,9 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
           onConnect={() => setSetupOpen(true)}
           placeholder={askPlaceholder(snapshotState, suggestions)}
           disabled={!canAsk}
+          skills={activeSkills.map((skill) => ({ name: skill.name, description: skill.description }))}
+          skillName={chosenSkill}
+          onSkillChange={setPickedSkill}
         />
         {suggestions.length > 0 && !running && !result && !setupOpen && canAsk ? (
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Example questions">
@@ -427,7 +448,7 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
           {movedOn ? (
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-brand/25 bg-brand-soft/50 px-3.5 py-2.5 text-xs text-ink-soft" data-testid="ask-moved-on">
               <span>More of the inventory has loaded since this answer, so asking again may find more.</span>
-              <Button variant="secondary" className="px-2.5 py-1 text-xs" onClick={() => void ask(result.question)}>Ask again</Button>
+              <Button variant="secondary" className="px-2.5 py-1 text-xs" onClick={() => void ask(result.question, result.skillsUsed?.find((use) => use.chosen)?.name ?? null)}>Ask again</Button>
             </div>
           ) : null}
 
@@ -438,6 +459,12 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
             <ThinkingView entries={timelineToLive(result)} finished />
             <p className="mt-2">{describeAnswerSnapshot(result.snapshot)} Lookups ran in this browser; a record the inventory did not have yet was read from your org through DCAT's read-only connection. Only their short results were sent to {settings.model}.</p>
           </details>
+
+          {result.skillsUsed && result.skillsUsed.length > 0 ? (
+            <p className="text-xs text-ink-soft" data-testid="ask-skills-used">
+              Guided by {result.skillsUsed.map((use) => `${use.name} (${use.source === 'builtin' ? 'built in' : 'yours'}${use.chosen ? ', you chose it' : ''})`).join(', ')}.
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-faint">
             <span>

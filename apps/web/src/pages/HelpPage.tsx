@@ -330,6 +330,11 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
     icon: 'lock',
   },
   {
+    title: 'Skills are instructions, never code',
+    body: 'A skill is a short set of written instructions you can add in Settings. DCAT never runs anything from it and a skill cannot give the assistant a new tool or permission: the read-only tools, the source checking and the limits shown with each answer are fixed in code. You read a skill before it can be turned on, a change to its text needs a new approval, and its text is sent to your provider only when it is used. Answers say which skill guided them.',
+    icon: 'shield',
+  },
+  {
     title: 'Output is redacted',
     body: 'Credential-shaped values are redacted before output is returned or stored, and the UI replaces technical error detail with plain-language next steps. The connector never reads the Salesforce CLI credential store.',
     icon: 'check',
@@ -455,6 +460,10 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
       {
         term: 'Grounding',
         definition: 'Where a link comes from: Named in metadata means the snapshot states it directly, Derived by DCAT means DCAT connected two grounded facts, and Missing reference means something named in the metadata is not present in the snapshot.',
+      },
+      {
+        term: 'Skill',
+        definition: 'Written guidance for one kind of question, in the open SKILL.md format, that you can turn on in Settings. It changes how the assistant approaches and words an answer, never what it is allowed to do or what your org contains. Start one with the Skill picker or by typing a slash and its name.',
       },
       {
         term: 'Named in metadata link',

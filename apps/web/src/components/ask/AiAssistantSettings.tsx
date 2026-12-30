@@ -11,6 +11,7 @@ import { useAskSettings } from '../../lib/ask/useAskSettings.ts';
 import { formatTokens, resetSessionUsage, totalTokens, useSessionUsage } from '../../lib/ask/usage.ts';
 import { isHosted } from '../../lib/hosted.ts';
 import { Badge, Button, Panel, SectionHeading } from '../ui/index.ts';
+import { SkillsSettings } from './SkillsSettings.tsx';
 
 const ANTHROPIC_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
 
@@ -305,6 +306,8 @@ export function AiAssistantSettings() {
             </span>
           ) : null}
         </div>
+
+        <SkillsSettings />
 
         <details className="rounded-lg border border-line px-4 py-3" open={Boolean(lastRequest)}>
           <summary className="cursor-pointer text-sm font-medium text-ink">What was last sent to the provider</summary>

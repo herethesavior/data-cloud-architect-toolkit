@@ -129,8 +129,8 @@ export function createSkillStore(backend: SkillsBackend = browserBackend()): Ski
             }
           }
         } catch {
-          // Storage is unavailable (some private modes): start with nothing saved.
-          next.saveFailed = true;
+          // Storage is unavailable (some private modes): start with nothing saved. Nothing is said yet;
+          // the first attempt to save a skill fails the same way and tells the person then.
         }
         // However many are saved as on, no more than the limit are used.
         const builtinNames = new Set(next.builtins.map((record) => record.name));

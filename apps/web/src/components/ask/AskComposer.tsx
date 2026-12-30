@@ -22,13 +22,20 @@ interface AskComposerProps {
   placeholder: string;
   /** The box cannot be used yet (no org, or loading failed). It says why in the placeholder. */
   disabled?: boolean;
+  /** Skills that are on. The picker appears only when there is at least one. */
+  skills?: { name: string; description: string }[];
+  /** The skill chosen for the next questions; null lets the assistant choose. */
+  skillName?: string | null;
+  onSkillChange?: (name: string | null) => void;
 }
+
+const AUTO_SKILL = '__auto__';
 
 /**
  * One rounded box like the chat apps people already know: the question on top, and under it the
  * model, the depth, and a round send button. Pickers appear only once a model is connected.
  */
-export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, running, settings, update, ready, onConnect, placeholder, disabled = false }: AskComposerProps) {
+export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, running, settings, update, ready, onConnect, placeholder, disabled = false, skills = [], skillName = null, onSkillChange }: AskComposerProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const [other, setOther] = useState('');
 
@@ -104,6 +111,19 @@ export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, r
               selectedId={settings.effort}
               onSelect={(id) => update({ effort: id as AskEffort })}
             />
+            {skills.length > 0 && onSkillChange ? (
+              <PickerMenu
+                label="Skill"
+                valueLabel={skillName ?? 'Auto'}
+                showLabel
+                options={[
+                  { id: AUTO_SKILL, label: 'Auto', description: 'The assistant uses a skill only when a question fits one.' },
+                  ...skills.map((skill) => ({ id: skill.name, label: skill.name, description: skill.description })),
+                ]}
+                selectedId={skillName ?? AUTO_SKILL}
+                onSelect={(id) => onSkillChange(id === AUTO_SKILL ? null : id)}
+              />
+            ) : null}
           </>
         ) : (
           <button
