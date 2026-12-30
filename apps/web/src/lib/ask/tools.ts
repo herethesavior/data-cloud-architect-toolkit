@@ -317,7 +317,7 @@ async function readObjectLive(
   name: string,
   wanted: 'dlo' | 'dmo' | undefined,
   signal: AbortSignal,
-): Promise<{ outcome: 'found'; kind: 'dlo' | 'dmo'; object: ModelObject; retrievedAt: string; mappings: DataMapping[] }
+): Promise<{ outcome: 'found'; kind: 'dlo' | 'dmo'; object: ModelObject; retrievedAt: string; mappings: DataMapping[]; truncated: boolean }
   | { outcome: 'slow' | 'failed' | 'absent' | 'blocked' | 'unavailable'; detail?: string }> {
   if (!context.liveLookup || !API_NAME.test(name)) return { outcome: 'unavailable' };
   const hinted = kindFromSuffix(name);
@@ -341,7 +341,14 @@ async function readObjectLive(
     if (!item) continue;
     const kind = kinds[index]!;
     const mappings = kind === 'dmo' && mappingRead?.type === 'ok' ? ((mappingRead.value.items ?? []) as DataMapping[]) : [];
-    return { outcome: 'found', kind, object: item, retrievedAt: read.value.retrievedAt, mappings };
+    return {
+      outcome: 'found',
+      kind,
+      object: item,
+      retrievedAt: read.value.retrievedAt,
+      mappings,
+      truncated: read.value.truncated || (kind === 'dmo' && mappingRead?.type === 'ok' && mappingRead.value.truncated),
+    };
   }
   const blocked = objectReads.find((read) => read.type === 'blocked');
   if (blocked && blocked.type === 'blocked') return { outcome: 'blocked', detail: blocked.message };
@@ -376,6 +383,7 @@ const describeObject: AskTool = {
     let found = resolveObject(inventory, apiName, wanted);
     let liveSince: string | null = null;
     let liveObject = false;
+    let liveTruncated = false;
     let liveMappings: DataMapping[] = [];
     if ('error' in found) {
       const live = await readObjectLive(context, state, apiName, wanted, signal);
@@ -386,7 +394,7 @@ const describeObject: AskTool = {
           : live.outcome === 'blocked'
             ? `The org does not let this user read it${live.detail ? ` (${clean(live.detail, 120)})` : ''}.`
             : live.outcome === 'absent'
-              ? 'The org has no object with that exact name.'
+              ? 'The org did not return an object with that name. It may not exist, may sit in a data space this lookup does not search, or may not be visible to this user.'
               : live.outcome === 'failed'
                 ? 'It could not be read from the org just now.'
                 : loading ? `${loading} If you know the exact API name, try it.` : '';
@@ -395,6 +403,7 @@ const describeObject: AskTool = {
       found = { kind: live.kind, object: live.object };
       liveSince = live.retrievedAt;
       liveObject = true;
+      liveTruncated = live.truncated;
       liveMappings = live.mappings;
     } else if (found.kind === 'dmo') {
       const dmoName = found.object.apiName;
@@ -405,6 +414,7 @@ const describeObject: AskTool = {
         if (read.type === 'ok') {
           liveMappings = (read.value.items ?? []) as DataMapping[];
           liveSince = read.value.retrievedAt;
+          liveTruncated = read.value.truncated;
         }
       }
     }
@@ -476,6 +486,7 @@ const describeObject: AskTool = {
       transformsThatRead: reading.slice(0, 6).map(transformRef),
       transformsThatWrite: writing.slice(0, 6).map(transformRef),
       relationships,
+      readWasCut: liveTruncated ? 'This read from the org was cut to stay small (a very wide object or many mappings), so the field count and mappings shown may be incomplete.' : undefined,
       notLoadedYet: missingYet ? `${missingYet} Streams, transforms or relationships shown above may be incomplete.` : undefined,
     };
     const evidence = [
@@ -856,7 +867,7 @@ const getDefinition: AskTool = {
           ? `The org does not let this user read it${read.message ? ` (${clean(read.message, 120)})` : ''}.`
           : read.type === 'failed'
             ? 'It could not be read from the org just now.'
-            : 'The org has no record with that exact name.';
+            : 'The org did not return a record with that name. It may not exist, may sit in a data space this lookup does not search, or may not be visible to this user.';
       return failure(`${miss} ${why}`, `${kind === 'insight' ? 'Insight' : 'Segment'} ${name} not found`);
     }
     const item = read.value.item;

@@ -109,6 +109,8 @@ export function createLiveLookup(args: {
   const { queryClient, context } = args;
   let started = 0;
   let running = 0;
+  // The same read asked twice in one step (a batch of tool calls) is one read, not two allowances.
+  const sameQuestion = new Map<string, Promise<LiveLookupResponse>>();
   const waiting: (() => void)[] = [];
 
   const release = () => {
@@ -134,7 +136,7 @@ export function createLiveLookup(args: {
     });
   };
 
-  return async (request, signal): Promise<LiveLookupResponse> => {
+  const read = async (request: LiveRequest, signal: AbortSignal): Promise<LiveLookupResponse> => {
     if (!context.alias || context.mode !== 'live') throw new Error('Live lookups need a connected org.');
     const queryKey = liveQueryKey(context.contextId, request);
     const state = queryClient.getQueryState(queryKey);
@@ -159,6 +161,17 @@ export function createLiveLookup(args: {
     } finally {
       release();
     }
+  };
+
+  return (request, signal) => {
+    const key = JSON.stringify(liveQueryKey(context.contextId, request));
+    const existing = sameQuestion.get(key);
+    if (existing) return existing;
+    const created = read(request, signal).finally(() => {
+      if (sameQuestion.get(key) === created) sameQuestion.delete(key);
+    });
+    sameQuestion.set(key, created);
+    return created;
   };
 }
 

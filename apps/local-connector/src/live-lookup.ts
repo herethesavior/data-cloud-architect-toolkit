@@ -71,7 +71,7 @@ const FAMILY_FOR_KIND: Record<SingleObjectKind, ObjectDetailFamily> = {
 };
 
 const NOT_OK_MESSAGES: Record<Exclude<LiveLookupStatus, 'ok'>, string> = {
-  'not-found': 'The org has no object with that name, or it is not visible to this user.',
+  'not-found': 'The org did not return an object with that name. It may not exist, may sit in a data space this lookup does not search, or may not be visible to this user.',
   forbidden: 'This user is not allowed to read that object.',
   unsupported: 'This org does not offer that kind of metadata.',
 };
@@ -84,6 +84,7 @@ function liveState(state: AppState) {
     live.cache.clear();
     live.inFlight.clear();
     live.versions.clear();
+    live.versionFlights.clear();
     live.active.clear();
   }
   return live;
@@ -111,14 +112,33 @@ export async function resolveApiVersionOnly(
   const live = liveState(state);
   const memo = live.versions.get(org.alias);
   if (memo) return memo;
-  const resolved = await resolveApiVersion(
-    () => state.cli.restGet(org.alias, buildVersionsPath(), { ...(signal ? { signal } : {}), priority: 'interactive' }),
-    state.compatibility.selection,
-    undefined,
-    signal,
-  );
-  if (resolved.apiVersion) live.versions.set(org.alias, resolved.apiVersion);
-  return resolved.apiVersion;
+  // One versions read per alias, however many lookups ask at once. It has its own signal: one caller
+  // giving up must not cancel it for the others (a cancelled read is simply not remembered).
+  let flight = live.versionFlights.get(org.alias);
+  if (!flight) {
+    const epoch = state.cacheEpoch;
+    const created: Promise<string | null> = resolveApiVersion(
+      () => state.cli.restGet(org.alias, buildVersionsPath(), { priority: 'interactive' }),
+      state.compatibility.selection,
+    ).then((resolved) => {
+      // After a mode switch or a re-login the org may be a different one: never remember a version across that.
+      if (resolved.apiVersion && state.cacheEpoch === epoch) live.versions.set(org.alias, resolved.apiVersion);
+      return resolved.apiVersion;
+    }).finally(() => {
+      if (live.versionFlights.get(org.alias) === created) live.versionFlights.delete(org.alias);
+    });
+    live.versionFlights.set(org.alias, created);
+    flight = created;
+  }
+  if (!signal) return flight;
+  return Promise.race([
+    flight,
+    new Promise<never>((_resolve, reject) => {
+      const stop = () => reject(new CliError('TIMEOUT', 'Live lookup was cancelled.'));
+      if (signal.aborted) stop();
+      else signal.addEventListener('abort', stop, { once: true });
+    }),
+  ]);
 }
 
 function respond(
@@ -349,18 +369,23 @@ export async function lookupLiveMetadata(
     const queuedAt = Date.now();
     let queuedMs: number | null = null;
     const created: LiveFlight = { run: Promise.resolve(), controller, waiters: 0 };
+    // A mode switch or re-login starts the maps over. A read that began before it must not write into,
+    // or free a slot in, the new epoch's maps.
+    const epoch = state.cacheEpoch;
     created.run = (async (): Promise<LiveLookupOutcome> => {
       try {
         const response = await readLive(state, org, request, apiVersion, controller.signal, () => {
           queuedMs = Date.now() - queuedAt;
         });
-        if (liveState(state) === live) remember(live, key, response);
+        if (state.cacheEpoch === epoch) remember(live, key, response);
         return { response, cache: 'miss', queuedMs };
       } finally {
-        const count = live.active.get(org.alias) ?? 1;
-        if (count <= 1) live.active.delete(org.alias);
-        else live.active.set(org.alias, count - 1);
-        if (live.inFlight.get(key) === created) live.inFlight.delete(key);
+        if (state.cacheEpoch === epoch) {
+          const count = live.active.get(org.alias) ?? 1;
+          if (count <= 1) live.active.delete(org.alias);
+          else live.active.set(org.alias, count - 1);
+          if (live.inFlight.get(key) === created) live.inFlight.delete(key);
+        }
       }
     })();
     live.inFlight.set(key, created);

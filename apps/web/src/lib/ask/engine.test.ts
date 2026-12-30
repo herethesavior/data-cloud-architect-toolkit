@@ -47,6 +47,20 @@ describe('createLiveLookup', () => {
     expect(spy.mock.calls[0]).toEqual(['prod-org', 'dmo', 'Individual__dlm', expect.objectContaining({ apiVersion: '65.0' })]);
   });
 
+  it('counts the same read asked twice in one step once, against the allowance and the slots', async () => {
+    const { lookup, spy, gates } = setup();
+    const signal = new AbortController().signal;
+    const twice = [lookup({ kind: 'dmo', name: 'Same__dlm' }, signal), lookup({ kind: 'dmo', name: 'same__DLM' }, signal)];
+    // The two others still have both slots: neither was held up by the repeat.
+    const others = ['A__dlm', 'B__dlm'].map((name) => lookup({ kind: 'dmo', name }, signal));
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    gates.forEach((open) => open());
+    await vi.waitFor(() => expect(gates).toHaveLength(3));
+    gates.forEach((open) => open());
+    await Promise.all([...twice, ...others]);
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+
   it('runs at most two reads at once and makes the rest wait their turn', async () => {
     const { lookup, spy, gates } = setup();
     const signal = new AbortController().signal;

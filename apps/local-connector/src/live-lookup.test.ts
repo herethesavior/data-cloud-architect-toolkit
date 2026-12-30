@@ -132,7 +132,8 @@ describe('live metadata lookup route', () => {
     const missing = await app.inject({ method: 'GET', url: '/api/orgs/demo-uat/live/dmo/Gone__dlm', headers: localHeaders });
     expect(missing.statusCode).toBe(200);
     expect(missing.json()).toMatchObject({ status: 'not-found', source: 'live' });
-    expect(missing.json().message).toMatch(/no object with that name/i);
+    // An answer the lookup cannot prove must not read as "does not exist".
+    expect(missing.json().message).toMatch(/did not return an object with that name.*may not exist.*data space.*not be visible/i);
 
     const denied = await app.inject({ method: 'GET', url: '/api/orgs/demo-uat/live/segment/Secret_Segment', headers: localHeaders });
     expect(denied.json()).toMatchObject({ status: 'forbidden' });
@@ -172,6 +173,22 @@ describe('live metadata lookup route', () => {
     // A different case of the same name is the same object.
     await app.inject({ method: 'GET', url: '/api/orgs/demo-uat/live/dmo/individual__DLM', headers: localHeaders });
     expect(cli.objectReads()).toHaveLength(2);
+    await app.close();
+  });
+
+  it('reads the API version once, however many lookups ask at the same time', async () => {
+    const cli = fakeCli({
+      [`${base}/data-model-objects/A__dlm`]: dmoBody(),
+      [`${base}/data-model-objects/B__dlm`]: dmoBody(),
+    });
+    const app = await buildApp({ config: config('live'), runner: cli.runner });
+    const [a, b] = await Promise.all([
+      app.inject({ method: 'GET', url: '/api/orgs/demo-uat/live/dmo/A__dlm', headers: localHeaders }),
+      app.inject({ method: 'GET', url: '/api/orgs/demo-uat/live/dmo/B__dlm', headers: localHeaders }),
+    ]);
+    expect(a.statusCode).toBe(200);
+    expect(b.statusCode).toBe(200);
+    expect(cli.reads.filter((read) => read.path === '/services/data/')).toHaveLength(1);
     await app.close();
   });
 

@@ -77,7 +77,7 @@ export function classifyLiveFailure(error: unknown): { status: Exclude<LiveLooku
     const featureOff = /FUNCTIONALITY_NOT_ENABLED|not\s+(?:currently\s+)?enabled|unknown endpoint/i.test(message);
     return featureOff
       ? { status: 'unsupported', message: failure.message }
-      : { status: 'not-found', message: 'The org has no object with that name, or it is not visible to this user.' };
+      : { status: 'not-found', message: 'The org did not return an object with that name. It may not exist, may sit in a data space this lookup does not search, or may not be visible to this user.' };
   }
   return { status: 'error', message: failure.message };
 }

@@ -414,6 +414,25 @@ describe('NodeProcessRunner queue', () => {
       await expect(Promise.all([first, ask])).resolves.toHaveLength(2);
     });
 
+    it('does not leave a listener on a shared signal for every read it has already run', async () => {
+      const { getEventListeners } = await import('node:events');
+      const children: FakeChild[] = [];
+      const spawned: string[][] = [];
+      const runner = new NodeProcessRunner('sf', recordingSpawner(children, spawned), localResolver);
+      // One signal is shared by a whole discovery session, which makes hundreds of reads.
+      const shared = new AbortController();
+      const reads = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => runner.run([name], { shared: true, signal: shared.signal }));
+      await tick();
+      expect(children).toHaveLength(3);
+      children.forEach((child) => child.emit('close', 0));
+      await tick();
+      children.forEach((child) => child.emit('close', 0));
+      await Promise.all(reads);
+      // Every read has finished, so the signal must hold nothing: a queue entry that kept its listener
+      // after it started would leave one behind per read.
+      expect(getEventListeners(shared.signal, 'abort')).toHaveLength(0);
+    });
+
     it('removes an aborted queued read so it never spawns or blocks the queue', async () => {
       const children: FakeChild[] = [];
       const spawned: string[][] = [];

@@ -124,8 +124,9 @@ export function askInventoryState(inventory: InventorySnapshot | null, input: As
 
   if (data360NotEnabled(inventory)) return { ...base, phase: 'not-enabled' };
   if (progress?.state === 'running') return { ...base, phase: 'loading' };
-  if (isEmptyOrg(inventory) && pendingFamilies.length === 0) return { ...base, phase: 'empty' };
-  if (pendingFamilies.length > 0 || progress?.state === 'failed' || progress?.state === 'partial') return { ...base, phase: 'partial' };
+  // Nothing here because this user may not read it is not an empty org: say partial, not "no objects".
+  if (isEmptyOrg(inventory) && pendingFamilies.length === 0 && unreadable.length === 0) return { ...base, phase: 'empty' };
+  if (pendingFamilies.length > 0 || unreadable.length > 0 || progress?.state === 'failed' || progress?.state === 'partial') return { ...base, phase: 'partial' };
   return { ...base, phase: 'complete' };
 }
 

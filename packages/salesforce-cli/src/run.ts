@@ -147,6 +147,8 @@ interface QueuedCommand {
   operation: () => Promise<unknown>;
   resolve: (value: never) => void;
   reject: (error: unknown) => void;
+  /** Detach the abort listener once the entry leaves the queue, so a shared signal does not collect one per read. */
+  cleanup?: () => void;
 }
 
 const commandQueue: QueuedCommand[] = [];
@@ -170,12 +172,14 @@ function pumpCommandQueue(): void {
     if (head.shared) {
       if (!canStartShared(head)) return;
       commandQueue.shift();
+      head.cleanup?.();
       runningShared += 1;
       if (head.interactive) runningInteractive += 1;
       void runQueuedCommand(head, true);
     } else {
       if (runningExclusive || runningShared > 0) return;
       commandQueue.shift();
+      head.cleanup?.();
       runningExclusive = true;
       void runQueuedCommand(head, false);
     }
@@ -229,13 +233,17 @@ function enqueueCommand<T>(
     commandQueue.splice(insertionIndex(entry.interactive), 0, entry);
     // A caller that gives up before its turn leaves the queue instead of
     // holding a place (or blocking shared reads behind a queued exclusive).
-    signal?.addEventListener('abort', () => {
-      const index = commandQueue.indexOf(entry);
-      if (index === -1) return;
-      commandQueue.splice(index, 1);
-      reject(cancelledRunError());
-      pumpCommandQueue();
-    }, { once: true });
+    if (signal) {
+      const onAbort = () => {
+        const index = commandQueue.indexOf(entry);
+        if (index === -1) return;
+        commandQueue.splice(index, 1);
+        reject(cancelledRunError());
+        pumpCommandQueue();
+      };
+      entry.cleanup = () => signal.removeEventListener('abort', onAbort);
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
     pumpCommandQueue();
   });
 }

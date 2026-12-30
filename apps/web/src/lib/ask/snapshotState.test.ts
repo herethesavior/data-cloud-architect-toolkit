@@ -56,6 +56,18 @@ describe('askInventoryState', () => {
     expect(askInventoryState(empty, { hasContext: true }).phase).toBe('empty');
   });
 
+  it('does not call an org empty when this user simply cannot read it', () => {
+    const forbidden = (family: string) => ({ family: family as never, status: 'forbidden' as const, endpoint: `/ssot/${family}`, apiVersion: '65.0', message: 'No access', durationMs: 1, itemCount: 0 });
+    const blocked: InventorySnapshot = {
+      ...demoInventory,
+      dlos: [], dmos: [], mappings: [], dataStreams: [], dataTransforms: [], calculatedInsights: [], segments: [], activations: [], relationships: [], progress: undefined,
+      capabilities: ['dlos', 'dmos', 'data-streams', 'data-transforms'].map(forbidden),
+    };
+    const state = askInventoryState(blocked, { hasContext: true });
+    expect(state.phase).toBe('partial');
+    expect(state.unreadable.length).toBeGreaterThan(0);
+  });
+
   it('keeps unreadable families out of "pending": a live read would fail the same way', () => {
     const snapshot = loadingSnapshot(['segments']);
     snapshot.capabilities = [...snapshot.capabilities.filter((capability) => capability.family !== 'segments'),

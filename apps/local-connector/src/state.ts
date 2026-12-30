@@ -47,6 +47,8 @@ export interface LiveLookupState {
   active: Map<string, number>;
   /** API version resolved from the org itself, per alias. */
   versions: Map<string, string>;
+  /** A version lookup already running for an alias, so concurrent callers share one CLI read. */
+  versionFlights: Map<string, Promise<string | null>>;
 }
 
 export interface AppState {
@@ -108,7 +110,7 @@ export function createAppState(config: ConnectorConfig, runner?: ProcessRunner, 
     cacheEpoch: 0,
     discoverySessions: new Map(),
     discoveryByAlias: new Map(),
-    liveLookup: { epoch: 0, cache: new Map(), inFlight: new Map(), active: new Map(), versions: new Map() },
+    liveLookup: { epoch: 0, cache: new Map(), inFlight: new Map(), active: new Map(), versions: new Map(), versionFlights: new Map() },
   };
 }
 

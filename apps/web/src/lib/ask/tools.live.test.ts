@@ -72,6 +72,17 @@ describe('describe_object while the inventory is still loading', () => {
     expect(result.summary).toMatch(/from the org/);
   });
 
+  it('says so when a live read was cut to stay small', async () => {
+    const lookup: LiveLookupFn = async (request) => request.kind === 'dmo'
+      ? response('dmo', DMO_NAME, { item: dmo, truncated: true })
+      : response('mappings-for-dmo', DMO_NAME, { items: dmoMappings });
+    const { context } = contextFor(withoutDmo, lookup);
+    const result = await call('describe_object', { apiName: DMO_NAME }, context);
+    expect(result.data.readWasCut).toMatch(/cut to stay small/);
+    const whole = await call('describe_object', { apiName: DMO_NAME }, contextFor(withoutDmo, async (request) => response(request.kind, DMO_NAME, request.kind === 'dmo' ? { item: dmo } : { items: [] })).context);
+    expect(whole.data.readWasCut).toBeUndefined();
+  });
+
   it('never goes live once the family is fully loaded: a missing name is simply not there', async () => {
     const lookup = vi.fn<LiveLookupFn>();
     const { context } = contextFor(demoInventory, lookup);
@@ -131,7 +142,9 @@ describe('describe_object while the inventory is still loading', () => {
     const absent = contextFor(withoutDmo, async (request) => response(request.kind, DMO_NAME, { status: 'not-found' }));
     const missing = await call('describe_object', { apiName: DMO_NAME }, absent.context);
     expect(missing.isError).toBe(true);
-    expect(missing.data.error).toMatch(/no object with that exact name/);
+    // Not "does not exist": the lookup cannot see every data space, so it says what it did not find.
+    expect(missing.data.error).toMatch(/did not return an object with that name/);
+    expect(missing.data.error).toMatch(/may sit in a data space this lookup does not search/);
 
     const denied = contextFor(withoutDmo, async (request) => response(request.kind, DMO_NAME, { status: 'forbidden', message: 'No access' }));
     const blocked = await call('describe_object', { apiName: DMO_NAME }, denied.context);

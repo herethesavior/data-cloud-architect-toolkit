@@ -361,9 +361,9 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
       } catch (error) {
         if (signal?.aborted) throw new AskError('aborted', 'Stopped.');
         throw error;
-      } finally {
-        signal?.removeEventListener('abort', stopCall);
       }
+      // The listener stays on the question's signal until the question ends: a read that outlived its tool
+      // (it took longer than the tool would wait) is still stopped when the person presses Stop.
       for (const ref of outcome.evidence) evidence.add(ref.toLowerCase());
       corpus += ` ${outcome.content}`;
       trace.push({ id: call.id, name: call.name, input: call.input, summary: outcome.summary, isError: outcome.isError, evidence: outcome.evidence, ...(outcome.live ? { live: true } : {}) });
