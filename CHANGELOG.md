@@ -29,6 +29,11 @@ Ask works while the inventory is still loading, empty or partial, and the interf
 - **Refresh from the Ask box, with the person in control.** Type "refresh DMOs" (or mappings, streams, transforms, segments, everything) and a card shows what will reload, including what reloads with it, and waits for **Refresh now**. The assistant can offer the same card, but only your click runs it. It works before a model is connected.
 - Data streams now keep the outcome of their last run, when they last refreshed, and how they are fed (metadata only, no record counts). Refresh the data streams once to include them in an existing snapshot.
 
+- **Skills.** Written guidance in the open `SKILL.md` format that the assistant can use for a kind of question. Four ship turned off (reviewing an inherited org, documenting a transform, auditing segments and activations, reviewing mapping coverage). Add your own in **Settings > AI assistant > Skills** by choosing a file or folder or pasting text; you read the whole skill and what the checks noticed before it can be turned on, a serious finding needs an explicit "I have read this and trust it", and up to six can be on at once. Start one with the **Skill** pill or `/skill-name`. Answers say which skill guided them. A skill is text only: no script is ever run, it cannot grant a tool, and it cannot make a citation valid. Approval is tied to a checksum, so changed text needs a new approval.
+- **A conversation.** Earlier answers stay on screen under the newest (the last four, in memory only), **New conversation**, **Try again** after a failure that a second try can fix, a note on a too-long conversation, copy or download an answer as Markdown, and next questions worked out from the records the answer looked at.
+- A record read live from the org now shows as a chip marked **live** that opens its page once the inventory has loaded it. Before, it showed as plain text.
+- `npm run eval:ask`: an opt-in evaluation that runs the assistant against your own provider and key and checks the answers with code (19 questions, plus 20 that test when each built-in skill loads). It asks before it spends anything and is never run by tests or CI.
+
 ### Changed
 
 - Toggled-on buttons are filled and carry a check mark, not only a colour; the Change Impact gap count carries an icon and words, and is called **Missing links**.
@@ -42,6 +47,15 @@ Ask works while the inventory is still loading, empty or partial, and the interf
 - The ERD data-type label is wide enough for common types at 12px.
 - A transform's detail no longer waits for the whole inventory to load just to find the API version.
 - Stopping a question now stops its transform read instead of leaving it running.
+- Reconnecting a model no longer swaps a chosen Claude model for the default, or drops a gateway address, or carries another provider's model name over.
+- The model field in Settings can be cleared and retyped, and a model typed there is offered in the picker on Home.
+- A rate limit says how long to wait when the provider says.
+- Loading a skill is not counted as having checked the org: an answer that only loaded one is still marked unverified.
+- The list of live steps no longer reuses a key once it is capped, and the session counter says requests, which is what it counts.
+
+### Security
+
+- The local app is served with a content security policy that lets only its own scripts run (no inline script, no `eval`) and stops anything framing it or changing its base address. This protects a remembered API key from injected script. The packaged-app browser test fails on any violation; it found zod's `new Function` probe, which is now switched off because the browser never parses data with it.
 
 ## [Local 0.3.0 and Bridge 0.5.0] — 2026-12-30
 

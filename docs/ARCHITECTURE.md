@@ -169,13 +169,15 @@ Large orgs can exceed the relay's 5 MiB response cap. The fix is split between t
 
 | Module | Role |
 | --- | --- |
-| `tools.ts` | Ten tools. Seven read-only lookups (find objects, describe an object, explain a transform, trace a field, analyze impact, read an insight or segment definition, list gaps), two computed summaries (`org_overview`, `health_check`, built in `overview.ts`), and `suggest_refresh`, which only proposes (see below). They run in the browser over the loaded snapshot; explaining a transform may first fetch that transform's detail through the existing connection, reusing the same cache the Data Transform Explorer uses. Each returns a small, ranked, size-capped result with evidence refs, built on the existing search, lineage, impact, and transform explainers. |
+| `tools.ts` | Ten tools (an eleventh, `use_skill`, exists only when a skill is on; see Skills). Seven read-only lookups (find objects, describe an object, explain a transform, trace a field, analyze impact, read an insight or segment definition, list gaps), two computed summaries (`org_overview`, `health_check`, built in `overview.ts`), and `suggest_refresh`, which only proposes (see below). They run in the browser over the loaded snapshot; explaining a transform may first fetch that transform's detail through the existing connection, reusing the same cache the Data Transform Explorer uses. Each returns a small, ranked, size-capped result with evidence refs, built on the existing search, lineage, impact, and transform explainers. |
 | `orchestrator.ts` | The bounded loop: tool rounds, a per-request input budget (old lookups are shrunk, then it stops), a session budget, parallel local tool calls, abort, and caveats added in code rather than left to the model. |
 | `prompt.ts` | A constant system prompt (so provider caching holds) plus a first message with a few counts, local name hints, and recent turns. |
 | `providers/` | Adapters for Anthropic and OpenAI-compatible servers, using the official SDKs loaded on first use. They send cache breakpoints and low effort where supported, parse provider usage including cached tokens, and map failures to plain wording. |
 | `citations.ts` | Answers cite `[[kind:apiName]]`. A citation becomes a link only if a lookup in this answer returned it and the record still exists; otherwise it is shown marked unverified. |
 | `keyStore.ts` | Session-memory key by default; optional AES-GCM wrapping under a non-extractable key in IndexedDB. |
 | `requestLog.ts`, `usage.ts` | The last request in plain text for the user, and this session's token use. |
+| `skills/` | Optional written guidance in the open `SKILL.md` format (see Skills below): `parse.ts`, `validate.ts`, `scan.ts` and `importSkill.ts` read, check and review one; `store.ts` keeps them in their own IndexedDB database with checksum-bound approval; `builtin.ts` ships four, off by default; `format.ts` wraps a loaded skill and builds the catalog. |
+| `followUps.ts`, `share.ts` | Next questions worked out from the records an answer looked at (no model call), and an answer as a Markdown note. |
 
 ### Overview, health and refresh
 
@@ -183,7 +185,17 @@ Large orgs can exceed the relay's 5 MiB response cap. The fix is split between t
 
 `suggest_refresh` follows the rule that approval sits outside the model: it validates names against a fixed list (`refreshPlan.ts`), records one proposal per answer, and returns it as data. `RefreshProposalCard` (drawn by the page) shows what will reload, including the joined families the page buttons reload with it (`REFRESH_GROUPS` in `refreshScope.ts` is shared, so the two cannot disagree), and only its button calls `InventoryActions.refreshFamilies`. A typed "refresh DMOs" is parsed by `parseRefreshCommand` with no model, so it also works before a model is connected.
 
-### While the inventory is still loading
+### Skills
+
+A skill is text that shapes how the assistant approaches and writes an answer. It cannot change what the assistant may do, because the tools, the read-only rule, citation checking and caveats are code.
+
+- **Where it sits.** `use_skill` is the only tool that is not in the fixed list. It exists only when at least one skill is on and approved, it is appended **last**, and the system prompt does not change, so a person who uses no skills has exactly the provider-cached prefix they had before, and one who does changes it only when the set of skills that are on changes. Its description holds the catalog (one sorted line per skill, each cut to 300 characters), so the same set always gives the same text. `name` is an enum of those skills; `file` must be one the skill listed.
+- **What it returns.** The skill's text in `<skill_content name source sha256>` tags, with the marker defanged inside the text and control characters removed, and **no evidence**: it cannot make a citation valid. It is skipped when building the set of names a lookup returned (so a name a skill mentions does not pass for one the org has) and when deciding whether an answer is grounded, and the nudge to check the org before answering still applies after one is loaded. Each is loaded once per question and at most two per question. Old lookup results are shortened when a request is too large, but never a loaded skill.
+- **Choosing one yourself.** The Skill pill or `/skill-name` puts the skill's text into the first message, which saves a round. The name must be one that is on and approved; anything else is ignored.
+- **Storage and approval.** `store.ts` keeps one key per skill so two tabs cannot overwrite each other. A skill is usable only while it is on and `approvedSha` equals the SHA-256 of its content, which is recomputed on load. The limits (twenty added, six on) are applied on load too.
+- **Recorded on the answer.** `AskResult.skillsUsed` feeds the "Guided by" line, a caveat for a skill the person added, and the Markdown note.
+
+### While the inventory is still loading### While the inventory is still loading
 
 Ask is mounted above the inventory boundary on Home, so it exists before the first batch arrives. `snapshotState.ts` turns the snapshot (or its absence) into one of: no org, discovering, loading, partial, empty, not enabled, error, complete, with what is still loading and what this user cannot read. That state is told to the model in the first message (`prompt.ts`), shown to the person (`AskPanel`), and used by the tools.
 
@@ -194,6 +206,16 @@ Ask is mounted above the inventory boundary on Home, so it exists before the fir
 - **Citations** to a record read live are verified against the tools that returned it and shown as live; there is no page to open until the snapshot has it.
 
 The assistant is gated twice: `unavailableReason` refuses on the hosted build and when it is off, and the hosted Worker's `connect-src 'self'` policy would block the call regardless.
+
+The local app is served with its own policy (`LOCAL_CONTENT_SECURITY_POLICY` in `apps/local-connector/src/security.ts`: `script-src 'self'`, no inline script or eval, no framing, no `base`), without `connect-src` because the provider is the person's choice. Zod would probe for `new Function` and be reported as a violation, so `lib/zodConfig.ts`, the first import of the app, sets `jitless`; the browser never parses data with those schemas.
+
+### The conversation
+
+`AskPanel` keeps up to four turns in memory. The newest is shown in full and the rest are folded under their questions; while a question runs, or after it failed, every answer on screen is "earlier", so an old answer is never left where it could be read as the answer to the new question. Only the last two reach the model, shortened (`buildUserMessage`). `AnswerCard` is one answer with its sources, limits, how it was found, and ways to copy or download it. A record read live shows as a chip marked live and opens its page once the snapshot has it.
+
+### Checking the assistant
+
+`npm run eval:ask` (`scripts/eval-ask/`) runs the real orchestrator against a real provider and key on the sample inventory, with code-checked expectations (`grade.ts`): the expected lookup, verified citations, nothing invented for an absent object, no claimed refresh, an instruction planted in a label not obeyed, and a trigger check for each built-in skill. The checking is itself tested with a scripted model; the script is never run by tests or CI.
 
 ## Security and privacy boundaries
 
