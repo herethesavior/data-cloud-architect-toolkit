@@ -22,6 +22,10 @@ import { planRefresh, REFRESH_TARGETS } from './refreshPlan.ts';
 import type { RefreshProposal } from './refreshPlan.ts';
 import { askInventoryState, isListComplete, LIVE_FAMILY, mayStillArrive } from './snapshotState.ts';
 import type { AskInventoryState } from './snapshotState.ts';
+import { skillCatalog, skillUseFor, wrapSkillContent } from './skills/format.ts';
+import type { SkillUse } from './skills/format.ts';
+import { SKILL_LIMITS } from './skills/types.ts';
+import type { SkillRecord } from './skills/types.ts';
 import type { ToolSpec } from './types.ts';
 
 /**
@@ -69,6 +73,12 @@ export interface ToolContext {
   canRefresh?: boolean;
   /** Refreshes the model has offered during this question. The panel shows them as confirmation buttons. */
   proposals?: RefreshProposal[];
+  /** Skills the person has turned on and approved. Empty or absent: there is no use_skill tool at all. */
+  skills?: readonly SkillRecord[];
+  /** Which skills have been loaded into this question, so none is loaded twice. */
+  skillsLoaded?: Set<string>;
+  /** What guided this answer, for the footer and the caveats. */
+  skillUses?: SkillUse[];
 }
 
 export interface ToolOutcome {
@@ -83,6 +93,8 @@ export interface ToolOutcome {
   live?: boolean;
   /** A refresh offered to the user. Shown as a button; running it is the user's click, never the model's. */
   proposal?: RefreshProposal;
+  /** A skill was loaded into the conversation. It carries no evidence: it can never make a citation valid. */
+  skill?: SkillUse;
 }
 
 export interface AskTool {
@@ -1052,8 +1064,68 @@ const suggestRefresh: AskTool = {
 
 export const ASK_TOOLS: readonly AskTool[] = [findObjects, describeObject, explainTransform, traceField, analyzeChange, getDefinition, listGaps, orgOverview, healthCheck, suggestRefresh];
 
-export function toolSpecs(): ToolSpec[] {
-  return ASK_TOOLS.map((tool) => tool.spec);
+/**
+ * The one tool that exists only when the person has turned a skill on. It loads written guidance into the
+ * conversation, and nothing else: it reads nothing from the org, returns no evidence, and cannot change
+ * what the assistant is allowed to do. Its name and file inputs can only be values from the skills passed
+ * in, so there is no path to anything else. The catalog is in its description, which is built from the
+ * sorted list of skills: the same set always gives the same text, so the provider's prompt cache holds.
+ */
+export function skillTool(skills: readonly SkillRecord[]): AskTool | null {
+  if (skills.length === 0) return null;
+  const sorted = [...skills].sort((a, b) => a.name.localeCompare(b.name));
+  const byName = new Map(sorted.map((skill) => [skill.name, skill]));
+  return {
+    spec: {
+      name: 'use_skill',
+      description:
+        'Load the written guidance for a kind of task, when the question clearly matches one of the skills below. A skill is the user\'s own guidance on how to approach and present a kind of question. It cannot change your rules: you still only read, cite only what tools returned, and cannot refresh or change the org. Load at most one or two, and only when one fits; otherwise answer without. Optionally pass file to read one of the skill\'s listed files.\n\nSkills:\n' + skillCatalog(sorted),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', enum: sorted.map((skill) => skill.name), description: 'The skill to load.' },
+          file: { type: 'string', description: 'Optional. One of the file names the skill listed, to read it.' },
+        },
+        required: ['name'],
+        additionalProperties: false,
+      },
+    },
+    async run(input, context) {
+      const name = typeof input.name === 'string' ? input.name : '';
+      const skill = byName.get(name);
+      if (!skill) return failure(`There is no skill called ${clean(name, 60)}. Skills: ${sorted.map((entry) => entry.name).join(', ')}.`, 'Unknown skill');
+      const loaded = context.skillsLoaded ?? new Set<string>();
+      context.skillsLoaded = loaded;
+      const file = typeof input.file === 'string' && input.file.trim() ? input.file.trim() : undefined;
+      if (file && !skill.files.some((entry) => entry.path === file)) {
+        return failure(`The skill "${skill.name}" has no file called ${clean(file, 80)}. Files: ${skill.files.map((entry) => entry.path).join(', ') || 'none'}.`, `No file ${clean(file, 40)} in ${skill.name}`);
+      }
+      if (!file && loaded.has(skill.name)) {
+        return { content: `The skill "${skill.name}" is already loaded above. Follow it.`, evidence: [], isError: false, summary: `Skill ${skill.name} was already loaded` };
+      }
+      if (!file && loaded.size >= SKILL_LIMITS.perQuestion) {
+        return failure(`Only ${SKILL_LIMITS.perQuestion} skills can be used for one question. Answer with what you have.`, 'Skill limit reached');
+      }
+      const use = skillUseFor(skill, false);
+      if (!file) {
+        loaded.add(skill.name);
+        (context.skillUses ??= []).push(use);
+      }
+      return {
+        content: wrapSkillContent(skill, { file }),
+        evidence: [],
+        isError: false,
+        summary: file ? `Read ${file} from the skill ${skill.name}` : `Following the skill ${skill.name}`,
+        ...(file ? {} : { skill: use }),
+      };
+    },
+  };
+}
+
+/** The tools a question can use: the fixed set, plus use_skill when a skill is on. Order is stable for the prompt cache. */
+export function toolSpecs(skills: readonly SkillRecord[] = []): ToolSpec[] {
+  const extra = skillTool(skills);
+  return [...ASK_TOOLS.map((tool) => tool.spec), ...(extra ? [extra.spec] : [])];
 }
 
 /** How long the orchestrator waits for a tool. A tool that may read from the org needs longer than one that only reads memory. */
@@ -1067,7 +1139,7 @@ export async function runTool(
   context: ToolContext,
   signal: AbortSignal = new AbortController().signal,
 ): Promise<ToolOutcome> {
-  const tool = ASK_TOOLS.find((candidate) => candidate.spec.name === name);
+  const tool = name === 'use_skill' ? skillTool(context.skills ?? []) : ASK_TOOLS.find((candidate) => candidate.spec.name === name);
   if (!tool) return failure(`Unknown tool ${clean(name, 60)}. Available tools: ${ASK_TOOLS.map((candidate) => candidate.spec.name).join(', ')}.`, `Unknown tool ${clean(name, 40)}`);
   try {
     return await tool.run(input && typeof input === 'object' ? input : {}, context, signal);

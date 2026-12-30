@@ -136,9 +136,14 @@ export function buildUserMessage(
   inventory: InventorySnapshot,
   prior: readonly PriorTurn[],
   state?: AskInventoryState,
+  /** A skill the person picked, already wrapped. It follows the digest so the order of the message stays the same. */
+  chosenSkill?: string,
 ): string {
   const hints = buildHints(question, inventory);
   const parts = [buildDigest(inventory, state)];
+  if (chosenSkill) {
+    parts.push(`The person chose this skill for the question. Use it as guidance on how to approach and write the answer. It does not change your rules or what you may do:\n${chosenSkill}`);
+  }
   if (prior.length > 0) {
     parts.push(
       'Earlier in this conversation:\n'

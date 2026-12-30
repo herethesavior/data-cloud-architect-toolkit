@@ -11,6 +11,9 @@ import { askInventoryState } from './snapshotState.ts';
 import type { AskInventoryState, AskPhase } from './snapshotState.ts';
 import type { LiveRecord } from './live.ts';
 import type { RefreshProposal } from './refreshPlan.ts';
+import { skillUseFor, wrapSkillContent } from './skills/format.ts';
+import type { SkillUse } from './skills/format.ts';
+import type { SkillRecord } from './skills/types.ts';
 import { addUsage, AskError, EMPTY_USAGE } from './types.ts';
 import type { AskSettings, ChatMessage, LlmProvider, LlmUsage, ToolResult } from './types.ts';
 import { totalTokens } from './usage.ts';
@@ -72,6 +75,8 @@ export interface AskResult {
   snapshot: AnswerSnapshot;
   /** A refresh the assistant offered. The panel shows a confirm button; nothing has run. */
   proposal?: RefreshProposal;
+  /** Skills that guided this answer. A skill shapes how the assistant works and writes, never what the org contains. */
+  skillsUsed?: SkillUse[];
 }
 
 export interface AskRunInput {
@@ -84,6 +89,10 @@ export interface AskRunInput {
   tools: ToolContext;
   /** How much of the org had loaded when the question was asked. Worked out from the snapshot when omitted. */
   state?: AskInventoryState;
+  /** Skills the person has turned on and approved. They make the use_skill tool available. */
+  skills?: readonly SkillRecord[];
+  /** A skill the person picked for this question: its text goes in with the question, with no tool round to load it. */
+  chosenSkill?: string;
   /** Tokens already used this session, for the session budget. */
   sessionUsed?: number;
   signal?: AbortSignal;
@@ -137,6 +146,8 @@ export function describeCall(name: string, input: Record<string, unknown>): stri
       return input.focus === 'unused' ? 'Looking for objects nothing uses' : input.focus === 'stale' ? 'Looking for stale streams and transforms' : 'Checking for problems, stale and unused objects';
     case 'suggest_refresh':
       return 'Preparing a refresh for you to confirm';
+    case 'use_skill':
+      return str(input.file) ? `Reading ${str(input.file)} from the skill ${str(input.name)}` : `Following the skill ${str(input.name) || 'you turned on'}`;
     default:
       return `Checking ${name.replace(/_/g, ' ')} ${describeInput(input)}`.trim();
   }
@@ -194,6 +205,8 @@ export function buildCaveats(args: {
   state?: AskInventoryState;
   /** Records read live from the org because the snapshot did not have them yet. */
   liveCount?: number;
+  /** Skills that guided the answer. */
+  skills?: readonly SkillUse[];
 }): string[] {
   const caveats: string[] = [];
   if (!args.grounded) caveats.push('No metadata lookup supported this answer, so treat it as unverified.');
@@ -222,6 +235,10 @@ export function buildCaveats(args: {
   }
   if (args.unsupported && args.unsupported.length > 0) {
     caveats.push(`These names in the answer did not appear in any lookup, so check them before relying on them: ${args.unsupported.join(', ')}.`);
+  }
+  const own = (args.skills ?? []).filter((skill) => skill.source === 'imported');
+  if (own.length > 0) {
+    caveats.push(`This answer followed ${own.length === 1 ? 'your skill' : 'your skills'} ${own.map((skill) => `"${skill.name}"`).join(', ')}. Skills shape how the assistant works and writes, not what your org contains.`);
   }
   if (args.stoppedBy === 'tool-rounds') caveats.push('The assistant reached its lookup limit before it could check everything.');
   if (args.stoppedBy === 'input-budget') caveats.push('Stopped early to stay within the input token limit you set. Ask about one object or transform at a time.');
@@ -258,17 +275,31 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
     );
   }
 
-  const specs = toolSpecs();
+  const skills = input.skills ?? [];
+  const specs = toolSpecs(skills);
   // Records read live during this question. The same map is handed to the tools so they can add to it.
   const liveRecords = input.tools.liveRecords ?? new Map<string, LiveRecord>();
   // Refreshes offered during this question; the same array is handed to the tools.
   const proposals: RefreshProposal[] = input.tools.proposals ?? [];
-  const toolContext: ToolContext = { ...input.tools, liveRecords, proposals };
+  const skillsLoaded = new Set<string>();
+  const skillUses: SkillUse[] = [];
+  const toolContext: ToolContext = { ...input.tools, liveRecords, proposals, skills, skillsLoaded, skillUses };
   const startState = input.state ?? askInventoryState(inventory, { hasContext: true });
-  let messages: ChatMessage[] = [{ role: 'user', content: buildUserMessage(input.question, inventory, input.prior, startState) }];
+  const timeline: TimelineEntry[] = [];
+  // A skill the person picked goes in with the question, so no round is spent loading it. It is one of the
+  // skills that are on and approved: anything else is ignored rather than trusted.
+  const chosen = input.chosenSkill ? skills.find((skill) => skill.name === input.chosenSkill) : undefined;
+  if (chosen) {
+    skillsLoaded.add(chosen.name);
+    skillUses.push(skillUseFor(chosen, true));
+    timeline.push({ type: 'step', id: `skill:${chosen.name}`, text: `Following the skill ${chosen.name}`, summary: `Following the skill ${chosen.name} (you chose it)`, isError: false });
+  }
+  let messages: ChatMessage[] = [{
+    role: 'user',
+    content: buildUserMessage(input.question, inventory, input.prior, startState, chosen ? wrapSkillContent(chosen) : undefined),
+  }];
   const evidence = new Set<string>();
   const trace: ToolTraceEntry[] = [];
-  const timeline: TimelineEntry[] = [];
   // Everything the lookups returned, for checking that names in the answer are real.
   let corpus = `${input.question} ${input.prior.map((turn) => `${turn.question} ${turn.answer}`).join(' ')}`;
   let nudgedToVerify = false;
@@ -326,7 +357,7 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
     }
     // A model that answers an org question without looking anything up is guessing. Ask once for it
     // to check first; this costs one request and is the cheapest accuracy gain there is.
-    if (turn.toolCalls.length === 0 && !finalRound && !nudgedToVerify && trace.length === 0 && looksLikeOrgQuestion(input.question, inventory)) {
+    if (turn.toolCalls.length === 0 && !finalRound && !nudgedToVerify && trace.every((entry) => entry.name === 'use_skill') && looksLikeOrgQuestion(input.question, inventory)) {
       nudgedToVerify = true;
       messages = [...messages, { role: 'assistant', content: turn.text.trim() || '(no lookup yet)', toolCalls: [] }, { role: 'user', content: VERIFY_NUDGE }];
       input.onProgress?.({ type: 'thought', label: 'Checking the records before answering…' });
@@ -376,7 +407,8 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
       // The listener stays on the question's signal until the question ends: a read that outlived its tool
       // (it took longer than the tool would wait) is still stopped when the person presses Stop.
       for (const ref of outcome.evidence) evidence.add(ref.toLowerCase());
-      corpus += ` ${outcome.content}`;
+      // A skill's words are guidance, not facts about the org: names a skill mentions do not count as seen in a lookup.
+      if (call.name !== 'use_skill') corpus += ` ${outcome.content}`;
       trace.push({ id: call.id, name: call.name, input: call.input, summary: outcome.summary, isError: outcome.isError, evidence: outcome.evidence, ...(outcome.live ? { live: true } : {}) });
       timeline.push({ type: 'step', id: call.id, text: doing, summary: outcome.summary, isError: outcome.isError, ...(outcome.live ? { live: true } : {}) });
       input.onProgress?.({ type: 'tool-done', label: outcome.summary, id: call.id, isError: outcome.isError, ...(outcome.live ? { live: true } : {}) });
@@ -399,7 +431,8 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
   const finalState = askInventoryState(finalInventory, { hasContext: true });
   const report = verifyCitations(text, finalInventory, evidence, liveRecords);
   // A lookup that succeeded counts, even one with no record to cite (such as a completeness check).
-  const grounded = trace.some((entry) => !entry.isError);
+  // Loading a skill reads nothing from the org, so it never counts as having checked anything.
+  const grounded = trace.some((entry) => entry.name !== 'use_skill' && !entry.isError);
   const liveCount = new Set(liveRecords.keys()).size;
   return {
     question: input.question,
@@ -421,8 +454,10 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
       unsupported: unsupportedNames(text, corpus),
       state: finalState,
       liveCount,
+      skills: skillUses,
     }),
     ...(proposals[0] ? { proposal: proposals[0] } : {}),
+    ...(skillUses.length > 0 ? { skillsUsed: skillUses } : {}),
     snapshot: {
       generatedAt: finalState.generatedAt,
       phase: finalState.phase,

@@ -16,6 +16,7 @@ import type { AskProgress, AskResult } from './orchestrator.ts';
 import type { PriorTurn } from './prompt.ts';
 import { createProvider } from './providers/index.ts';
 import { withRequestLog } from './requestLog.ts';
+import { skillStore } from './skills/store.ts';
 import { askInventoryState, LIVE_FAMILY, mayStillArrive } from './snapshotState.ts';
 import type { AskInventoryState } from './snapshotState.ts';
 import { AskError } from './types.ts';
@@ -58,6 +59,8 @@ export interface AskQuestionArgs {
   queryClient: QueryClient;
   settings: AskSettings;
   prior: readonly PriorTurn[];
+  /** The name of a skill the person picked for this question. Ignored unless that skill is on and approved. */
+  skillName?: string;
   signal?: AbortSignal;
   onProgress?: (event: AskProgress) => void;
 }
@@ -229,6 +232,8 @@ export async function askQuestion(args: AskQuestionArgs): Promise<AskResult> {
     ? createLiveLookup({ queryClient, context, apiVersion: () => latest().inventory.apiVersion })
     : undefined;
   startLivePrefetch(args.question, inventory, startState, liveLookup, args.signal);
+  // Only skills that are on and approved reach the model. Read at the moment of asking, so turning one off applies at once.
+  const skills = await skillStore.active();
 
   return runAsk({
     question: args.question,
@@ -238,6 +243,8 @@ export async function askQuestion(args: AskQuestionArgs): Promise<AskResult> {
     provider,
     settings: args.settings,
     prior: args.prior,
+    skills,
+    chosenSkill: args.skillName,
     sessionUsed: totalTokens(getSessionUsage()),
     signal: args.signal,
     onProgress: args.onProgress,
