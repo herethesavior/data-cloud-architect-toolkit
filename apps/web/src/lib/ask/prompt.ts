@@ -4,6 +4,7 @@ import type { CommandResult, CommandResultKind } from '../commandSearch.ts';
 import { clean } from './tools.ts';
 import { formatRef, resolveRef } from './citations.ts';
 import type { CitableKind } from './citations.ts';
+import type { AskInventoryState } from './snapshotState.ts';
 
 /**
  * The system prompt is a constant on purpose. Providers cache the prompt
@@ -18,7 +19,7 @@ Rules
 1. Ground every claim in tool results from this conversation. If the tools do not show it, say "That is not in this snapshot" and name what is missing. Never fill gaps with what a Data Cloud org "usually" contains.
 2. Call tools before answering anything about this org. Start with find_objects to turn the user's words into exact API names, then use the most specific tool: explain_transform for how something is built, trace_field for where a field comes from or what uses it, analyze_impact for what a change affects, get_definition for a KPI or audience rule. Names can be API names or labels. If a tool says "Did you mean", retry with that name. For one output field of a transform, pass field to explain_transform. To list what exists, call find_objects with type and no query.
 3. Before each batch of lookups, write one short sentence saying what you will check and why. The user reads it as your thinking.
-4. Verify, do not assume. If a result is partial, shortened, or lacks the exact detail asked for (a filter value, a join key, a formula, a field), call another tool for it. Several lookups are fine. Prefer one precise lookup over a broad one: explain_transform with field, describe_object with fieldQuery, trace_field.
+4. The first message says how much of the org has loaded. While a type of record is still loading, a name that is missing may simply not have arrived: never say it does not exist, say it has not loaded yet. An exact API name can still be read from the org directly with describe_object, get_definition or explain_transform; say when a record was read live. Verify, do not assume. If a result is partial, shortened, or lacks the exact detail asked for (a filter value, a join key, a formula, a field), call another tool for it. Several lookups are fine. Prefer one precise lookup over a broad one: explain_transform with field, describe_object with fieldQuery, trace_field.
 5. Cite with [[kind:apiName]] using a ref a tool returned, for example [[dmo:Account_DMO__dlm]]. Cite the records your statement rests on. Never cite a ref no tool returned.
 6. Be honest about certainty: links "named in metadata" are facts; links "derived by DCAT" are worked out and must be described as derived.
 7. Write for a business reader: plain words first, API names second. Quote filter conditions, join keys, formulas, and numbers exactly as the tools returned them. Give the direct answer first, then the supporting detail in whichever form is easiest to read: a short list for steps, a table with a header row to compare things or list fields, a fenced code block for SQL, formulas, or an ASCII diagram, or "A -> B -> C" alone on a line for a data flow. A short ## heading is fine for a long answer. No HTML.
@@ -39,20 +40,47 @@ const COUNTED: { label: string; count: (inventory: InventorySnapshot) => number 
   { label: 'activations', count: (inventory) => (inventory.activations ?? []).length },
 ];
 
+/** What the model should know about how much it can see, in one line. Null when the snapshot is simply complete. */
+function loadingLine(state: AskInventoryState): string | null {
+  switch (state.phase) {
+    case 'discovering':
+      return 'No snapshot has arrived yet: the inventory has only just started to load, so nothing can be searched. Only an exact API name can be looked up, by reading it from the org directly.';
+    case 'loading': {
+      const progress = state.totalFamilies > 0 ? ` ${state.doneFamilies} of ${state.totalFamilies} types of metadata are in` : ' Part of the metadata is in';
+      const pending = state.pending.length > 0 ? ` (still loading: ${state.pending.slice(0, 6).join(', ')})` : '';
+      return `Inventory still loading:${progress}${pending}. A missing name may not have arrived yet; an exact API name can be read from the org directly.`;
+    }
+    case 'empty':
+      return 'This org has no Data 360 objects in the snapshot.';
+    case 'not-enabled':
+      return 'Data 360 is not enabled for this org or user, so there is no metadata to read.';
+    default:
+      return null;
+  }
+}
+
 /** A few lines about the snapshot: enough to orient the model, never the objects themselves. */
-export function buildDigest(inventory: InventorySnapshot): string {
-  const mode = inventory.org.alias ? clean(inventory.org.alias, 60) : 'org';
+export function buildDigest(inventory: InventorySnapshot, state?: AskInventoryState): string {
+  const alias = inventory.org.alias ? clean(inventory.org.alias, 60) : 'org';
   const counts = COUNTED.map((entry) => `${entry.count(inventory)} ${entry.label}`).join(', ');
   const spaces = inventory.dataSpaces.slice(0, 8).map((space) => clean(space.apiName, 40)).join(', ');
+  const unreadable = new Set((state?.unreadable ?? []).map((entry) => entry.family as string));
+  // With a state, the unreadable families get their own line instead of being lumped in as "not loaded".
   const incomplete = inventory.capabilities
-    .filter((capability) => capability.status !== 'available')
+    .filter((capability) => capability.status !== 'available' && !unreadable.has(capability.family))
     .slice(0, 6)
     .map((capability) => `${capability.family} (${capability.status})`);
+  const blocked = (state?.unreadable ?? []).slice(0, 6).map((entry) => `${entry.label} (${entry.status})`);
+  const hasSnapshot = state?.phase !== 'discovering';
   return [
-    `Org: ${mode}. Snapshot generated ${inventory.generatedAt}. API ${inventory.apiVersion}.`,
-    `Contains: ${counts}.`,
+    hasSnapshot
+      ? `Org: ${alias}. Snapshot generated ${inventory.generatedAt}. API ${inventory.apiVersion}.`
+      : `Org: ${alias}.`,
+    hasSnapshot ? `Contains: ${counts}.` : null,
     spaces ? `Data spaces: ${spaces}.` : null,
-    incomplete.length > 0 ? `Not fully loaded: ${incomplete.join(', ')}.` : null,
+    state ? loadingLine(state) : null,
+    incomplete.length > 0 && state?.phase !== 'loading' ? `Not fully loaded: ${incomplete.join(', ')}.` : null,
+    blocked.length > 0 ? `Not readable by this user: ${blocked.join(', ')}.` : null,
   ].filter(Boolean).join('\n');
 }
 
@@ -103,9 +131,14 @@ export interface PriorTurn {
 }
 
 /** The first user message: orientation, local hints, recent conversation, then the question. */
-export function buildUserMessage(question: string, inventory: InventorySnapshot, prior: readonly PriorTurn[]): string {
+export function buildUserMessage(
+  question: string,
+  inventory: InventorySnapshot,
+  prior: readonly PriorTurn[],
+  state?: AskInventoryState,
+): string {
   const hints = buildHints(question, inventory);
-  const parts = [buildDigest(inventory)];
+  const parts = [buildDigest(inventory, state)];
   if (prior.length > 0) {
     parts.push(
       'Earlier in this conversation:\n'

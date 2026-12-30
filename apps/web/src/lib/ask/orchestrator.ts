@@ -5,8 +5,11 @@ import { SYSTEM_PROMPT, buildHints, buildUserMessage } from './prompt.ts';
 import type { PriorTurn } from './prompt.ts';
 import { compressToolResults, estimateRequest } from './tokens.ts';
 import { effectiveLimits } from './settings.ts';
-import { runTool, toolSpecs } from './tools.ts';
+import { runTool, toolSpecs, toolTimeoutMs } from './tools.ts';
 import type { ToolContext } from './tools.ts';
+import { askInventoryState } from './snapshotState.ts';
+import type { AskInventoryState, AskPhase } from './snapshotState.ts';
+import type { LiveRecord } from './live.ts';
 import { addUsage, AskError, EMPTY_USAGE } from './types.ts';
 import type { AskSettings, ChatMessage, LlmProvider, LlmUsage, ToolResult } from './types.ts';
 import { totalTokens } from './usage.ts';
@@ -18,12 +21,14 @@ export interface AskProgress {
   /** Ties a 'tool-done' to its 'tool', since lookups in one step run side by side. */
   id?: string;
   isError?: boolean;
+  /** On 'tool-done': the result was read from the org rather than from the snapshot. */
+  live?: boolean;
 }
 
 /** What happened, in order: the model's own notes and each lookup. Shown live and kept with the answer. */
 export type TimelineEntry =
   | { type: 'thought'; text: string }
-  | { type: 'step'; id: string; text: string; summary: string; isError: boolean };
+  | { type: 'step'; id: string; text: string; summary: string; isError: boolean; live?: boolean };
 
 export interface ToolTraceEntry {
   id: string;
@@ -32,6 +37,18 @@ export interface ToolTraceEntry {
   summary: string;
   isError: boolean;
   evidence: string[];
+  /** Read from the org itself, not from the snapshot. */
+  live?: boolean;
+}
+
+/** What the answer could see: the freshest snapshot a lookup read, and how much of it had arrived. */
+export interface AnswerSnapshot {
+  generatedAt: string | null;
+  phase: AskPhase;
+  doneFamilies: number;
+  totalFamilies: number;
+  /** Records read live from the org because the snapshot had not loaded them yet. */
+  liveCount: number;
 }
 
 export type StoppedBy = 'tool-rounds' | 'input-budget' | 'session-budget' | 'output-limit' | 'refusal' | null;
@@ -51,6 +68,7 @@ export interface AskResult {
   grounded: boolean;
   /** Plain-language limits, added by DCAT in code rather than left to the model. */
   caveats: string[];
+  snapshot: AnswerSnapshot;
 }
 
 export interface AskRunInput {
@@ -61,6 +79,8 @@ export interface AskRunInput {
   settings: AskSettings;
   prior: readonly PriorTurn[];
   tools: ToolContext;
+  /** How much of the org had loaded when the question was asked. Worked out from the snapshot when omitted. */
+  state?: AskInventoryState;
   /** Tokens already used this session, for the session budget. */
   sessionUsed?: number;
   signal?: AbortSignal;
@@ -73,10 +93,14 @@ const FINAL_NUDGE = 'You have used all your lookups. Answer now using only the e
 const VERIFY_NUDGE = 'Do not answer from memory. This is about one org: use the tools to read the exact records first, then answer from what they return.';
 const MAX_THOUGHT_CHARS = 280;
 
-function timeoutAfter<T>(promise: Promise<T>, ms: number, onTimeout: T): Promise<T> {
+function timeoutAfter<T>(promise: Promise<T>, ms: number, onTimeout: T, onExpire?: () => void): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(onTimeout), ms);
+    timer = setTimeout(() => {
+      // Tell the work to stop, so a lookup that ran out of time does not keep a CLI process busy.
+      onExpire?.();
+      resolve(onTimeout);
+    }, ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -132,6 +156,17 @@ export function unsupportedNames(answer: string, corpus: string): string[] {
   return [...found.values()].slice(0, 5);
 }
 
+/** Metadata families the tools a question used actually read, for the "this org will not let you read X" note. */
+function familiesTouched(trace: readonly ToolTraceEntry[]): Set<string> {
+  const touched = new Set<string>();
+  for (const entry of trace) {
+    if (entry.name === 'describe_object') ['dlos', 'dmos', 'mappings'].forEach((family) => touched.add(family));
+    else if (entry.name === 'explain_transform') touched.add('data-transforms');
+    else if (entry.name === 'get_definition') touched.add(entry.input.kind === 'segment' ? 'segments' : 'calculated-insights');
+  }
+  return touched;
+}
+
 function incompleteFamilies(inventory: InventorySnapshot): string[] {
   return inventory.capabilities
     .filter((capability) => capability.status === 'partial' || capability.status === 'error')
@@ -146,18 +181,35 @@ export function buildCaveats(args: {
   rejected: number;
   stoppedBy: StoppedBy;
   unsupported?: string[];
+  /** What the snapshot looked like at the end of the answer. Omitted when unknown. */
+  state?: AskInventoryState;
+  /** Records read live from the org because the snapshot did not have them yet. */
+  liveCount?: number;
 }): string[] {
   const caveats: string[] = [];
   if (!args.grounded) caveats.push('No metadata lookup supported this answer, so treat it as unverified.');
   if (args.mode === 'demo') caveats.push('This answer is about the sample inventory, not a live org.');
+  const loading = args.state && (args.state.phase === 'loading' || args.state.phase === 'discovering');
+  if (loading && args.state) {
+    const progress = args.state.totalFamilies > 0 ? ` (${args.state.doneFamilies} of ${args.state.totalFamilies} types of metadata)` : '';
+    caveats.push(`The inventory was still loading${progress}, so this answer may miss records that had not arrived yet.`);
+  }
+  if (args.liveCount && args.liveCount > 0) {
+    caveats.push(`${args.liveCount} record${args.liveCount === 1 ? ' was' : 's were'} read directly from the org because the snapshot had not loaded ${args.liveCount === 1 ? 'it' : 'them'} yet.`);
+  }
   const incomplete = incompleteFamilies(args.inventory);
-  if (incomplete.length > 0) {
+  if (!loading && incomplete.length > 0) {
     caveats.push(`Some metadata is incomplete (${incomplete.slice(0, 4).join(', ')}), so this answer may be missing detail.`);
+  }
+  const touched = familiesTouched(args.trace);
+  const blocked = (args.state?.unreadable ?? []).filter((entry) => touched.has(entry.family));
+  if (blocked.length > 0) {
+    caveats.push(`This org does not let you read ${blocked.slice(0, 3).map((entry) => `${entry.label} (${entry.status})`).join(', ')}, so this answer cannot include them.`);
   }
   const failed = args.trace.filter((entry) => entry.isError).length;
   if (failed > 0) caveats.push(`${failed} lookup${failed === 1 ? '' : 's'} could not be completed, so the answer may be incomplete.`);
   if (args.rejected > 0) {
-    caveats.push(`${args.rejected} reference${args.rejected === 1 ? '' : 's'} could not be verified against the snapshot and ${args.rejected === 1 ? 'is' : 'are'} marked unverified.`);
+    caveats.push(`${args.rejected} reference${args.rejected === 1 ? '' : 's'} could not be verified against ${args.liveCount ? 'the snapshot or a live read' : 'the snapshot'} and ${args.rejected === 1 ? 'is' : 'are'} marked unverified.`);
   }
   if (args.unsupported && args.unsupported.length > 0) {
     caveats.push(`These names in the answer did not appear in any lookup, so check them before relying on them: ${args.unsupported.join(', ')}.`);
@@ -172,6 +224,8 @@ export function buildCaveats(args: {
 
 /** A question that names a known record, or uses the words people use about a Data 360 model. */
 function looksLikeOrgQuestion(question: string, inventory: InventorySnapshot): boolean {
+  // An exact API name is an org question even before the snapshot can resolve it.
+  if (/\b[A-Za-z][A-Za-z0-9_]*__(?:dlm|dll|cio)\b/.test(question)) return true;
   if (buildHints(question, inventory, 1).length > 0) return true;
   return /\b(transform|field|segment|audience|insight|kpi|mapping|stream|dlo|dmo|lineage|impact|filter|join|calculated|calculate|source|depends?|breaks?)\b/i.test(question);
 }
@@ -196,7 +250,11 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
   }
 
   const specs = toolSpecs();
-  let messages: ChatMessage[] = [{ role: 'user', content: buildUserMessage(input.question, inventory, input.prior) }];
+  // Records read live during this question. The same map is handed to the tools so they can add to it.
+  const liveRecords = input.tools.liveRecords ?? new Map<string, LiveRecord>();
+  const toolContext: ToolContext = { ...input.tools, liveRecords };
+  const startState = input.state ?? askInventoryState(inventory, { hasContext: true });
+  let messages: ChatMessage[] = [{ role: 'user', content: buildUserMessage(input.question, inventory, input.prior, startState) }];
   const evidence = new Set<string>();
   const trace: ToolTraceEntry[] = [];
   const timeline: TimelineEntry[] = [];
@@ -287,16 +345,30 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
       }
       const doing = describeCall(call.name, call.input);
       input.onProgress?.({ type: 'tool', label: doing, id: call.id });
-      const outcome = await timeoutAfter(
-        runTool(call.name, call.input, input.tools),
-        TOOL_TIMEOUT_MS,
-        { content: JSON.stringify({ error: 'The lookup timed out.' }), evidence: [], isError: true, summary: `${call.name} timed out` },
-      );
+      // Each lookup has its own signal: it stops when the question is stopped and also when it runs out of time.
+      const callController = new AbortController();
+      const stopCall = () => callController.abort();
+      if (signal?.aborted) stopCall();
+      else signal?.addEventListener('abort', stopCall, { once: true });
+      let outcome;
+      try {
+        outcome = await timeoutAfter(
+          runTool(call.name, call.input, toolContext, callController.signal),
+          toolTimeoutMs(call.name, TOOL_TIMEOUT_MS),
+          { content: JSON.stringify({ error: 'The lookup timed out.' }), evidence: [], isError: true, summary: `${call.name} timed out` },
+          stopCall,
+        );
+      } catch (error) {
+        if (signal?.aborted) throw new AskError('aborted', 'Stopped.');
+        throw error;
+      } finally {
+        signal?.removeEventListener('abort', stopCall);
+      }
       for (const ref of outcome.evidence) evidence.add(ref.toLowerCase());
       corpus += ` ${outcome.content}`;
-      trace.push({ id: call.id, name: call.name, input: call.input, summary: outcome.summary, isError: outcome.isError, evidence: outcome.evidence });
-      timeline.push({ type: 'step', id: call.id, text: doing, summary: outcome.summary, isError: outcome.isError });
-      input.onProgress?.({ type: 'tool-done', label: outcome.summary, id: call.id, isError: outcome.isError });
+      trace.push({ id: call.id, name: call.name, input: call.input, summary: outcome.summary, isError: outcome.isError, evidence: outcome.evidence, ...(outcome.live ? { live: true } : {}) });
+      timeline.push({ type: 'step', id: call.id, text: doing, summary: outcome.summary, isError: outcome.isError, ...(outcome.live ? { live: true } : {}) });
+      input.onProgress?.({ type: 'tool-done', label: outcome.summary, id: call.id, isError: outcome.isError, ...(outcome.live ? { live: true } : {}) });
       return { callId: call.id, name: call.name, content: outcome.content, isError: outcome.isError };
     }));
     // A provider needs a result for every call it made, including ones we skipped.
@@ -310,9 +382,14 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
     || (stoppedBy === 'session-budget'
       ? 'I stopped because this session reached the token budget you set. Raise it in Settings to keep going.'
       : 'I could not finish an answer within the limits you set. Try asking about one object or transform at a time.');
-  const report = verifyCitations(text, inventory, evidence);
+  // Loading keeps adding records while a question is answered. Check the answer against the freshest
+  // snapshot, so a record that arrived mid-answer is not reported as unverifiable.
+  const finalInventory = input.tools.latest?.().inventory ?? inventory;
+  const finalState = askInventoryState(finalInventory, { hasContext: true });
+  const report = verifyCitations(text, finalInventory, evidence, liveRecords);
   // A lookup that succeeded counts, even one with no record to cite (such as a completeness check).
   const grounded = trace.some((entry) => !entry.isError);
+  const liveCount = new Set(liveRecords.keys()).size;
   return {
     question: input.question,
     answer: text,
@@ -323,7 +400,24 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
     calls,
     stoppedBy,
     grounded,
-    caveats: buildCaveats({ mode: input.mode, inventory, trace, grounded, rejected: report.rejected.length, stoppedBy, unsupported: unsupportedNames(text, corpus) }),
+    caveats: buildCaveats({
+      mode: input.mode,
+      inventory: finalInventory,
+      trace,
+      grounded,
+      rejected: report.rejected.length,
+      stoppedBy,
+      unsupported: unsupportedNames(text, corpus),
+      state: finalState,
+      liveCount,
+    }),
+    snapshot: {
+      generatedAt: finalState.generatedAt,
+      phase: finalState.phase,
+      doneFamilies: finalState.doneFamilies,
+      totalFamilies: finalState.totalFamilies,
+      liveCount,
+    },
   };
 }
 

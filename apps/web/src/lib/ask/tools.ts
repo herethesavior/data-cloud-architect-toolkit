@@ -1,4 +1,5 @@
-import type { DataTransform, InventorySnapshot, TransformExplanation } from '@dcat/core';
+import { isValidTransformId } from '@dcat/core';
+import type { CalculatedInsight, DataMapping, DataTransform, InventorySnapshot, ResourceFamily, Segment, TransformExplanation } from '@dcat/core';
 import {
   analyzeImpact,
   buildImpactTargets,
@@ -12,7 +13,11 @@ import type { CommandResultKind } from '../commandSearch.ts';
 import { sameName } from '../inventory.ts';
 import { formatRef, resolveRef } from './citations.ts';
 import type { CitableKind } from './citations.ts';
+import { API_NAME, attemptLive, kindFromSuffix, LIVE_SOFT_BUDGET_MS, liveRecordKey, withinBudget } from './live.ts';
+import type { LiveLookupFn, LiveOutcome, LiveRecord } from './live.ts';
 import { indexFor, KIND_FOR_RESULT, missMessage, resolveNamed, searchObjects, similarFields, squash } from './lookup.ts';
+import { askInventoryState, isListComplete, LIVE_FAMILY, mayStillArrive } from './snapshotState.ts';
+import type { AskInventoryState } from './snapshotState.ts';
 import type { ToolSpec } from './types.ts';
 
 /**
@@ -38,10 +43,24 @@ import type { ToolSpec } from './types.ts';
  */
 
 export interface ToolContext {
+  /** The snapshot when the question was asked. See `latest` for the freshest one. */
   inventory: InventorySnapshot;
   graph: LineageGraph;
-  /** Step-by-step explanation for a transform; null when the org did not expose it. */
-  loadExplanation(transform: DataTransform): Promise<TransformExplanation | null>;
+  /**
+   * Step-by-step explanation for a transform; null when the org did not expose it.
+   * A transform the snapshot does not list yet can be explained by name alone.
+   */
+  loadExplanation(transform: { apiName: string; id?: string | null }, signal?: AbortSignal): Promise<TransformExplanation | null>;
+  /**
+   * The freshest snapshot, read at the moment a tool runs. Loading keeps adding
+   * records while a question is being answered; a record that has just arrived
+   * is answered from the snapshot and needs no live read.
+   */
+  latest?: () => { inventory: InventorySnapshot; graph: LineageGraph };
+  /** Reads one named record from the org. Absent when it cannot be done (hosted, demo). */
+  liveLookup?: LiveLookupFn;
+  /** Records read live during this question, so their citations can be verified and labelled. */
+  liveRecords?: Map<string, LiveRecord>;
 }
 
 export interface ToolOutcome {
@@ -52,12 +71,40 @@ export interface ToolOutcome {
   isError: boolean;
   /** One line for the user's "how I found this" panel. */
   summary: string;
+  /** Some of what this result says was read live from the org rather than from the snapshot. */
+  live?: boolean;
 }
 
 export interface AskTool {
   spec: ToolSpec;
-  run(input: Record<string, unknown>, context: ToolContext): Promise<ToolOutcome>;
+  /** Longer than the default for tools that may read from the org and wait on the CLI. */
+  timeoutMs?: number;
+  run(input: Record<string, unknown>, context: ToolContext, signal: AbortSignal): Promise<ToolOutcome>;
 }
+
+/** The snapshot and its state as they are right now. */
+function freshContext(context: ToolContext): { inventory: InventorySnapshot; graph: LineageGraph; state: AskInventoryState } {
+  const latest = context.latest?.() ?? { inventory: context.inventory, graph: context.graph };
+  return { ...latest, state: askInventoryState(latest.inventory, { hasContext: true }) };
+}
+
+/** What is still on its way, as one short clause for a result the model will read. */
+function stillLoadingNote(state: AskInventoryState, families?: readonly string[]): string | undefined {
+  if (state.phase === 'complete' || state.phase === 'empty' || state.phase === 'not-enabled') return undefined;
+  const pending = families
+    ? state.pendingFamilies.filter((family) => families.includes(family)).map((family) => state.pending[state.pendingFamilies.indexOf(family)]!)
+    : state.pending;
+  if (state.phase === 'discovering') return 'The inventory has not arrived yet.';
+  return pending.length > 0 ? `Still loading: ${pending.slice(0, 5).join(', ')}.` : undefined;
+}
+
+function rememberLive(context: ToolContext, record: LiveRecord): string {
+  context.liveRecords?.set(liveRecordKey(record.kind, record.apiName), record);
+  return formatRef({ kind: record.kind, apiName: record.apiName });
+}
+
+/** A tool that may read from the org waits on a CLI process that alone takes seconds. */
+export const LIVE_TOOL_TIMEOUT_MS = 40_000;
 
 /** Roughly 1,500 tokens. A larger result is narrowed (longest lists trimmed), never silently cut. */
 export const MAX_TOOL_RESULT_CHARS = 6_000;
@@ -119,9 +166,9 @@ export function fitToBudget(data: unknown, max = MAX_TOOL_RESULT_CHARS): { conte
   return { content: json, trimmed: true };
 }
 
-function ok(data: unknown, evidence: string[], summary: string): ToolOutcome {
+function ok(data: unknown, evidence: string[], summary: string, live = false): ToolOutcome {
   const { content } = fitToBudget(data);
-  return { content, evidence: [...new Set(evidence)], isError: false, summary };
+  return { content, evidence: [...new Set(evidence)], isError: false, summary, ...(live ? { live } : {}) };
 }
 
 function failure(message: string, summary = message): ToolOutcome {
@@ -181,6 +228,19 @@ const TYPE_KINDS: Record<string, CommandResultKind[]> = {
   'data-graph': ['data-graph'],
 };
 
+/** The family a kind of record is loaded as, for deciding whether a list of it can be trusted yet. */
+const KIND_FAMILY: Partial<Record<CommandResultKind, ResourceFamily>> = {
+  dlo: 'dlos',
+  dmo: 'dmos',
+  stream: 'data-streams',
+  transform: 'data-transforms',
+  insight: 'calculated-insights',
+  segment: 'segments',
+  'identity-resolution': 'identity-resolutions',
+  'data-graph': 'data-graphs',
+  activation: 'activations',
+};
+
 const findObjects: AskTool = {
   spec: {
     name: 'find_objects',
@@ -196,7 +256,8 @@ const findObjects: AskTool = {
       additionalProperties: false,
     },
   },
-  async run(input, { inventory }) {
+  async run(input, context) {
+    const { inventory, state } = freshContext(context);
     const query = text(input, 'query', 120);
     const type = typeof input.type === 'string' && TYPE_KINDS[input.type] ? input.type : null;
     if (!query && !type) return failure('Give a query, a type, or both.');
@@ -223,14 +284,21 @@ const findObjects: AskTool = {
       };
     });
     const label = query ? `"${query}"` : `all ${type}`;
+    // A list of one kind is only complete once that kind has finished loading.
+    const listFamilies = (kinds ?? []).flatMap((kind) => (KIND_FAMILY[kind] ? [KIND_FAMILY[kind]!] : []));
+    const incomplete = type ? listFamilies.some((family) => !isListComplete(state, family)) : state.phase !== 'complete';
+    const loading = incomplete ? stillLoadingNote(state) : undefined;
+    const exactNameHint = 'If you know an exact API name, describe_object, get_definition or explain_transform can read it from the org directly.';
     return ok(
       {
         matches,
         shown: matches.length,
         total,
         note: matches.length === 0
-          ? 'Nothing in this snapshot matches. It may be absent or not loaded yet. Try fewer or different words.'
+          ? `Nothing in this snapshot matches${loading ? ` yet. ${loading} ${exactNameHint}` : '. It may be absent. Try fewer or different words.'}`
           : total !== undefined && total > matches.length ? `${total - matches.length} more of this type exist; search by name to narrow.` : undefined,
+        stillLoading: matches.length > 0 ? loading : undefined,
+        listMayBeIncomplete: type && incomplete ? true : undefined,
       },
       matches.flatMap((match) => (match.ref ? [match.ref] : [])),
       matches.length === 0 ? `Searched for ${label}: no matches` : `Searched for ${label}: ${total ?? matches.length} match${(total ?? matches.length) === 1 ? '' : 'es'}`,
@@ -238,11 +306,55 @@ const findObjects: AskTool = {
   },
 };
 
+/**
+ * Read one DLO or DMO from the org when the snapshot does not have it yet. Only for a name
+ * that could be an exact API name, and only for a kind whose family is still loading: a name in
+ * a fully loaded family that is missing is simply not there, and a live read would only repeat that.
+ */
+async function readObjectLive(
+  context: ToolContext,
+  state: AskInventoryState,
+  name: string,
+  wanted: 'dlo' | 'dmo' | undefined,
+  signal: AbortSignal,
+): Promise<{ outcome: 'found'; kind: 'dlo' | 'dmo'; object: ModelObject; retrievedAt: string; mappings: DataMapping[] }
+  | { outcome: 'slow' | 'failed' | 'absent' | 'blocked' | 'unavailable'; detail?: string }> {
+  if (!context.liveLookup || !API_NAME.test(name)) return { outcome: 'unavailable' };
+  const hinted = kindFromSuffix(name);
+  const candidates: ('dmo' | 'dlo')[] = wanted ? [wanted] : hinted === 'dmo' || hinted === 'dlo' ? [hinted] : ['dmo', 'dlo'];
+  const kinds = candidates.filter((kind) => mayStillArrive(state, LIVE_FAMILY[kind]));
+  if (kinds.length === 0) return { outcome: 'unavailable' };
+
+  // Read the object and (for a DMO) its mappings side by side: one wait, not two.
+  const wantsMappings = kinds.includes('dmo') && mayStillArrive(state, 'mappings');
+  const lookup = context.liveLookup;
+  const reads = await Promise.all([
+    ...kinds.map((kind) => attemptLive(lookup, { kind, name }, signal)),
+    ...(wantsMappings ? [attemptLive(lookup, { kind: 'mappings-for-dmo', name }, signal)] : []),
+  ]);
+  const objectReads = reads.slice(0, kinds.length);
+  const mappingRead = wantsMappings ? reads[kinds.length] : undefined;
+
+  for (const [index, read] of objectReads.entries()) {
+    if (read.type !== 'ok') continue;
+    const item = read.value.item as ModelObject | undefined;
+    if (!item) continue;
+    const kind = kinds[index]!;
+    const mappings = kind === 'dmo' && mappingRead?.type === 'ok' ? ((mappingRead.value.items ?? []) as DataMapping[]) : [];
+    return { outcome: 'found', kind, object: item, retrievedAt: read.value.retrievedAt, mappings };
+  }
+  const blocked = objectReads.find((read) => read.type === 'blocked');
+  if (blocked && blocked.type === 'blocked') return { outcome: 'blocked', detail: blocked.message };
+  if (objectReads.some((read) => read.type === 'slow')) return { outcome: 'slow' };
+  if (objectReads.some((read) => read.type === 'failed')) return { outcome: 'failed' };
+  return { outcome: 'absent' };
+}
+
 const describeObject: AskTool = {
   spec: {
     name: 'describe_object',
     description:
-      'Describe one data lake object (DLO) or data model object (DMO): its fields, the streams that fill it, the mappings that read or write it, the transforms that read or write it, and its relationships. Accepts an API name or label. For an object with many fields, pass fieldQuery to find specific fields instead of reading all of them.',
+      'Describe one data lake object (DLO) or data model object (DMO): its fields, the streams that fill it, the mappings that read or write it, the transforms that read or write it, and its relationships. Accepts an API name or label. For an object with many fields, pass fieldQuery to find specific fields instead of reading all of them. While the inventory is still loading, an exact API name that is not in the snapshot yet is read from the org directly, and the result says so.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -254,15 +366,55 @@ const describeObject: AskTool = {
       additionalProperties: false,
     },
   },
-  async run(input, { inventory }) {
+  timeoutMs: LIVE_TOOL_TIMEOUT_MS,
+  async run(input, context, signal) {
+    const { inventory, state } = freshContext(context);
     const apiName = text(input, 'apiName');
     if (!apiName) return failure('apiName is required.');
     const wanted = input.kind === 'dlo' ? 'dlo' : input.kind === 'dmo' ? 'dmo' : undefined;
-    const found = resolveObject(inventory, apiName, wanted);
-    if ('error' in found) return failure(found.error, `${apiName} not found`);
-    const { kind, object } = found;
 
-    const mappings = inventory.mappings
+    let found = resolveObject(inventory, apiName, wanted);
+    let liveSince: string | null = null;
+    let liveObject = false;
+    let liveMappings: DataMapping[] = [];
+    if ('error' in found) {
+      const live = await readObjectLive(context, state, apiName, wanted, signal);
+      if (live.outcome !== 'found') {
+        const loading = stillLoadingNote(state);
+        const why = live.outcome === 'slow'
+          ? 'It is being read from the org but has not come back yet. Ask again in a moment.'
+          : live.outcome === 'blocked'
+            ? `The org does not let this user read it${live.detail ? ` (${clean(live.detail, 120)})` : ''}.`
+            : live.outcome === 'absent'
+              ? 'The org has no object with that exact name.'
+              : live.outcome === 'failed'
+                ? 'It could not be read from the org just now.'
+                : loading ? `${loading} If you know the exact API name, try it.` : '';
+        return failure(`${found.error}${why ? ` ${why}` : ''}`, `${apiName} not found`);
+      }
+      found = { kind: live.kind, object: live.object };
+      liveSince = live.retrievedAt;
+      liveObject = true;
+      liveMappings = live.mappings;
+    } else if (found.kind === 'dmo') {
+      const dmoName = found.object.apiName;
+      if (context.liveLookup && mayStillArrive(state, 'mappings') && API_NAME.test(dmoName)
+        && !inventory.mappings.some((mapping) => sameName(mapping.targetObject, dmoName))) {
+        // The DMO is here but its mappings have not loaded: read just those, so the answer is not missing them.
+        const read = await attemptLive(context.liveLookup, { kind: 'mappings-for-dmo', name: dmoName }, signal);
+        if (read.type === 'ok') {
+          liveMappings = (read.value.items ?? []) as DataMapping[];
+          liveSince = read.value.retrievedAt;
+        }
+      }
+    }
+    const { kind, object } = found;
+    const allMappings = [
+      ...inventory.mappings,
+      ...liveMappings.filter((live) => !inventory.mappings.some((row) => sameName(row.sourceObject, live.sourceObject) && sameName(row.targetObject, live.targetObject))),
+    ];
+
+    const mappings = allMappings
       .filter((mapping) => sameName(mapping.sourceObject, object.apiName) || sameName(mapping.targetObject, object.apiName))
       .slice(0, 6)
       .map((mapping) => ({
@@ -295,9 +447,19 @@ const describeObject: AskTool = {
       : object.fields;
     const shown = matched.slice(0, 40);
 
-    const self = refFor(inventory, kind, object.apiName)!;
+    const self = liveObject
+      ? rememberLive(context, { kind, apiName: object.apiName, label: object.label?.trim() || object.apiName, retrievedAt: liveSince! })
+      : refFor(inventory, kind, object.apiName)!;
+    // What this answer cannot show yet, because it is still on its way.
+    const missingYet = stillLoadingNote(state, [
+      ...(kind === 'dlo' ? ['data-streams'] : []),
+      'data-transforms',
+      ...(liveMappings.length === 0 ? ['mappings'] : []),
+      'dmos',
+    ]);
     const data = {
       ref: self,
+      source: liveObject ? 'read live from the org just now' : liveSince ? 'snapshot, with mappings read live' : undefined,
       label: clean(object.label ?? object.apiName, 80),
       dataSpace: object.dataSpace ?? null,
       fieldCount: object.fields.length,
@@ -314,13 +476,19 @@ const describeObject: AskTool = {
       transformsThatRead: reading.slice(0, 6).map(transformRef),
       transformsThatWrite: writing.slice(0, 6).map(transformRef),
       relationships,
+      notLoadedYet: missingYet ? `${missingYet} Streams, transforms or relationships shown above may be incomplete.` : undefined,
     };
     const evidence = [
       self,
       ...streams.flatMap((stream) => refFor(inventory, 'stream', stream.apiName) ?? []),
       ...[...reading.slice(0, 6), ...writing.slice(0, 6)].flatMap((transform) => refFor(inventory, 'transform', transform.apiName) ?? []),
     ];
-    return ok(data, evidence, `Read ${kind.toUpperCase()} ${object.apiName}: ${object.fields.length} fields, ${mappings.length} mapping${mappings.length === 1 ? '' : 's'}`);
+    return ok(
+      data,
+      evidence,
+      `Read ${kind.toUpperCase()} ${object.apiName}${liveObject ? ' from the org' : ''}: ${object.fields.length} fields, ${mappings.length} mapping${mappings.length === 1 ? '' : 's'}`,
+      liveSince !== null,
+    );
   },
 };
 
@@ -328,7 +496,7 @@ const explainTransform: AskTool = {
   spec: {
     name: 'explain_transform',
     description:
-      'Explain how a data transform builds its output: each step in plain language (filters with their exact conditions, joins with their keys, formulas, summaries), and where every output field comes from. Use this for any question about how something is calculated, filtered, or combined. Accepts an API name or label. When the question is about ONE output field, pass field to get just that field\'s origin and the steps it passes through, which is shorter and more precise than the whole transform.',
+      'Explain how a data transform builds its output: each step in plain language (filters with their exact conditions, joins with their keys, formulas, summaries), and where every output field comes from. Use this for any question about how something is calculated, filtered, or combined. Accepts an API name or label. When the question is about ONE output field, pass field to get just that field\'s origin and the steps it passes through, which is shorter and more precise than the whole transform. While the inventory is still loading, an exact transform API name that is not in the snapshot yet is read from the org directly, and the result says so.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -339,15 +507,53 @@ const explainTransform: AskTool = {
       additionalProperties: false,
     },
   },
-  async run(input, { inventory, loadExplanation }) {
+  timeoutMs: LIVE_TOOL_TIMEOUT_MS,
+  async run(input, context, signal) {
+    const { inventory, state } = freshContext(context);
     const name = text(input, 'name');
     if (!name) return failure('A transform name is required.');
-    const { match: transform, candidates } = resolveNamed(inventory.dataTransforms, name);
-    if (!transform) return failure(missMessage(inventory, 'transform', name, ['transform'], candidates), `Transform ${name} not found`);
+    const { match, candidates } = resolveNamed(inventory.dataTransforms, name);
+    // A name the snapshot lacks can still be read from the org, but only while transforms are still loading.
+    const readLive = !match && Boolean(context.liveLookup) && isValidTransformId(name) && mayStillArrive(state, 'data-transforms');
+    if (!match && !readLive) {
+      const loading = stillLoadingNote(state, ['data-transforms']);
+      return failure(
+        `${missMessage(inventory, 'transform', name, ['transform'], candidates)}${loading ? ` ${loading} If you know the exact API name, try it.` : ''}`,
+        `Transform ${name} not found`,
+      );
+    }
+    const transform: { apiName: string; label?: string | null; type?: string | null; status?: string | null; schedule?: string | null; inputs?: string[] | null; outputs?: string[] | null; id?: string | null } = match ?? { apiName: name };
 
-    const ref = refFor(inventory, 'transform', transform.apiName)!;
+    let explanation: TransformExplanation | null = null;
+    let slow = false;
+    try {
+      const load = context.loadExplanation(match ?? { apiName: name }, signal);
+      if (readLive) {
+        const result = await withinBudget(load, LIVE_SOFT_BUDGET_MS);
+        if (result.type === 'slow') slow = true;
+        else explanation = result.value;
+      } else {
+        explanation = await load;
+      }
+    } catch {
+      if (signal.aborted) throw new Error('aborted');
+      explanation = null;
+    }
+    if (readLive && (!explanation || !explanation.supported)) {
+      return failure(
+        slow
+          ? `${name} is being read from the org but has not come back yet. Ask again in a moment.`
+          : `${name} could not be read from the org. It may not exist, or this user may not be able to see it.`,
+        slow ? `${name} is still being read` : `Transform ${name} not found`,
+      );
+    }
+
+    const ref = match
+      ? refFor(inventory, 'transform', match.apiName)!
+      : rememberLive(context, { kind: 'transform', apiName: name, label: name, retrievedAt: new Date().toISOString() });
     const header = {
       ref,
+      source: match ? undefined : 'read live from the org just now',
       label: clean(transform.label ?? transform.apiName, 80),
       type: transform.type ?? null,
       status: transform.status ?? null,
@@ -355,13 +561,7 @@ const explainTransform: AskTool = {
       inputs: (transform.inputs ?? []).slice(0, 12),
       outputs: (transform.outputs ?? []).slice(0, 12),
     };
-
-    let explanation: TransformExplanation | null = null;
-    try {
-      explanation = await loadExplanation(transform);
-    } catch {
-      explanation = null;
-    }
+    const isLive = !match;
     if (!explanation || !explanation.supported) {
       return ok(
         { ...header, steps: null, note: explanation?.reason ?? 'Step detail was not returned for this transform, so how it works cannot be explained from this snapshot.' },
@@ -403,6 +603,7 @@ const explainTransform: AskTool = {
         },
         [ref],
         `Explained how ${transform.apiName} builds ${field.target}`,
+        isLive,
       );
     }
 
@@ -431,6 +632,7 @@ const explainTransform: AskTool = {
       },
       [ref],
       `Explained transform ${transform.apiName}: ${explanation.steps.length} step${explanation.steps.length === 1 ? '' : 's'}`,
+      isLive,
     );
   },
 };
@@ -451,7 +653,8 @@ const traceField: AskTool = {
       additionalProperties: false,
     },
   },
-  async run(input, { inventory, graph }) {
+  async run(input, context) {
+    const { inventory, graph, state } = freshContext(context);
     const objectName = text(input, 'object');
     const fieldName = text(input, 'field');
     if (!objectName || !fieldName) return failure('Both object and field are required.');
@@ -487,6 +690,7 @@ const traceField: AskTool = {
         })),
         moreLinks: Math.max(0, trace.hops.length - hops.length),
         endsAt: trace.stops.slice(0, 4).map((stop) => ({ at: `${stop.ref.object}.${stop.ref.field}`, why: clean(stop.reason, 240) })),
+        stillLoading: stillLoadingNote(state) ? `${stillLoadingNote(state)} Links through records that have not loaded yet are missing.` : undefined,
       },
       evidence,
       hops.length === 0
@@ -512,7 +716,8 @@ const analyzeChange: AskTool = {
       additionalProperties: false,
     },
   },
-  async run(input, { inventory, graph }) {
+  async run(input, context) {
+    const { inventory, graph, state } = freshContext(context);
     const objectName = text(input, 'object');
     const fieldName = text(input, 'field');
     if (!objectName) return failure('An object name is required.');
@@ -554,7 +759,8 @@ const analyzeChange: AskTool = {
         items,
         moreItems: Math.max(0, analysis.items.length - items.length),
         exactFieldLinks: analysis.exactFieldMatchCount,
-        snapshotComplete: analysis.snapshotComplete,
+        snapshotComplete: analysis.snapshotComplete && state.phase === 'complete',
+        stillLoading: stillLoadingNote(state) ? `${stillLoadingNote(state)} What depends on this object may be incomplete.` : undefined,
         note: field ? 'Beyond the first hop most links are at object level only; they show that something depends on the object, not on this exact field.' : undefined,
       },
       ref ? [ref] : [],
@@ -563,11 +769,42 @@ const analyzeChange: AskTool = {
   },
 };
 
+function insightData(ref: string, insight: CalculatedInsight, source?: string) {
+  return {
+    ref,
+    source,
+    label: clean(insight.label ?? insight.apiName, 80),
+    status: insight.calculatedInsightStatus ?? insight.status ?? null,
+    readsFrom: insight.sources.slice(0, 10),
+    fields: (insight.fields ?? []).slice(0, 12).map((entry) => ({
+      name: entry.apiName,
+      role: entry.role,
+      formula: entry.formula ? clean(entry.formula, 180) : null,
+    })),
+    sql: insight.expression ? clean(insight.expression, 1_500) : null,
+    note: !insight.expression && (insight.fields ?? []).length === 0 ? 'This org did not return the calculation for this insight.' : undefined,
+  };
+}
+
+function segmentData(ref: string, segment: Segment, source?: string) {
+  return {
+    ref,
+    source,
+    label: clean(segment.displayName ?? segment.apiName, 80),
+    builtOn: segment.segmentOnApiName ?? null,
+    status: segment.segmentStatus ?? null,
+    refresh: segment.publishInterval ?? null,
+    lookback: segment.lookbackPeriod ?? null,
+    rule: segment.criteriaText ? clean(segment.criteriaText, 1_500) : null,
+    note: segment.criteriaText ? undefined : 'No readable filter rule was returned for this segment (for example it is defined with SQL).',
+  };
+}
+
 const getDefinition: AskTool = {
   spec: {
     name: 'get_definition',
     description:
-      'Read how a calculated insight (KPI) is calculated, or the rule that decides who is in a segment (audience), in the org\'s own words and formulas. Accepts an API name or label.',
+      'Read how a calculated insight (KPI) is calculated, or the rule that decides who is in a segment (audience), in the org\'s own words and formulas. Accepts an API name or label. While the inventory is still loading, an exact API name that is not in the snapshot yet is read from the org directly, and the result says so.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -578,50 +815,58 @@ const getDefinition: AskTool = {
       additionalProperties: false,
     },
   },
-  async run(input, { inventory }) {
+  timeoutMs: LIVE_TOOL_TIMEOUT_MS,
+  async run(input, context, signal) {
+    const { inventory, state } = freshContext(context);
     const name = text(input, 'name');
-    if (input.kind === 'insight') {
-      const { match: insight, candidates } = resolveNamed(inventory.calculatedInsights ?? [], name);
-      if (!insight) return failure(missMessage(inventory, 'calculated insight', name, ['insight'], candidates), `Insight ${name} not found`);
-      const ref = refFor(inventory, 'insight', insight.apiName)!;
-      return ok(
-        {
-          ref,
-          label: clean(insight.label ?? insight.apiName, 80),
-          status: insight.calculatedInsightStatus ?? insight.status ?? null,
-          readsFrom: insight.sources.slice(0, 10),
-          fields: (insight.fields ?? []).slice(0, 12).map((entry) => ({
-            name: entry.apiName,
-            role: entry.role,
-            formula: entry.formula ? clean(entry.formula, 180) : null,
-          })),
-          sql: insight.expression ? clean(insight.expression, 1_500) : null,
-          note: !insight.expression && (insight.fields ?? []).length === 0 ? 'This org did not return the calculation for this insight.' : undefined,
-        },
-        [ref],
-        `Read the definition of insight ${insight.apiName}`,
-      );
+    const kind = input.kind === 'insight' || input.kind === 'segment' ? input.kind : null;
+    if (!kind) return failure('kind must be "insight" or "segment".');
+
+    const { match: insight, candidates: insightCandidates } = kind === 'insight'
+      ? resolveNamed(inventory.calculatedInsights ?? [], name)
+      : { match: null, candidates: [] as CalculatedInsight[] };
+    const { match: segment, candidates: segmentCandidates } = kind === 'segment'
+      ? resolveNamed(inventory.segments ?? [], name, (item) => item.displayName)
+      : { match: null, candidates: [] as Segment[] };
+    const found = kind === 'insight' ? insight : segment;
+    if (found) {
+      if (kind === 'insight') {
+        const ref = refFor(inventory, 'insight', insight!.apiName)!;
+        return ok(insightData(ref, insight!), [ref], `Read the definition of insight ${insight!.apiName}`);
+      }
+      const ref = refFor(inventory, 'segment', segment!.apiName)!;
+      return ok(segmentData(ref, segment!), [ref], `Read the rule of segment ${segment!.apiName}`);
     }
-    if (input.kind === 'segment') {
-      const { match: segment, candidates } = resolveNamed(inventory.segments ?? [], name, (item) => item.displayName);
-      if (!segment) return failure(missMessage(inventory, 'segment', name, ['segment'], candidates.map((item) => ({ apiName: item.apiName, label: item.displayName }))), `Segment ${name} not found`);
-      const ref = refFor(inventory, 'segment', segment.apiName)!;
-      return ok(
-        {
-          ref,
-          label: clean(segment.displayName ?? segment.apiName, 80),
-          builtOn: segment.segmentOnApiName ?? null,
-          status: segment.segmentStatus ?? null,
-          refresh: segment.publishInterval ?? null,
-          lookback: segment.lookbackPeriod ?? null,
-          rule: segment.criteriaText ? clean(segment.criteriaText, 1_500) : null,
-          note: segment.criteriaText ? undefined : 'No readable filter rule was returned for this segment (for example it is defined with SQL).',
-        },
-        [ref],
-        `Read the rule of segment ${segment.apiName}`,
-      );
+
+    const label = kind === 'insight' ? 'calculated insight' : 'segment';
+    const miss = kind === 'insight'
+      ? missMessage(inventory, label, name, ['insight'], insightCandidates)
+      : missMessage(inventory, label, name, ['segment'], segmentCandidates.map((item) => ({ apiName: item.apiName, label: item.displayName })));
+    const family = LIVE_FAMILY[kind];
+    const loading = stillLoadingNote(state, [family]);
+    if (!context.liveLookup || !API_NAME.test(name) || !mayStillArrive(state, family)) {
+      return failure(`${miss}${loading ? ` ${loading} If you know the exact API name, try it.` : ''}`, `${kind === 'insight' ? 'Insight' : 'Segment'} ${name} not found`);
     }
-    return failure('kind must be "insight" or "segment".');
+
+    const read = await attemptLive(context.liveLookup, { kind, name }, signal);
+    if (read.type !== 'ok' || !read.value.item) {
+      const why = read.type === 'slow'
+        ? 'It is being read from the org but has not come back yet. Ask again in a moment.'
+        : read.type === 'blocked'
+          ? `The org does not let this user read it${read.message ? ` (${clean(read.message, 120)})` : ''}.`
+          : read.type === 'failed'
+            ? 'It could not be read from the org just now.'
+            : 'The org has no record with that exact name.';
+      return failure(`${miss} ${why}`, `${kind === 'insight' ? 'Insight' : 'Segment'} ${name} not found`);
+    }
+    const item = read.value.item;
+    const apiName = (item as { apiName: string }).apiName;
+    const display = kind === 'segment' ? (item as Segment).displayName : (item as CalculatedInsight).label;
+    const ref = rememberLive(context, { kind, apiName, label: display?.trim() || apiName, retrievedAt: read.value.retrievedAt });
+    const source = 'read live from the org just now';
+    return kind === 'insight'
+      ? ok(insightData(ref, item as CalculatedInsight, source), [ref], `Read the definition of insight ${apiName} from the org`, true)
+      : ok(segmentData(ref, item as Segment, source), [ref], `Read the rule of segment ${apiName} from the org`, true);
   },
 };
 
@@ -632,7 +877,8 @@ const listGaps: AskTool = {
       'List what this snapshot is missing or could not read: metadata families that are partial, unsupported, or forbidden, and references to objects that are not in the snapshot. Use it when an answer depends on completeness.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
-  async run(_input, { inventory, graph }) {
+  async run(_input, context) {
+    const { inventory, graph, state } = freshContext(context);
     const incomplete = inventory.capabilities
       .filter((capability) => capability.status !== 'available')
       .slice(0, 10)
@@ -640,7 +886,14 @@ const listGaps: AskTool = {
     const warnings = inventory.warnings.slice(0, 8).map((warning) => ({ family: warning.family, code: warning.code, message: clean(warning.message, 160) }));
     const missing = graph.gaps.slice(0, 8).map((gap) => ({ what: clean(gap.label, 80), detail: clean(gap.detail, 160) }));
     return ok(
-      { incompleteFamilies: incomplete, warnings, missingReferences: missing, totalMissingReferences: graph.gaps.length },
+      {
+        loading: state.phase === 'complete' ? undefined : { phase: state.phase, loaded: state.doneFamilies, of: state.totalFamilies, stillLoading: state.pending.slice(0, 8) },
+        notReadable: state.unreadable.slice(0, 6).map((entry) => ({ family: entry.family, status: entry.status })),
+        incompleteFamilies: incomplete,
+        warnings,
+        missingReferences: missing,
+        totalMissingReferences: graph.gaps.length,
+      },
       [],
       `Checked completeness: ${incomplete.length} incomplete famil${incomplete.length === 1 ? 'y' : 'ies'}, ${graph.gaps.length} missing reference${graph.gaps.length === 1 ? '' : 's'}`,
     );
@@ -653,12 +906,24 @@ export function toolSpecs(): ToolSpec[] {
   return ASK_TOOLS.map((tool) => tool.spec);
 }
 
-export async function runTool(name: string, input: Record<string, unknown>, context: ToolContext): Promise<ToolOutcome> {
+/** How long the orchestrator waits for a tool. A tool that may read from the org needs longer than one that only reads memory. */
+export function toolTimeoutMs(name: string, fallback: number): number {
+  return ASK_TOOLS.find((candidate) => candidate.spec.name === name)?.timeoutMs ?? fallback;
+}
+
+export async function runTool(
+  name: string,
+  input: Record<string, unknown>,
+  context: ToolContext,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<ToolOutcome> {
   const tool = ASK_TOOLS.find((candidate) => candidate.spec.name === name);
   if (!tool) return failure(`Unknown tool ${clean(name, 60)}. Available tools: ${ASK_TOOLS.map((candidate) => candidate.spec.name).join(', ')}.`, `Unknown tool ${clean(name, 40)}`);
   try {
-    return await tool.run(input && typeof input === 'object' ? input : {}, context);
+    return await tool.run(input && typeof input === 'object' ? input : {}, context, signal);
   } catch (error) {
+    // A stopped question is not a tool bug: let the orchestrator see the abort.
+    if (signal.aborted) throw error;
     // A tool bug must cost one result, never the whole answer.
     return failure(`The tool failed: ${clean(error instanceof Error ? error.message : 'unknown error', 120)}.`, `${name} failed`);
   }

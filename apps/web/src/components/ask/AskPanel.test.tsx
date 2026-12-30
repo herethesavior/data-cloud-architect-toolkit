@@ -44,6 +44,7 @@ function answer(overrides: Partial<AskResult> = {}): AskResult {
     stoppedBy: null,
     grounded: true,
     caveats: ['This answer is about the sample inventory, not a live org.'],
+    snapshot: { generatedAt: demoInventory.generatedAt, phase: 'complete', doneFamilies: 14, totalFamilies: 14, liveCount: 0 },
     ...overrides,
   };
 }
