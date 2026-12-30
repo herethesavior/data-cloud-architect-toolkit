@@ -242,6 +242,16 @@ export const dataStreamSchema = z.object({
   dataSpace: z.string().nullish(),
   status: z.string().nullish(),
   refreshMetadata: z.string().nullish(),
+  /**
+   * Outcome of the most recent run (for example SUCCESS, or NONE when it has never run). Kept apart
+   * from `status`, which says whether the stream is active, because "active but failing" is the case
+   * worth finding. Metadata only: no record counts and nothing about the rows ingested.
+   */
+  lastRunStatus: z.string().nullish(),
+  /** When that run finished, as an ISO timestamp. Compare it with the schedule to spot a stale stream. */
+  lastRefreshAt: z.string().nullish(),
+  /** How the stream is fed (a connector, Salesforce CRM, an external source, a packaged data kit). */
+  streamType: z.string().nullish(),
   provenance: resourceProvenanceSchema,
 });
 

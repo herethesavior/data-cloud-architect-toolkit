@@ -25,6 +25,10 @@ Ask works while the inventory is still loading, empty or partial, and the interf
 - Home: a dismissible "You are looking at sample data" note with next steps, the guided questions right under Ask, and Field Trace and Change Impact in "Go deeper".
 - Graph toolbars (Lineage, ERD): the controls people reach for stay in view (search, filters, trace, zoom, fit, full screen) and step types, layout, grid and minimap are one click away under **More options**.
 
+- **For someone who just inherited an org.** Two new starters lead the Ask box: "Give me an overview of this org" and "What looks broken, stale or unused?". They are backed by two new lookups, `org_overview` (counts, objects by data space, sources, how much of the model is mapped, transforms, audiences, freshness, and what DCAT cannot see) and `health_check` (failed or never-run and paused streams and transforms, failures on insights, segments and activations, scheduled work gone quiet, and objects nothing loads, fills, reads or activates, worded as inferred), which say what they could not check and point to Data 360 Monitoring Center for run logs.
+- **Refresh from the Ask box, with the person in control.** Type "refresh DMOs" (or mappings, streams, transforms, segments, everything) and a card shows what will reload, including what reloads with it, and waits for **Refresh now**. The assistant can offer the same card, but only your click runs it. It works before a model is connected.
+- Data streams now keep the outcome of their last run, when they last refreshed, and how they are fed (metadata only, no record counts). Refresh the data streams once to include them in an existing snapshot.
+
 ### Changed
 
 - Toggled-on buttons are filled and carry a check mark, not only a colour; the Change Impact gap count carries an icon and words, and is called **Missing links**.

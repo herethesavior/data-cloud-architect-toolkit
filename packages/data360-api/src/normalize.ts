@@ -589,6 +589,9 @@ export function normalizeDataStreams(raw: unknown, context: NormalizeContext): N
         ?? firstString(entry, ['lastRunStatus']),
       refreshMetadata: firstString(entry, ['refreshMetadata', 'refreshRate', 'lastRefreshed', 'lastRun'])
         ?? firstString(entry, ['lastRefreshDate']),
+      lastRunStatus: firstString(entry, ['lastRunStatus']),
+      lastRefreshAt: firstString(entry, ['lastRefreshDate', 'lastRefreshedAt']),
+      streamType: firstString(entry, ['dataStreamType', 'streamType']),
       provenance: makeProvenance(context),
     });
   }

@@ -24,6 +24,7 @@ describe('tool specs', () => {
     const specs = toolSpecs();
     expect(specs.map((spec) => spec.name)).toEqual([
       'find_objects', 'describe_object', 'explain_transform', 'trace_field', 'analyze_impact', 'get_definition', 'list_gaps',
+      'org_overview', 'health_check', 'suggest_refresh',
     ]);
     for (const spec of specs) {
       expect(spec.inputSchema.type).toBe('object');
@@ -35,7 +36,7 @@ describe('tool specs', () => {
 
   it('are stable across calls and across orgs, so provider prompt caching can hold', () => {
     expect(JSON.stringify(toolSpecs())).toBe(JSON.stringify(toolSpecs()));
-    expect(ASK_TOOLS).toHaveLength(7);
+    expect(ASK_TOOLS).toHaveLength(10);
   });
 });
 

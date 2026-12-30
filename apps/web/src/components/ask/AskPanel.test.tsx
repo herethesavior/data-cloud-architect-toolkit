@@ -290,11 +290,16 @@ describe('Ask panel: rendering model text safely', () => {
 describe('suggestQuestions', () => {
   it('builds starters from real records, and offers none for an empty org', () => {
     expect(suggestQuestions(demoInventory)).toEqual([
+      'Give me an overview of this org',
+      'What looks broken, stale or unused?',
       'How is Enrich Order Items built?',
       expect.stringMatching(/^Where does .+ come from\?$/),
-      'How is Account Engagement Score calculated?',
-      'Who is in the Engaged Accounts audience?',
     ]);
-    expect(suggestQuestions({ ...demoInventory, dataTransforms: [], calculatedInsights: [], segments: [], dmos: [] })).toEqual([]);
+    // An org with objects but no transforms, insights or segments still gets the two general questions.
+    expect(suggestQuestions({ ...demoInventory, dataTransforms: [], calculatedInsights: [], segments: [], dmos: [] })).toEqual([
+      'Give me an overview of this org',
+      'What looks broken, stale or unused?',
+    ]);
+    expect(suggestQuestions({ ...demoInventory, dlos: [], dataStreams: [], dataTransforms: [], calculatedInsights: [], segments: [], dmos: [] })).toEqual([]);
   });
 });

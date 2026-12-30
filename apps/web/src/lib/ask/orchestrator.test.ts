@@ -167,7 +167,7 @@ describe('runAsk: token budgets', () => {
     expect(result.calls).toBe(3);
     // The history holds tool calls, and providers reject those without tool definitions,
     // so the final round keeps the definitions and only forbids calling them.
-    expect(requests[2]!.tools).toHaveLength(7);
+    expect(requests[2]!.tools).toHaveLength(10);
     expect(requests[2]!.toolChoice).toBe('none');
     expect(requests[2]!.messages.some((message) => message.role === 'tool')).toBe(true);
     expect(requests[0]!.toolChoice).toBeUndefined();

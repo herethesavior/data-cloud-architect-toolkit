@@ -9,11 +9,14 @@ import type { LiveEntry } from './ThinkingView.tsx';
 import type { PriorTurn } from '../../lib/ask/prompt.ts';
 import { assistantStatus } from '../../lib/ask/readiness.ts';
 import { currentAskSettings } from '../../lib/ask/settings.ts';
+import { planRefresh, parseRefreshCommand } from '../../lib/ask/refreshPlan.ts';
+import type { RefreshProposal } from '../../lib/ask/refreshPlan.ts';
 import { askInventoryState, placeholderSnapshot } from '../../lib/ask/snapshotState.ts';
 import type { AskInventoryState } from '../../lib/ask/snapshotState.ts';
 import { AskError } from '../../lib/ask/types.ts';
 import { useAskSettings } from '../../lib/ask/useAskSettings.ts';
 import { describeUsage, formatTokens, totalTokens, useSessionUsage } from '../../lib/ask/usage.ts';
+import { useInventoryActions } from '../../lib/inventoryActions.tsx';
 import { safeDateText } from '../../lib/inventory.ts';
 import type { FocusObject } from '../../lib/objectDetail.ts';
 import type { WorkspaceContext } from '../../lib/workspace.ts';
@@ -23,6 +26,8 @@ import { Badge, Button, CopyButton } from '../ui/index.ts';
 import { AnswerView } from './AnswerView.tsx';
 import { AskComposer } from './AskComposer.tsx';
 import { AskSetup } from './AskSetup.tsx';
+import { RefreshProposalCard } from './RefreshProposalCard.tsx';
+import type { RefreshCardState } from './RefreshProposalCard.tsx';
 
 interface AskPanelProps {
   /** Null before an org is chosen. */
@@ -45,6 +50,10 @@ export function suggestQuestions(inventory: InventorySnapshot | null, state?: As
   }
   if (!inventory) return [];
   const suggestions: string[] = [];
+  // What someone who has just inherited an org asks first. Only when there is something to summarise.
+  if (inventory.dlos.length + inventory.dmos.length + inventory.dataStreams.length + inventory.dataTransforms.length > 0) {
+    suggestions.push('Give me an overview of this org', 'What looks broken, stale or unused?');
+  }
   const transform = inventory.dataTransforms.find((candidate) => (candidate.fieldFlow?.length ?? 0) > 0);
   if (transform) suggestions.push(`How is ${transform.label ?? transform.apiName} built?`);
   const flow = transform?.fieldFlow?.find((link) => link.kind === 'derived' || link.kind === 'aggregate');
@@ -129,6 +138,13 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
   const [history, setHistory] = useState<PriorTurn[]>([]);
   const [setupOpen, setSetupOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  // A refresh to confirm: offered by the assistant (it arrives with the answer) or typed by the person.
+  const actions = useInventoryActions();
+  const [typedProposal, setTypedProposal] = useState<RefreshProposal | null>(null);
+  const [dismissedProposal, setDismissedProposal] = useState<RefreshProposal | null>(null);
+  const [refreshState, setRefreshState] = useState<RefreshCardState>('offered');
+  const [refreshError, setRefreshError] = useState('');
+  const [notice, setNotice] = useState('');
   const controller = useRef<AbortController | null>(null);
   const snapshotState = useMemo(
     () => givenState ?? askInventoryState(inventory, { hasContext: Boolean(context) }),
@@ -141,11 +157,34 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
   const blocks = useMemo(() => (result ? parseAnswerBlocks(result.report.segments) : []), [result]);
 
   const status = assistantStatus(settings);
+  const proposal = typedProposal ?? (result?.proposal && result.proposal !== dismissedProposal ? result.proposal : null);
+  // Refreshing needs the local app and a connected org: the same condition the tool is offered under.
+  const canRefreshHere = context?.mode === 'live' && Boolean(actions?.refreshFamilies);
   const canAsk = snapshotState.phase !== 'no-org' && snapshotState.phase !== 'error' && snapshotState.phase !== 'not-enabled';
 
   const ask = async (text: string) => {
     const trimmed = text.trim().slice(0, MAX_QUESTION);
     if (!trimmed || running || !context || !canAsk) return;
+    // "refresh the DMOs" is an instruction to DCAT, not a question for the model: recognise it here, with
+    // no model involved, and ask the person to confirm. It works before a model is connected.
+    const command = parseRefreshCommand(trimmed);
+    if (command) {
+      setNotice('');
+      if (!canRefreshHere) {
+        setNotice(context.mode === 'demo'
+          ? 'Demo mode uses fixed sample data, so there is nothing to refresh. Connect an org to load its metadata.'
+          : 'Refreshing is available in the local app once an org is connected.');
+        return;
+      }
+      setResult(null);
+      setError(null);
+      setRefreshState('offered');
+      setRefreshError('');
+      setDismissedProposal(null);
+      setTypedProposal(planRefresh(command, 'You asked for this.'));
+      setQuestion('');
+      return;
+    }
     if (assistantStatus(currentAskSettings()) === 'setup') {
       // Keep the question, connect a model right here, then ask it.
       setPending(trimmed);
@@ -157,6 +196,10 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
     setRunning(true);
     setError(null);
     setResult(null);
+    setTypedProposal(null);
+    setDismissedProposal(null);
+    setRefreshState('offered');
+    setNotice('');
     setLive([]);
     setPhase('Reading your question…');
     try {
@@ -310,6 +353,32 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
           </div>
         ) : null}
       </form>
+
+      {notice ? <p className="mt-2 rounded-lg bg-surface-alt px-3 py-2 text-xs text-ink-soft" role="status">{notice}</p> : null}
+
+      {proposal ? (
+        <RefreshProposalCard
+          proposal={proposal}
+          state={refreshState}
+          error={refreshError}
+          onConfirm={() => {
+            setRefreshState('running');
+            setRefreshError('');
+            void actions?.refreshFamilies?.(proposal.families)
+              .then(() => setRefreshState('done'))
+              .catch((caught: unknown) => {
+                setRefreshError(caught instanceof Error ? caught.message : '');
+                setRefreshState('error');
+              });
+          }}
+          onDismiss={() => {
+            setDismissedProposal(proposal);
+            setTypedProposal(null);
+            setRefreshState('offered');
+          }}
+          onStop={() => actions?.cancelRefresh()}
+        />
+      ) : null}
 
       {setupOpen ? (
         <div className="mt-3">

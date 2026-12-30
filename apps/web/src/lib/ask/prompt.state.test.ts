@@ -58,7 +58,7 @@ describe('buildDigest with a snapshot state', () => {
 
 describe('the system prompt', () => {
   it('tells the model not to claim a record does not exist while its type is still loading', () => {
-    expect(SYSTEM_PROMPT).toMatch(/never say it does not exist, say it has not loaded yet/);
+    expect(SYSTEM_PROMPT).toMatch(/say it has not loaded yet, never that it does not exist/);
     expect(SYSTEM_PROMPT).toMatch(/say when a record was read live/);
   });
 });

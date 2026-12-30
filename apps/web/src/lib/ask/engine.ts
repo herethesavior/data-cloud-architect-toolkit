@@ -247,6 +247,7 @@ export async function askQuestion(args: AskQuestionArgs): Promise<AskResult> {
       latest,
       liveLookup,
       liveRecords,
+      canRefresh: context.mode === 'live' && !isHosted() && Boolean(context.alias),
       loadExplanation: async (transform, signal) => {
         const id = transform.id ?? transform.apiName;
         const apiVersion = latest().inventory.apiVersion;

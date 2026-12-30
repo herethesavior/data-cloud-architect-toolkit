@@ -16,6 +16,10 @@ import type { CitableKind } from './citations.ts';
 import { API_NAME, attemptLive, kindFromSuffix, LIVE_SOFT_BUDGET_MS, liveRecordKey, withinBudget } from './live.ts';
 import type { LiveLookupFn, LiveOutcome, LiveRecord } from './live.ts';
 import { indexFor, KIND_FOR_RESULT, missMessage, resolveNamed, searchObjects, similarFields, squash } from './lookup.ts';
+import { buildHealth, buildOverview, CANNOT_SEE } from './overview.ts';
+import type { HealthItem } from './overview.ts';
+import { planRefresh, REFRESH_TARGETS } from './refreshPlan.ts';
+import type { RefreshProposal } from './refreshPlan.ts';
 import { askInventoryState, isListComplete, LIVE_FAMILY, mayStillArrive } from './snapshotState.ts';
 import type { AskInventoryState } from './snapshotState.ts';
 import type { ToolSpec } from './types.ts';
@@ -61,6 +65,10 @@ export interface ToolContext {
   liveLookup?: LiveLookupFn;
   /** Records read live during this question, so their citations can be verified and labelled. */
   liveRecords?: Map<string, LiveRecord>;
+  /** A refresh can be offered here (a connected org in the local app). Nothing is ever run by a tool. */
+  canRefresh?: boolean;
+  /** Refreshes the model has offered during this question. The panel shows them as confirmation buttons. */
+  proposals?: RefreshProposal[];
 }
 
 export interface ToolOutcome {
@@ -73,6 +81,8 @@ export interface ToolOutcome {
   summary: string;
   /** Some of what this result says was read live from the org rather than from the snapshot. */
   live?: boolean;
+  /** A refresh offered to the user. Shown as a button; running it is the user's click, never the model's. */
+  proposal?: RefreshProposal;
 }
 
 export interface AskTool {
@@ -911,7 +921,136 @@ const listGaps: AskTool = {
   },
 };
 
-export const ASK_TOOLS: readonly AskTool[] = [findObjects, describeObject, explainTransform, traceField, analyzeChange, getDefinition, listGaps];
+const KIND_FOR_HEALTH: Record<string, CitableKind | null> = {
+  stream: 'stream',
+  transform: 'transform',
+  insight: 'insight',
+  segment: 'segment',
+  dlo: 'dlo',
+  dmo: 'dmo',
+  activation: 'activation',
+  connection: null,
+};
+
+const orgOverview: AskTool = {
+  spec: {
+    name: 'org_overview',
+    description:
+      'Summarize the whole org in one call: how many of each kind of object there are, what each data space holds, which sources feed the data streams, how much of the data model is mapped, how the transforms are doing, the audiences and activations, how fresh the streams are, and what DCAT cannot see. Use it first for any broad question such as "what is in this org", "give me an overview", "I just inherited this", or "explain this org to me", instead of many separate lookups. Then use health_check for what is wrong, stale or unused, and the specific tools for detail.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  async run(_input, context) {
+    const { inventory, state } = freshContext(context);
+    if (state.phase === 'discovering') {
+      return ok({ note: 'The inventory has not started to arrive, so there is nothing to summarise yet. Ask again in a moment.' }, [], 'Nothing to summarise yet');
+    }
+    if (state.phase === 'not-enabled') {
+      return ok({ note: 'Data 360 is not enabled for this org or user, so there is no metadata to summarise.' }, [], 'Data 360 is not enabled');
+    }
+    const overview = buildOverview(inventory);
+    const objects = overview.totals.dataLakeObjects + overview.totals.dataModelObjects;
+    return ok(
+      {
+        ...overview,
+        empty: state.phase === 'empty' ? 'This org has no Data 360 objects in the snapshot.' : undefined,
+        stillLoading: stillLoadingNote(state) ? `${stillLoadingNote(state)} Counts for these are partial.` : undefined,
+        notReadable: state.unreadable.length > 0 ? state.unreadable.slice(0, 6).map((entry) => `${entry.label} (${entry.status})`) : undefined,
+        cannotSee: CANNOT_SEE,
+        next: 'health_check lists what is failing, stale or unused. describe_object, explain_transform, trace_field and analyze_impact go deeper on one thing.',
+      },
+      [],
+      `Summarised the org: ${objects} objects across ${Math.max(overview.dataSpaces.length, 1)} data space${overview.dataSpaces.length === 1 ? '' : 's'}`,
+    );
+  },
+};
+
+const healthCheck: AskTool = {
+  spec: {
+    name: 'health_check',
+    description:
+      'Find what looks wrong, stale or unused in this org: streams and transforms whose last run failed or that never ran, paused or disconnected streams, insights, segments and activations reporting a failure, scheduled work that has not run for a week, and objects nothing loads, fills, reads or sends anywhere. Use it for "what is broken", "what is out of date", "what can I clean up" and "what should I look at first". Results are inferred from metadata and say so; run logs and error details are in Data 360 Monitoring Center.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        focus: { type: 'string', enum: ['all', 'problems', 'stale', 'unused'], description: 'Limit to one kind of finding. Default all.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  async run(input, context) {
+    const { inventory, graph, state } = freshContext(context);
+    if (state.phase === 'discovering' || state.phase === 'not-enabled') {
+      return ok({ note: state.phase === 'discovering' ? 'The inventory has not started to arrive, so nothing can be checked yet.' : 'Data 360 is not enabled, so there is nothing to check.' }, [], 'Nothing to check yet');
+    }
+    const focus = input.focus === 'problems' || input.focus === 'stale' || input.focus === 'unused' ? input.focus : 'all';
+    const report = buildHealth(inventory, graph, state, focus);
+    const shown = [...report.problems, ...report.stale, ...report.unused];
+    const withRef = (item: HealthItem) => ({
+      ref: KIND_FOR_HEALTH[item.kind] ? refFor(inventory, KIND_FOR_HEALTH[item.kind]!, item.apiName) : null,
+      name: clean(item.label, 80),
+      issue: item.issue,
+    });
+    const evidence = shown.flatMap((item) => (KIND_FOR_HEALTH[item.kind] ? refFor(inventory, KIND_FOR_HEALTH[item.kind]!, item.apiName) ?? [] : []));
+    const loading = stillLoadingNote(state);
+    const totalFindings = report.totalProblems + report.totalStale + report.totalUnused;
+    return ok(
+      {
+        rules: report.rules,
+        problems: focus === 'all' || focus === 'problems' ? { total: report.totalProblems, shown: report.problems.map(withRef) } : undefined,
+        stale: focus === 'all' || focus === 'stale' ? { total: report.totalStale, shown: report.stale.map(withRef) } : undefined,
+        unused: focus === 'all' || focus === 'unused' ? { total: report.totalUnused, shown: report.unused.map(withRef) } : undefined,
+        missingReferences: focus === 'all' || focus === 'problems'
+          ? { total: report.totalMissingReferences, shown: report.missingReferences }
+          : undefined,
+        notChecked: report.notChecked.length > 0 ? report.notChecked : undefined,
+        stillLoading: loading ? `${loading} Findings may be incomplete.` : undefined,
+        whereElse: 'Run logs and error details are in Data 360 Monitoring Center; DCAT shows only what the metadata says.',
+      },
+      evidence,
+      totalFindings === 0 ? 'Checked for problems, stale and unused objects: none found' : `Checked health: ${report.totalProblems} problem${report.totalProblems === 1 ? '' : 's'}, ${report.totalStale} stale, ${report.totalUnused} possibly unused`,
+    );
+  },
+};
+
+const suggestRefresh: AskTool = {
+  spec: {
+    name: 'suggest_refresh',
+    description:
+      'Offer to reload part of the inventory from the org, when the user asks for fresh data or when what you found looks out of date or incomplete. This does NOT refresh anything: it shows the user a confirmation button, and only their click runs it. Name what to reload (for example dmos, streams, transforms, or all). Never tell the user it has been refreshed, only that you have offered it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        targets: { type: 'array', items: { type: 'string', enum: [...REFRESH_TARGETS] }, description: 'What to reload. Joined data reloads with it, and the button says so.' },
+        reason: { type: 'string', description: 'One short sentence on why, shown to the user.' },
+      },
+      required: ['targets'],
+      additionalProperties: false,
+    },
+  },
+  async run(input, context) {
+    if (!context.canRefresh) return failure('Refreshing is only offered when you run DCAT on your own computer with a connected org.');
+    const proposals = context.proposals ?? [];
+    if (proposals.length > 0) return failure('A refresh has already been offered for this answer. Ask the user to confirm it first.');
+    const proposal = planRefresh(Array.isArray(input.targets) ? input.targets : [], text(input, 'reason', 200));
+    if (!proposal) return failure(`Name at least one of: ${REFRESH_TARGETS.join(', ')}.`);
+    proposals.push(proposal);
+    return {
+      ...ok(
+        {
+          offered: true,
+          willReload: proposal.asked,
+          alsoReloads: proposal.alsoReloads.length > 0 ? proposal.alsoReloads[0] : undefined,
+          important: 'A confirmation button is now shown to the user. NOTHING has been refreshed and you cannot refresh it yourself. Tell the user you have offered it and that pressing the button starts it. Do not say it was refreshed.',
+        },
+        [],
+        `Offered to refresh ${proposal.asked}`,
+      ),
+      proposal,
+    };
+  },
+};
+
+export const ASK_TOOLS: readonly AskTool[] = [findObjects, describeObject, explainTransform, traceField, analyzeChange, getDefinition, listGaps, orgOverview, healthCheck, suggestRefresh];
 
 export function toolSpecs(): ToolSpec[] {
   return ASK_TOOLS.map((tool) => tool.spec);

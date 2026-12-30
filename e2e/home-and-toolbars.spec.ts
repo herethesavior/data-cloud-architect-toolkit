@@ -62,3 +62,17 @@ for (const path of ['/lineage', '/erd']) {
     await expect(page.getByLabel('Auto-layout direction')).toBeHidden();
   });
 }
+
+test('Ask leads with the questions someone who inherited an org asks, and explains a refresh command in demo mode', async ({ page }) => {
+  await page.goto('/');
+  const ask = page.getByTestId('home-ask');
+  const examples = ask.getByRole('group', { name: 'Example questions' }).getByRole('button');
+  await expect(examples.nth(0)).toHaveText('Give me an overview of this org');
+  await expect(examples.nth(1)).toHaveText('What looks broken, stale or unused?');
+
+  // "refresh the DMOs" is an instruction to DCAT, not a question for a model. Demo data is fixed, so it says so.
+  await ask.getByLabel('Your question').fill('refresh the DMOs');
+  await ask.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(ask.getByRole('status').filter({ hasText: 'Demo mode uses fixed sample data' })).toBeVisible();
+  await expect(ask.getByRole('region', { name: 'Refresh offer' })).toHaveCount(0);
+});

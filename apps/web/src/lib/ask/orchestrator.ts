@@ -10,6 +10,7 @@ import type { ToolContext } from './tools.ts';
 import { askInventoryState } from './snapshotState.ts';
 import type { AskInventoryState, AskPhase } from './snapshotState.ts';
 import type { LiveRecord } from './live.ts';
+import type { RefreshProposal } from './refreshPlan.ts';
 import { addUsage, AskError, EMPTY_USAGE } from './types.ts';
 import type { AskSettings, ChatMessage, LlmProvider, LlmUsage, ToolResult } from './types.ts';
 import { totalTokens } from './usage.ts';
@@ -69,6 +70,8 @@ export interface AskResult {
   /** Plain-language limits, added by DCAT in code rather than left to the model. */
   caveats: string[];
   snapshot: AnswerSnapshot;
+  /** A refresh the assistant offered. The panel shows a confirm button; nothing has run. */
+  proposal?: RefreshProposal;
 }
 
 export interface AskRunInput {
@@ -128,6 +131,12 @@ export function describeCall(name: string, input: Record<string, unknown>): stri
       return `Reading the ${input.kind === 'segment' ? 'rule' : 'calculation'} of ${str(input.name)}`;
     case 'list_gaps':
       return 'Checking what is missing from the snapshot';
+    case 'org_overview':
+      return 'Summarising the whole org';
+    case 'health_check':
+      return input.focus === 'unused' ? 'Looking for objects nothing uses' : input.focus === 'stale' ? 'Looking for stale streams and transforms' : 'Checking for problems, stale and unused objects';
+    case 'suggest_refresh':
+      return 'Preparing a refresh for you to confirm';
     default:
       return `Checking ${name.replace(/_/g, ' ')} ${describeInput(input)}`.trim();
   }
@@ -252,7 +261,9 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
   const specs = toolSpecs();
   // Records read live during this question. The same map is handed to the tools so they can add to it.
   const liveRecords = input.tools.liveRecords ?? new Map<string, LiveRecord>();
-  const toolContext: ToolContext = { ...input.tools, liveRecords };
+  // Refreshes offered during this question; the same array is handed to the tools.
+  const proposals: RefreshProposal[] = input.tools.proposals ?? [];
+  const toolContext: ToolContext = { ...input.tools, liveRecords, proposals };
   const startState = input.state ?? askInventoryState(inventory, { hasContext: true });
   let messages: ChatMessage[] = [{ role: 'user', content: buildUserMessage(input.question, inventory, input.prior, startState) }];
   const evidence = new Set<string>();
@@ -411,6 +422,7 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
       state: finalState,
       liveCount,
     }),
+    ...(proposals[0] ? { proposal: proposals[0] } : {}),
     snapshot: {
       generatedAt: finalState.generatedAt,
       phase: finalState.phase,

@@ -169,13 +169,19 @@ Large orgs can exceed the relay's 5 MiB response cap. The fix is split between t
 
 | Module | Role |
 | --- | --- |
-| `tools.ts` | Seven read-only lookups (find objects, describe an object, explain a transform, trace a field, analyze impact, read an insight or segment definition, list gaps). They run in the browser over the loaded snapshot; explaining a transform may first fetch that transform's detail through the existing connection, reusing the same cache the Data Transform Explorer uses. Each returns a small, ranked, size-capped result with evidence refs, built on the existing search, lineage, impact, and transform explainers. |
+| `tools.ts` | Ten tools. Seven read-only lookups (find objects, describe an object, explain a transform, trace a field, analyze impact, read an insight or segment definition, list gaps), two computed summaries (`org_overview`, `health_check`, built in `overview.ts`), and `suggest_refresh`, which only proposes (see below). They run in the browser over the loaded snapshot; explaining a transform may first fetch that transform's detail through the existing connection, reusing the same cache the Data Transform Explorer uses. Each returns a small, ranked, size-capped result with evidence refs, built on the existing search, lineage, impact, and transform explainers. |
 | `orchestrator.ts` | The bounded loop: tool rounds, a per-request input budget (old lookups are shrunk, then it stops), a session budget, parallel local tool calls, abort, and caveats added in code rather than left to the model. |
 | `prompt.ts` | A constant system prompt (so provider caching holds) plus a first message with a few counts, local name hints, and recent turns. |
 | `providers/` | Adapters for Anthropic and OpenAI-compatible servers, using the official SDKs loaded on first use. They send cache breakpoints and low effort where supported, parse provider usage including cached tokens, and map failures to plain wording. |
 | `citations.ts` | Answers cite `[[kind:apiName]]`. A citation becomes a link only if a lookup in this answer returned it and the record still exists; otherwise it is shown marked unverified. |
 | `keyStore.ts` | Session-memory key by default; optional AES-GCM wrapping under a non-extractable key in IndexedDB. |
 | `requestLog.ts`, `usage.ts` | The last request in plain text for the user, and this session's token use. |
+
+### Overview, health and refresh
+
+`org_overview` answers "what is in this org" in one bounded result: counts, objects by data space, the sources feeding streams, how much of the model is mapped, transform and audience summaries, stream freshness, and a plain list of what DCAT cannot see (run logs, audit trail, permissions, source control, records). `health_check` finds failed or never-run streams and transforms, paused or disconnected streams, insights, segments and activations reporting a failure, scheduled work that went quiet for a week, and objects nothing loads, fills, reads or activates; it states its rules, labels "unused" as inferred, and lists what it could not check because a type was still loading. Salesforce documents no method for finding unused Data 360 objects, so that part is DCAT's own and is worded as such.
+
+`suggest_refresh` follows the rule that approval sits outside the model: it validates names against a fixed list (`refreshPlan.ts`), records one proposal per answer, and returns it as data. `RefreshProposalCard` (drawn by the page) shows what will reload, including the joined families the page buttons reload with it (`REFRESH_GROUPS` in `refreshScope.ts` is shared, so the two cannot disagree), and only its button calls `InventoryActions.refreshFamilies`. A typed "refresh DMOs" is parsed by `parseRefreshCommand` with no model, so it also works before a model is connected.
 
 ### While the inventory is still loading
 
