@@ -1,5 +1,5 @@
 import type { FocusObject } from '../objectDetail.ts';
-import type { AnswerSegment } from './citations.ts';
+import type { AnswerSegment, EvidenceRef } from './citations.ts';
 
 /**
  * Turns a model answer into a small, closed set of blocks the UI can render
@@ -17,6 +17,8 @@ export type Inline =
   | { type: 'bold'; text: string }
   | { type: 'code'; text: string }
   | { type: 'cite'; label: string; focus: FocusObject }
+  /** A record read live from the org that the snapshot does not have yet. */
+  | { type: 'live'; label: string; ref: EvidenceRef }
   | { type: 'unverified'; label: string };
 
 export type TableAlign = 'left' | 'right' | 'center';
@@ -52,7 +54,7 @@ function tokenise(text: string): Inline[] {
 }
 
 /** A line before inline styling: text stays raw (so code keeps its characters), citations stay whole. */
-type Part = { kind: 'text'; text: string } | { kind: 'cite'; label: string; focus: FocusObject } | { kind: 'unverified'; label: string };
+type Part = { kind: 'text'; text: string } | { kind: 'cite'; label: string; focus: FocusObject } | { kind: 'live'; label: string; ref: EvidenceRef } | { kind: 'unverified'; label: string };
 type Line = Part[];
 
 function rawOf(line: Line): string {
@@ -62,6 +64,7 @@ function rawOf(line: Line): string {
 function inlineOf(line: Line): Inline[] {
   return line.flatMap((part): Inline[] => {
     if (part.kind === 'cite') return [{ type: 'cite', label: part.label, focus: part.focus }];
+    if (part.kind === 'live') return [{ type: 'live', label: part.label, ref: part.ref }];
     if (part.kind === 'unverified') return [{ type: 'unverified', label: part.label }];
     return tokenise(part.text);
   });
@@ -143,6 +146,10 @@ export function parseAnswerBlocks(segments: readonly AnswerSegment[]): AnswerBlo
   for (const segment of segments) {
     if (segment.type === 'citation' && segment.focus) {
       lines[lines.length - 1]!.push({ kind: 'cite', label: segment.text, focus: segment.focus });
+      continue;
+    }
+    if (segment.type === 'citation' && segment.live && segment.liveRef) {
+      lines[lines.length - 1]!.push({ kind: 'live', label: segment.text, ref: segment.liveRef });
       continue;
     }
     if (segment.type === 'unverified') {

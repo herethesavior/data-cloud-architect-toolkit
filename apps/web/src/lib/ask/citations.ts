@@ -95,6 +95,8 @@ export interface AnswerSegment {
    * in the snapshot yet, so there is no page to open until loading catches up.
    */
   live?: boolean;
+  /** The record a live citation points at, so the page can open it once the snapshot has caught up. */
+  liveRef?: EvidenceRef;
 }
 
 export interface CitationReport {
@@ -139,7 +141,7 @@ export function verifyCitations(
       segments.push({ type: 'citation', text: resolved.label, focus: resolved.focus });
     } else if (liveRecord && evidence.has(evidenceKey(liveRecord))) {
       verified += 1;
-      segments.push({ type: 'citation', text: liveRecord.label, live: true });
+      segments.push({ type: 'citation', text: liveRecord.label, live: true, liveRef: { kind: liveRecord.kind, apiName: liveRecord.apiName } });
     } else {
       rejected.push(match[1]!.trim());
       segments.push({ type: 'unverified', text: match[1]!.trim() });
