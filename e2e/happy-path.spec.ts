@@ -2652,7 +2652,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('Data Lake Object (DLO)')).toBeVisible();
   await expect(page.getByText('Discovery Health')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Filter glossary terms' }).fill('unified model');
-  await expect(page.getByText(/Showing 1 of 25 terms/)).toBeVisible();
+  await expect(page.getByText(/Showing 1 of 26 terms/)).toBeVisible();
   await expect(page).toHaveURL(/topic=glossary/);
 
   await page.reload();
