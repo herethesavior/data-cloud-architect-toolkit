@@ -14,7 +14,11 @@ by release train rather than by individual unpublished versions.
 
 ## [Unreleased]
 
-Ask works while the inventory is still loading, empty or partial, and the interface is easier to read for people who are not architects.
+## [Local 0.4.0 and Bridge 0.5.1] — 2026-12-31
+
+Ask works while the inventory is still loading, empty or partial, can use skills, keeps a conversation, and the interface is easier to read for people who are not architects.
+
+The bridge is rebuilt with the updated shared packages: data streams now carry the outcome of their last run, and the Salesforce CLI queue has an interactive lane that the bridge itself does not use. Nothing in the hosted site or the bridge's typed operations changes.
 
 ### Added
 

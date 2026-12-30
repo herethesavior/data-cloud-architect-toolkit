@@ -2418,7 +2418,8 @@ describe('relay chunked delivery retries', () => {
     // of presenting the last chunk as a plain complete result.
     const reread = await readState();
     expect(reread).toMatchObject({ status: 'completed', chunked: true });
-  });
+    // Builds and walks a 9,000-object snapshot in chunks: about 2 s alone, far more on a busy machine running the whole suite.
+  }, 90_000);
 
   it('wipes relay state when its alarm finds the session expired', async () => {
     const sql = new FakeSqlStorage();
