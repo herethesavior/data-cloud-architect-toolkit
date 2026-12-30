@@ -28,7 +28,8 @@ function initialPreset(settings: AskSettings): PresetId {
   if (settings.provider === 'anthropic') return 'claude';
   if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(settings.baseUrl)) return 'local';
   if (settings.baseUrl.includes('api.openai.com')) return 'openai';
-  return settings.baseUrl ? 'other' : 'claude';
+  // An OpenAI-compatible setup with no address yet is still not Claude: the model name it holds would not be one.
+  return 'other';
 }
 
 interface AskSetupProps {
@@ -57,7 +58,8 @@ export function AskSetup({ settings, update, pendingQuestion, onConnected, onCan
   }, []);
   const [presetId, setPresetId] = useState<PresetId>(() => initialPreset(settings));
   const preset = PRESETS.find((candidate) => candidate.id === presetId)!;
-  const [model, setModel] = useState(settings.provider === 'anthropic' ? '' : settings.model);
+  // Reconnecting keeps the model already chosen (a Sonnet stays Sonnet). The default Claude model is shown as the hint instead.
+  const [model, setModel] = useState(() => (settings.provider === PRESETS.find((candidate) => candidate.id === presetId)!.provider && settings.model !== DEFAULT_ASK_SETTINGS.model ? settings.model : ''));
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl || preset.baseUrl);
   const [apiKey, setApiKey] = useState('');
   const [remember, setRemember] = useState(settings.rememberKey);
@@ -65,6 +67,8 @@ export function AskSetup({ settings, update, pendingQuestion, onConnected, onCan
   const [problem, setProblem] = useState<{ message: string; hint: string | null } | null>(null);
 
   const choose = (next: Preset) => {
+    // A model name belongs to the kind of provider it was chosen for.
+    if (next.provider !== preset.provider) setModel('');
     setPresetId(next.id);
     setBaseUrl(next.baseUrl);
     setProblem(null);
@@ -90,7 +94,8 @@ export function AskSetup({ settings, update, pendingQuestion, onConnected, onCan
     setProblem(null);
     const result = await connectProvider(
       {
-        draft: { ...settings, provider: preset.provider, baseUrl: urlCheck?.ok ? urlCheck.url : '', model: effectiveModel },
+        // A gateway address saved for Claude is kept; only another kind of provider takes its address from the form.
+        draft: { ...settings, provider: preset.provider, baseUrl: preset.provider === 'anthropic' ? (settings.provider === 'anthropic' ? settings.baseUrl : '') : urlCheck?.ok ? urlCheck.url : '', model: effectiveModel },
         apiKey: preset.needsKey ? apiKey : '',
         remember,
       },
@@ -164,7 +169,9 @@ export function AskSetup({ settings, update, pendingQuestion, onConnected, onCan
       </div>
 
       {preset.id === 'claude' ? (
-        <p className="text-xs text-ink-soft">Uses {DEFAULT_ASK_SETTINGS.model}, the fastest and cheapest Claude. You can change the model in Settings.</p>
+        <p className="text-xs text-ink-soft">
+          Uses {effectiveModel}{effectiveModel === DEFAULT_ASK_SETTINGS.model ? ", the fastest and cheapest Claude" : ""}. You can change the model from the Model menu or in Settings.
+        </p>
       ) : null}
       {preset.id === 'local' ? (
         <p className="text-xs text-ink-soft">Start Ollama first, with browser access allowed (<span className="mono">OLLAMA_ORIGINS</span>). Nothing leaves this computer.</p>

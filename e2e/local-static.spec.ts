@@ -43,3 +43,33 @@ test('live Settings renders connector diagnostics from the packaged connector', 
   await expect(page.getByText('Connection status')).toBeVisible();
   await expect(page.getByText(dcatPackage.version)).toBeVisible();
 });
+
+test('the packaged app works under its content security policy, with no violations', async ({ page }) => {
+  const violations: string[] = [];
+  page.on('console', (message) => {
+    if (/Content Security Policy|violates the following/i.test(message.text())) violations.push(message.text());
+  });
+  await page.addInitScript(() => {
+    (window as unknown as { __cspViolations: string[] }).__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', (event) => {
+      (window as unknown as { __cspViolations: string[] }).__cspViolations.push(`${event.violatedDirective} ${event.blockedURI}`);
+    });
+  });
+
+  const response = await page.goto('/settings');
+  const policy = response!.headers()['content-security-policy'] ?? '';
+  expect(policy).toContain("script-src 'self'");
+  expect(policy).not.toMatch(/unsafe-inline|unsafe-eval/);
+
+  // Exercise what runs script: the assistant settings, a skill saved to IndexedDB, and a route change.
+  await expect(page.getByTestId('skills-settings')).toBeVisible();
+  await page.getByLabel("Or paste the skill's text").fill('---\nname: csp-check\ndescription: Checks things. Use when asked.\n---\n\nBe brief.\n');
+  await page.getByRole('button', { name: 'Review pasted skill' }).click();
+  await page.getByTestId('skill-review').getByRole('button', { name: 'Add, keep off' }).click();
+  await expect(page.getByTestId('skill-csp-check')).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByTestId('home-ask')).toBeVisible();
+
+  expect(await page.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations)).toEqual([]);
+  expect(violations).toEqual([]);
+});

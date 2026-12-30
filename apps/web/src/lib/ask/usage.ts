@@ -7,10 +7,10 @@ import type { LlmProvider, LlmRequest, LlmTurn, LlmUsage } from './types.ts';
  * only: closing the tab starts a fresh count, and nothing here is persisted.
  */
 export interface SessionUsage extends LlmUsage {
-  questions: number;
+  requests: number;
 }
 
-let state: SessionUsage = { ...EMPTY_USAGE, questions: 0 };
+let state: SessionUsage = { ...EMPTY_USAGE, requests: 0 };
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -18,12 +18,12 @@ function emit(): void {
 }
 
 export function recordUsage(usage: LlmUsage): void {
-  state = { ...addUsage(state, usage), questions: state.questions + 1 };
+  state = { ...addUsage(state, usage), requests: state.requests + 1 };
   emit();
 }
 
 export function resetSessionUsage(): void {
-  state = { ...EMPTY_USAGE, questions: 0 };
+  state = { ...EMPTY_USAGE, requests: 0 };
   emit();
 }
 

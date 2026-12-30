@@ -4,6 +4,17 @@ import type { ConnectorConfig } from './config.ts';
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
+/**
+ * What the page may run and embed. Only scripts from this app itself may run (no inline script, no eval,
+ * no script from anywhere else), which is what keeps a remembered AI key, held encrypted in this browser,
+ * out of reach of injected script. Nothing may frame the page, change its base address, or turn on plugins.
+ *
+ * It deliberately sets no connect-src: the AI provider is whatever the person chooses (their own gateway,
+ * a model on this computer), so the page cannot know the address in advance. It also leaves styles alone,
+ * because the interface positions menus with inline style attributes.
+ */
+export const LOCAL_CONTENT_SECURITY_POLICY = "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+
 function hostnameOf(value: string): string | null {
   try {
     return new URL(`http://${value}`).hostname.toLowerCase();
@@ -51,6 +62,7 @@ export function registerSecurity(app: FastifyInstance, _config: ConnectorConfig)
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Frame-Options', 'DENY');
+    reply.header('Content-Security-Policy', LOCAL_CONTENT_SECURITY_POLICY);
     if (isApiRequestPath(request.url)) reply.header('Cache-Control', 'no-store');
   });
 }

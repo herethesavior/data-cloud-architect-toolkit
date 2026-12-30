@@ -490,7 +490,7 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
           onAskAgain={() => void ask(latest.result.question, latest.result.skillsUsed?.find((use) => use.chosen)?.name ?? null)}
           followUps={followUps}
           onFollowUp={(next) => { setQuestion(''); void ask(next); }}
-          sessionNote={`${session.questions > 0 ? ` · this session ≈${formatTokens(totalTokens(session))} tokens` : ''}${settings.sessionTokenBudget > 0 ? ` of ${formatTokens(settings.sessionTokenBudget)}` : ''}`}
+          sessionNote={`${session.requests > 0 ? ` · this session ≈${formatTokens(totalTokens(session))} tokens` : ''}${settings.sessionTokenBudget > 0 ? ` of ${formatTokens(settings.sessionTokenBudget)}` : ''}`}
         />
       ) : null}
 

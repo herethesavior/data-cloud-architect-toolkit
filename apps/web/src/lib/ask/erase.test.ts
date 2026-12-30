@@ -28,6 +28,6 @@ describe('erasing assistant data', () => {
     expect(await keyStore.get()).toBeNull();
     expect(currentAskSettings()).toEqual(DEFAULT_ASK_SETTINGS);
     expect(getLastRequest()).toBeNull();
-    expect(getSessionUsage().questions).toBe(0);
+    expect(getSessionUsage().requests).toBe(0);
   });
 });

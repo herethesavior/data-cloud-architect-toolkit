@@ -161,6 +161,22 @@ describe('local connector API', () => {
     await app.close();
   }, 20_000);
 
+  it('lets only scripts from the app itself run, and nothing frame or reshape the page', async () => {
+    const app = await demoApp();
+    for (const url of ['/api/health', '/', '/index.html']) {
+      const response = await app.inject({ method: 'GET', url, headers: localHeaders });
+      const policy = String(response.headers['content-security-policy']);
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).not.toMatch(/unsafe-inline|unsafe-eval|\*/);
+      expect(policy).toContain("object-src 'none'");
+      expect(policy).toContain("base-uri 'none'");
+      expect(policy).toContain("frame-ancestors 'none'");
+      // The provider is the person's choice, so the page cannot name it in advance.
+      expect(policy).not.toContain('connect-src');
+    }
+    await app.close();
+  });
+
   it('reports health in demo mode without touching the CLI', async () => {
     const app = await demoApp();
     const response = await app.inject({ method: 'GET', url: '/api/health', headers: localHeaders });

@@ -130,8 +130,8 @@ export async function createAnthropicProvider(options: AnthropicProviderOptions)
         // Not a forced tool choice (current models reject those); 'none' only forbids calling tools.
         if (request.toolChoice === 'none') params.tool_choice = { type: 'none' };
       }
-      // Effort trades thinking depth for tokens. The tools do the heavy lifting here,
-      // so the cheapest setting is right, but only where the model accepts it.
+      // Effort trades thinking depth for tokens. The depth the person chose on Home sets it ('low' is only
+      // the fallback when none was passed), and it is sent only where the model accepts it.
       if (!options.baseUrl && supportsEffort(options.model)) params.output_config = { effort: request.effort ?? 'low' };
       try {
         return parseAnthropicResponse(await client.messages.create(params, { signal: request.signal }));

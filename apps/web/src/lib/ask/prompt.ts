@@ -11,7 +11,7 @@ import type { AskInventoryState } from './snapshotState.ts';
  * prefix (tools, then system, then messages), so anything that changes per
  * question or per org (names, counts, the date) lives in the first user message
  * instead. Editing this text invalidates every user's cache once, so change it
- * deliberately; prompt.test.ts pins its length and shape.
+ * deliberately; support.test.ts pins its length and shape.
  */
 export const SYSTEM_PROMPT = `You are DCAT Assistant, built into a read-only workbench for Salesforce Data 360 (Data Cloud) metadata. You answer questions about ONE org by calling tools that read that org's metadata snapshot.
 
