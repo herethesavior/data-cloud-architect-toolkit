@@ -46,7 +46,7 @@ export function ScrollFade({ children, className = '', scrollClassName = '' }: S
 
   return (
     <div className={`relative min-h-0 ${className}`}>
-      <div ref={scroller} onScroll={sync} className={`h-full overflow-y-auto ${scrollClassName}`}>
+      <div ref={scroller} onScroll={sync} className={`scroll-slim h-full overflow-y-auto ${scrollClassName}`}>
         {children}
       </div>
       {moreBelow ? <div aria-hidden="true" className="scroll-fade-bottom" /> : null}

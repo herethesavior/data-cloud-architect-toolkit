@@ -44,6 +44,7 @@ The bridge is rebuilt with the updated shared packages: data streams now carry t
 - Mappings, Audiences and Field Trace have their own navigation icons. The sidebar and the mobile drawer fade out when more is below and re-measure when the text size or density changes.
 - Two type sizes between the standard steps (13px and 15px) are theme tokens with whole-pixel line heights instead of arbitrary values. Table links no longer override utility classes and widen their hit area only when they are the only link in the cell. The font preload follows the configured base path.
 - Loading lines in the transform drawer use one shared loading style.
+- The desktop menu scrolls with a slim, rounded scrollbar that stays quiet until the pointer is over it and no longer drags the page behind it. A selected menu item no longer wraps onto a second line ("Data Transform Explorer" did in the comfortable density): the selected marker no longer takes room from the label, labels never wrap, and the menu grows with the text size.
 
 ### Fixed
 
