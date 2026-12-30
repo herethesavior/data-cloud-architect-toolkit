@@ -161,6 +161,22 @@ describe('local connector API', () => {
     await app.close();
   }, 20_000);
 
+  it('lets only scripts from the app itself run, and nothing frame or reshape the page', async () => {
+    const app = await demoApp();
+    for (const url of ['/api/health', '/', '/index.html']) {
+      const response = await app.inject({ method: 'GET', url, headers: localHeaders });
+      const policy = String(response.headers['content-security-policy']);
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).not.toMatch(/unsafe-inline|unsafe-eval|\*/);
+      expect(policy).toContain("object-src 'none'");
+      expect(policy).toContain("base-uri 'none'");
+      expect(policy).toContain("frame-ancestors 'none'");
+      // The provider is the person's choice, so the page cannot name it in advance.
+      expect(policy).not.toContain('connect-src');
+    }
+    await app.close();
+  });
+
   it('reports health in demo mode without touching the CLI', async () => {
     const app = await demoApp();
     const response = await app.inject({ method: 'GET', url: '/api/health', headers: localHeaders });
@@ -548,6 +564,36 @@ describe('local connector API', () => {
       '/services/data/v65.0/ssot/data-transforms/Account_Transform/run-history',
       '/services/data/v65.0/ssot/data-transforms/Account_Transform/schedule',
     ]));
+    await app.close();
+  });
+
+  it('reads only the definition, at interactive priority, when asked for an explanation', async () => {
+    const config = testConfig('live');
+    const runner = liveCliRunner();
+    const app = await buildApp({ config, runner });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/orgs/demo-uat/data-transforms/Account_Transform?scope=explanation&priority=interactive',
+      headers: localHeaders,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().sections).toEqual({ detail: 'available', runHistory: 'not-started', schedule: 'not-started' });
+
+    const transformReads = vi.mocked(runner.run).mock.calls
+      .filter(([args]) => args[3]?.includes('/data-transforms/'));
+    expect(transformReads.map(([args]) => args[3])).toEqual([
+      '/services/data/v65.0/ssot/data-transforms/Account_Transform?filterGroup=Big',
+    ]);
+    expect(transformReads[0]![1]).toMatchObject({ priority: 'interactive' });
+
+    // Anything other than the two allowlisted hints is ignored, not trusted.
+    const ignored = await app.inject({
+      method: 'GET',
+      url: '/api/orgs/demo-uat/data-transforms/Account_Transform?scope=everything&priority=urgent',
+      headers: localHeaders,
+    });
+    expect(ignored.json().sections.runHistory).toBe('available');
     await app.close();
   });
 

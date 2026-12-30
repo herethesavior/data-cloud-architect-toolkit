@@ -16,6 +16,21 @@ function nameOf(error: unknown): string {
   return typeof error === 'object' && error !== null ? String((error as { name?: unknown }).name ?? '') : '';
 }
 
+/** How long the provider asked us to wait, from its Retry-After header, when it gave a sensible number. */
+function retryAfterSeconds(error: unknown): number | null {
+  const headers = typeof error === 'object' && error !== null ? (error as { headers?: unknown }).headers : undefined;
+  let value: unknown;
+  if (headers && typeof (headers as { get?: unknown }).get === 'function') value = (headers as { get(name: string): unknown }).get('retry-after');
+  else if (headers && typeof headers === 'object') value = (headers as Record<string, unknown>)['retry-after'];
+  const seconds = typeof value === 'string' || typeof value === 'number' ? Number(value) : Number.NaN;
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= 3_600 ? Math.ceil(seconds) : null;
+}
+
+function describeWait(seconds: number): string {
+  if (seconds < 90) return `${seconds} second${seconds === 1 ? '' : 's'}`;
+  return `${Math.ceil(seconds / 60)} minutes`;
+}
+
 const CONTEXT_TOO_LONG = /prompt is too long|context.{0,20}(length|window)|maximum context|too many tokens|request too large|input is too long/i;
 
 /**
@@ -39,7 +54,14 @@ export function mapProviderError(error: unknown, apiKey: string | null, model: s
     return new AskError('model', `The provider does not recognise the model "${model}".`, 'Check the model name in Settings. Some providers list their exact model IDs in their console.');
   }
   if (status === 429) {
-    return new AskError('rate-limit', 'The provider is rate limiting this key.', 'Wait a minute and try again, or check the plan and limits on your provider account.');
+    const wait = retryAfterSeconds(error);
+    return new AskError(
+      'rate-limit',
+      'The provider is rate limiting this key.',
+      wait
+        ? `The provider asks you to wait about ${describeWait(wait)}, then try again. You can also check the plan and limits on your provider account.`
+        : 'Wait a minute and try again, or check the plan and limits on your provider account.',
+    );
   }
   if (status === 413 || (status === 400 && CONTEXT_TOO_LONG.test(raw))) {
     return new AskError('context', 'The question needed more context than the model accepts.', 'Ask about one object or transform at a time, or choose a model with a larger context window.');

@@ -205,7 +205,9 @@ test('data space cards keep one height and chip paging does not shift the grid',
   await page.goto('/data-spaces');
   await expect(page.locator('main section.panel')).toHaveCount(9);
   // Measure with the page font in place, or a late font swap reads as a layout shift.
-  await page.evaluate(() => document.fonts.ready);
+  // Resolve to nothing (the FontFaceSet itself cannot be sent back to the test), then prove the face really loaded.
+  await page.evaluate(async () => { await document.fonts.ready; });
+  expect(await page.evaluate(() => document.fonts.check('14px "Inter Variable"'))).toBe(true);
   const before = await geometry();
   expect(Math.max(...before.heights) - Math.min(...before.heights)).toBeLessThanOrEqual(2);
 

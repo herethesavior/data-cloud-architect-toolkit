@@ -129,28 +129,57 @@ export function resetCliReadConcurrencyForTests(): void {
   cliReadConcurrency = CLI_READ_CONCURRENCY;
 }
 
+/**
+ * Extra shared-read slots reserved for interactive reads (a person waiting on an
+ * answer). Background discovery keeps the normal {@link CLI_READ_CONCURRENCY};
+ * up to this many interactive reads may run on top of it, so a question
+ * asked mid-discovery never waits for a background page slot to free up. There
+ * is no burst once shared reads are disabled (fully serial mode).
+ */
+export const CLI_INTERACTIVE_BURST = 2;
+
+/** Who is waiting on a command. Interactive reads are queued ahead of background reads. */
+export type CliPriority = 'background' | 'interactive';
+
 interface QueuedCommand {
   shared: boolean;
+  interactive: boolean;
   operation: () => Promise<unknown>;
   resolve: (value: never) => void;
   reject: (error: unknown) => void;
+  /** Detach the abort listener once the entry leaves the queue, so a shared signal does not collect one per read. */
+  cleanup?: () => void;
 }
 
 const commandQueue: QueuedCommand[] = [];
 let runningExclusive = false;
 let runningShared = 0;
+let runningInteractive = 0;
+
+/** Whether the head shared read may start now, counting the interactive burst slot. */
+function canStartShared(head: QueuedCommand): boolean {
+  if (runningExclusive) return false;
+  if (runningShared < cliReadConcurrency) return true;
+  return head.interactive
+    && cliReadConcurrency > 1
+    && runningInteractive < CLI_INTERACTIVE_BURST
+    && runningShared < cliReadConcurrency + CLI_INTERACTIVE_BURST;
+}
 
 function pumpCommandQueue(): void {
   while (commandQueue.length > 0) {
     const head = commandQueue[0]!;
     if (head.shared) {
-      if (runningExclusive || runningShared >= cliReadConcurrency) return;
+      if (!canStartShared(head)) return;
       commandQueue.shift();
+      head.cleanup?.();
       runningShared += 1;
+      if (head.interactive) runningInteractive += 1;
       void runQueuedCommand(head, true);
     } else {
       if (runningExclusive || runningShared > 0) return;
       commandQueue.shift();
+      head.cleanup?.();
       runningExclusive = true;
       void runQueuedCommand(head, false);
     }
@@ -163,20 +192,58 @@ async function runQueuedCommand(entry: QueuedCommand, shared: boolean): Promise<
   } catch (error) {
     entry.reject(error);
   } finally {
-    if (shared) runningShared -= 1;
-    else runningExclusive = false;
+    if (shared) {
+      runningShared -= 1;
+      if (entry.interactive) runningInteractive -= 1;
+    } else {
+      runningExclusive = false;
+    }
     pumpCommandQueue();
   }
 }
 
-function enqueueCommand<T>(operation: () => Promise<T>, shared = false): Promise<T> {
+/**
+ * Interactive entries go right after the last queued exclusive or interactive
+ * entry: they jump queued background reads, but never a queued exclusive
+ * command (so exclusive work is still never starved) and never each other.
+ */
+function insertionIndex(interactive: boolean): number {
+  if (!interactive) return commandQueue.length;
+  for (let index = commandQueue.length - 1; index >= 0; index -= 1) {
+    const entry = commandQueue[index]!;
+    if (!entry.shared || entry.interactive) return index + 1;
+  }
+  return 0;
+}
+
+function enqueueCommand<T>(
+  operation: () => Promise<T>,
+  shared = false,
+  priority: CliPriority = 'background',
+  signal?: AbortSignal,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    commandQueue.push({
+    const entry: QueuedCommand = {
       shared,
+      interactive: priority === 'interactive',
       operation: operation as () => Promise<unknown>,
       resolve: resolve as (value: never) => void,
       reject,
-    });
+    };
+    commandQueue.splice(insertionIndex(entry.interactive), 0, entry);
+    // A caller that gives up before its turn leaves the queue instead of
+    // holding a place (or blocking shared reads behind a queued exclusive).
+    if (signal) {
+      const onAbort = () => {
+        const index = commandQueue.indexOf(entry);
+        if (index === -1) return;
+        commandQueue.splice(index, 1);
+        reject(cancelledRunError());
+        pumpCommandQueue();
+      };
+      entry.cleanup = () => signal.removeEventListener('abort', onAbort);
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
     pumpCommandQueue();
   });
 }
@@ -207,6 +274,17 @@ export interface RunOptions {
    * login/org/write paths must never set this.
    */
   shared?: boolean;
+  /**
+   * Who is waiting. `interactive` reads (a question being answered right now)
+   * are queued ahead of background discovery reads and may use one extra
+   * shared slot. Defaults to `background`.
+   */
+  priority?: CliPriority;
+  /**
+   * Called when the command leaves the queue and is about to spawn. Lets a
+   * caller measure how long it waited in line, apart from how long the CLI took.
+   */
+  onStart?: () => void;
 }
 
 export interface ProcessRunner {
@@ -250,8 +328,9 @@ export class NodeProcessRunner implements ProcessRunner {
       // signal before spawning so a cancelled caller never starts a CLI process.
       const queued = enqueueCommand(async () => {
         if (signal?.aborted) throw cancelledRunError();
+        options.onStart?.();
         return this.runCommand(args, options);
-      }, options.shared === true);
+      }, options.shared === true, options.priority ?? 'background', signal);
       return await Promise.race([queued, aborted]);
     } finally {
       signal?.removeEventListener('abort', onAbort);

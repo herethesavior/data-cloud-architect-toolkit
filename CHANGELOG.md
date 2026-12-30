@@ -12,14 +12,64 @@ tags and squash-merged commit titles) and the "What changed" notes that
 previously lived only in `README.md`. Entries before the first tags are grouped
 by release train rather than by individual unpublished versions.
 
+## [Unreleased]
+
+## [Local 0.4.0 and Bridge 0.5.1] — 2026-12-31
+
+Ask works while the inventory is still loading, empty or partial, can use skills, keeps a conversation, and the interface is easier to read for people who are not architects.
+
+The bridge is rebuilt with the updated shared packages: data streams now carry the outcome of their last run, and the Salesforce CLI queue has an interactive lane that the bridge itself does not use. Nothing in the hosted site or the bridge's typed operations changes.
+
+### Added
+
+- **Ask on Home from the first moment.** It is the first card on Home and is no longer hidden behind the inventory loader. Before anything has loaded it is usable and says so; while loading it says how much is in; with gaps it says what did not load and what this user cannot read; an org without Data 360, an empty org, a failed load, and no org each say so instead of showing a box that cannot work. The placeholder and example questions come from the org's own records.
+- **Live lookups.** A question that names an object by its exact API name is answered by reading that one record from the org while the inventory is still loading (data model and lake objects with their mappings, streams, insights, segments, and transforms). GET-only Data 360 metadata through the existing Salesforce CLI connection, the same projection and masking as the inventory, never records. The lookup is shown as it runs, with how long it has taken, and tagged **from your org** afterwards. Whether to read live is decided in code, only for a type that is still loading and that the user can read.
+- **Honest answers about loading.** The model is told how much has loaded and not to claim a record does not exist while its type is still loading. Answers say when the inventory was still loading, how many records were read from the org, and what this org will not let the user read, and offer to ask again once more has loaded.
+- **Interactive lane for Salesforce CLI reads** so a question is not queued behind loading, and transform detail for a question reads only the definition.
+- Home: a dismissible "You are looking at sample data" note with next steps, the guided questions right under Ask, and Field Trace and Change Impact in "Go deeper".
+- Graph toolbars (Lineage, ERD): the controls people reach for stay in view (search, filters, trace, zoom, fit, full screen) and step types, layout, grid and minimap are one click away under **More options**.
+
+- **For someone who just inherited an org.** Two new starters lead the Ask box: "Give me an overview of this org" and "What looks broken, stale or unused?". They are backed by two new lookups, `org_overview` (counts, objects by data space, sources, how much of the model is mapped, transforms, audiences, freshness, and what DCAT cannot see) and `health_check` (failed or never-run and paused streams and transforms, failures on insights, segments and activations, scheduled work gone quiet, and objects nothing loads, fills, reads or activates, worded as inferred), which say what they could not check and point to Data 360 Monitoring Center for run logs.
+- **Refresh from the Ask box, with the person in control.** Type "refresh DMOs" (or mappings, streams, transforms, segments, everything) and a card shows what will reload, including what reloads with it, and waits for **Refresh now**. The assistant can offer the same card, but only your click runs it. It works before a model is connected.
+- Data streams now keep the outcome of their last run, when they last refreshed, and how they are fed (metadata only, no record counts). Refresh the data streams once to include them in an existing snapshot.
+
+- **Skills.** Written guidance in the open `SKILL.md` format that the assistant can use for a kind of question. Four ship turned off (reviewing an inherited org, documenting a transform, auditing segments and activations, reviewing mapping coverage). Add your own in **Settings > AI assistant > Skills** by choosing a file or folder or pasting text; you read the whole skill and what the checks noticed before it can be turned on, a serious finding needs an explicit "I have read this and trust it", and up to six can be on at once. Start one with the **Skill** pill or `/skill-name`. Answers say which skill guided them. A skill is text only: no script is ever run, it cannot grant a tool, and it cannot make a citation valid. Approval is tied to a checksum, so changed text needs a new approval.
+- **A conversation.** Earlier answers stay on screen under the newest (the last four, in memory only), **New conversation**, **Try again** after a failure that a second try can fix, a note on a too-long conversation, copy or download an answer as Markdown, and next questions worked out from the records the answer looked at.
+- A record read live from the org now shows as a chip marked **live** that opens its page once the inventory has loaded it. Before, it showed as plain text.
+- `npm run eval:ask`: an opt-in evaluation that runs the assistant against your own provider and key and checks the answers with code (19 questions, plus 20 that test when each built-in skill loads). It asks before it spends anything and is never run by tests or CI.
+
+### Changed
+
+- Toggled-on buttons are filled and carry a check mark, not only a colour; the Change Impact gap count carries an icon and words, and is called **Missing links**.
+- Mappings, Audiences and Field Trace have their own navigation icons. The sidebar and the mobile drawer fade out when more is below and re-measure when the text size or density changes.
+- Two type sizes between the standard steps (13px and 15px) are theme tokens with whole-pixel line heights instead of arbitrary values. Table links no longer override utility classes and widen their hit area only when they are the only link in the cell. The font preload follows the configured base path.
+- Loading lines in the transform drawer use one shared loading style.
+- The desktop menu scrolls with a slim, rounded scrollbar that stays quiet until the pointer is over it and no longer drags the page behind it. A selected menu item no longer wraps onto a second line ("Data Transform Explorer" did in the comfortable density): the selected marker no longer takes room from the label, labels never wrap, and the menu grows with the text size.
+
+### Fixed
+
+- A literal backtick showed in the Org Connections pairing text, and an empty username showed a hyphen.
+- The ERD data-type label is wide enough for common types at 12px.
+- A transform's detail no longer waits for the whole inventory to load just to find the API version.
+- Stopping a question now stops its transform read instead of leaving it running.
+- Reconnecting a model no longer swaps a chosen Claude model for the default, or drops a gateway address, or carries another provider's model name over.
+- The model field in Settings can be cleared and retyped, and a model typed there is offered in the picker on Home.
+- A rate limit says how long to wait when the provider says.
+- Loading a skill is not counted as having checked the org: an answer that only loaded one is still marked unverified.
+- The list of live steps no longer reuses a key once it is capped, and the session counter says requests, which is what it counts.
+
+### Security
+
+- The local app is served with a content security policy that lets only its own scripts run (no inline script, no `eval`) and stops anything framing it or changing its base address. This protects a remembered API key from injected script. The packaged-app browser test fails on any violation; it found zod's `new Function` probe, which is now switched off because the browser never parses data with it.
+
 ## [Local 0.3.0 and Bridge 0.5.0] — 2026-12-30
 
-DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can answer questions in plain English.
+DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can answer questions typed into the Ask box.
 
 ### Added
 
 - Complement-not-duplicate redesign:
-  - **How it works** tab on each transform reads every step in plain language
+  - **How it works** tab on each transform reads every step
     (filters with their boolean logic, joins, formulas, aggregations, appends,
     selects, type casts, splits, window functions, outputs), with a searchable,
     exportable output-field table and confidence labels (exact, derived,
@@ -28,7 +78,7 @@ DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can
     KPIs, and audiences, in both directions, with the rule at each hop and an
     honest stop reason where the trail ends.
   - Calculated Insights show their expression and measures; segments show
-    their rule in plain language. Only definitions are read, never members;
+    their rule as readable conditions. Only definitions are read, never members;
     emails and phone-length numbers in criteria are masked.
   - Question-first Home with entry points phrased as questions, a Model
     coverage panel, and a "what this touches" breakdown in Change Impact.

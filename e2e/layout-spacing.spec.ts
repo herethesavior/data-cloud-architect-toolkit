@@ -93,17 +93,20 @@ test('Help intro sits one rhythm gap above its panel, owned by the stack', async
   expect(gap).toBeLessThanOrEqual(21);
 });
 
-test('Dashboard hero starts at the standard page padding below the header', async ({ page }) => {
+test('Dashboard starts at the standard page padding below the header, with Ask first', async ({ page }) => {
   const heroGap = async (width: number, height: number) => {
     await page.setViewportSize({ width, height });
     await page.goto('/');
     await expect(page.locator('#main-content h1')).toBeVisible();
-    // The h1 can render in the loading state before the hero section does.
+    // Wait for the hero so the measurement is the settled page, not the loading state.
     await expect(page.locator('#main-content section.hero-glow')).toBeVisible();
     return page.evaluate(() => {
       const header = document.querySelector('header')!;
+      // Ask is the first card on Home; the hero follows it.
+      const first = document.querySelector('#main-content [data-testid="home-ask"]')!;
       const hero = document.querySelector('#main-content section.hero-glow')!;
-      return Math.round(hero.getBoundingClientRect().top - header.getBoundingClientRect().bottom);
+      if (first.getBoundingClientRect().top >= hero.getBoundingClientRect().top) throw new Error('Ask must come before the hero.');
+      return Math.round(first.getBoundingClientRect().top - header.getBoundingClientRect().bottom);
     });
   };
   // Main top padding is 28px at desktop widths and 20px below sm; anything

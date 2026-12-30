@@ -78,7 +78,7 @@ const TAB_LABELS: Record<AudiencesTabId, string> = {
 };
 
 const TAB_INTROS: Record<AudiencesTabId, string> = {
-  segments: 'A segment is an audience definition built on a Data Model Object. DCAT reads the rule that builds it, in plain language — never who is in it.',
+  segments: 'A segment is an audience definition built on a Data Model Object. DCAT reads the rule that builds it and shows it as readable conditions, never who is in it.',
   activations: 'An activation publishes a segment to a target. DCAT reads which segment and target it names — never the data it sent.',
   targets: 'An activation target is a destination a segment is sent to, such as an email platform. DCAT reads its name, platform, and status only.',
   identity: 'Identity Resolution rules match records from source objects into one unified profile. DCAT reads the rules and object names — never profiles or counts.',

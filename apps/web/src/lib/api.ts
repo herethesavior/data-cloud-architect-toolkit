@@ -12,6 +12,8 @@ import type {
   CliStatus,
   ConnectorHealth,
   InventorySnapshot,
+  LiveKind,
+  LiveLookupResponse,
   OrgSummary,
   RelayOperation,
   RelayPairing,
@@ -48,6 +50,8 @@ interface RequestOptions {
 }
 
 const SESSION_TIMEOUT_MS = 15_000;
+/** One Salesforce CLI read takes seconds; the connector's own ceiling is 45 s. */
+const LIVE_LOOKUP_TIMEOUT_MS = 50_000;
 const RELAY_POLL_TIMEOUT_MS = 10_000;
 
 interface TimedSignal {
@@ -619,7 +623,16 @@ export const api = {
   transformBundle: async (
     alias: string,
     id: string,
-    options: { signal?: AbortSignal; apiVersion?: string | null } = {},
+    options: {
+      signal?: AbortSignal;
+      apiVersion?: string | null;
+      /**
+       * A person is waiting on this one (a question being answered): read it
+       * ahead of queued background loading, and only the definition, not run
+       * history or schedule. Local connector only; the hosted relay ignores it.
+       */
+      forQuestion?: boolean;
+    } = {},
   ): Promise<TransformBundle> => {
     const apiVersion = options.apiVersion?.trim() || undefined;
     if (isHosted() && !await hostedUsesFixtures()) {
@@ -628,10 +641,38 @@ export const api = {
         options.signal,
       );
     }
-    const query = apiVersion ? `?apiVersion=${encodeURIComponent(apiVersion)}` : '';
+    const params = new URLSearchParams();
+    if (apiVersion) params.set('apiVersion', apiVersion);
+    if (options.forQuestion) {
+      params.set('priority', 'interactive');
+      params.set('scope', 'explanation');
+    }
+    const query = params.size > 0 ? `?${params.toString()}` : '';
     return request<TransformBundle>(
       `/api/orgs/${encodeURIComponent(alias)}/data-transforms/${encodeURIComponent(id)}${query}`,
       { signal: options.signal, timeoutMs: RELAY_OPERATION_TIMEOUT_MS['transform.get'] },
+    );
+  },
+  /**
+   * One named Data 360 metadata object read from the org right now, for a
+   * question asked while the inventory is still loading. Local connector only.
+   */
+  liveMetadata: async (
+    alias: string,
+    kind: LiveKind,
+    name: string,
+    options: { signal?: AbortSignal; apiVersion?: string | null; dataspace?: string | null } = {},
+  ): Promise<LiveLookupResponse> => {
+    if (isHosted()) {
+      throw new ApiError('UNSUPPORTED', 'Live lookups are available when you run DCAT on your own computer.');
+    }
+    const params = new URLSearchParams();
+    if (options.apiVersion?.trim()) params.set('apiVersion', options.apiVersion.trim());
+    if (options.dataspace?.trim()) params.set('dataspace', options.dataspace.trim());
+    const query = params.size > 0 ? `?${params.toString()}` : '';
+    return request<LiveLookupResponse>(
+      `/api/orgs/${encodeURIComponent(alias)}/live/${kind}/${encodeURIComponent(name)}${query}`,
+      { signal: options.signal, timeoutMs: LIVE_LOOKUP_TIMEOUT_MS },
     );
   },
   refreshOrgs: async (options: { signal?: AbortSignal } = {}): Promise<OrgSummary[]> => {

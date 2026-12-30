@@ -14,7 +14,7 @@ export interface WorkspaceContext {
   environment: OrgSummary['environment'] | 'demo';
 }
 
-const CONTEXT_SCOPED_QUERIES = ['inventory', 'transforms', 'erd'] as const;
+const CONTEXT_SCOPED_QUERIES = ['inventory', 'transforms', 'erd', 'live'] as const;
 const CONTEXT_ID_PATTERN = /^(?:demo:[^:]+|live:[^:]+:[^:]+)$/;
 
 /** The org list is scoped by mode so persisted results cannot cross a Demo/Live boundary. */

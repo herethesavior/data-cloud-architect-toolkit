@@ -2,6 +2,8 @@ import type { InventorySnapshot } from '@dcat/core';
 import type { FocusKind, FocusObject } from '../objectDetail.ts';
 import { sameName } from '../inventory.ts';
 import { streamRowKey } from '../streamDetail.ts';
+import { liveRecordKey } from './live.ts';
+import type { LiveRecord } from './live.ts';
 
 /**
  * Evidence references: `kind:apiName`. Tools hand these to the model and the
@@ -86,8 +88,15 @@ export function resolveRef(inventory: InventorySnapshot, ref: EvidenceRef): { re
 export interface AnswerSegment {
   type: 'text' | 'citation' | 'unverified';
   text: string;
-  /** Present for a verified citation. */
+  /** Present for a verified citation the snapshot can open. */
   focus?: FocusObject;
+  /**
+   * A verified citation to a record that was read live from the org and is not
+   * in the snapshot yet, so there is no page to open until loading catches up.
+   */
+  live?: boolean;
+  /** The record a live citation points at, so the page can open it once the snapshot has caught up. */
+  liveRef?: EvidenceRef;
 }
 
 export interface CitationReport {
@@ -105,7 +114,12 @@ const CITATION = /\[\[([^\]\n]{1,260})\]\]/g;
  * sentence is not silently rewritten and the reader can see the claim has no
  * backing record.
  */
-export function verifyCitations(answer: string, inventory: InventorySnapshot, evidence: ReadonlySet<string>): CitationReport {
+export function verifyCitations(
+  answer: string,
+  inventory: InventorySnapshot,
+  evidence: ReadonlySet<string>,
+  live?: ReadonlyMap<string, LiveRecord>,
+): CitationReport {
   const segments: AnswerSegment[] = [];
   const rejected: string[] = [];
   let verified = 0;
@@ -119,9 +133,15 @@ export function verifyCitations(answer: string, inventory: InventorySnapshot, ev
     const ref = parseRef(match[1]!);
     const resolved = ref ? resolveRef(inventory, ref) : null;
     const wasEvidence = resolved ? evidence.has(formatRef(resolved.ref).toLowerCase()) : false;
+    // A record read live is not in the snapshot yet. It is still real, but only when a tool in this
+    // very answer returned it: the live map and the evidence set must both know it.
+    const liveRecord = !resolved && ref ? live?.get(liveRecordKey(ref.kind, ref.apiName)) : undefined;
     if (resolved && wasEvidence) {
       verified += 1;
       segments.push({ type: 'citation', text: resolved.label, focus: resolved.focus });
+    } else if (liveRecord && evidence.has(evidenceKey(liveRecord))) {
+      verified += 1;
+      segments.push({ type: 'citation', text: liveRecord.label, live: true, liveRef: { kind: liveRecord.kind, apiName: liveRecord.apiName } });
     } else {
       rejected.push(match[1]!.trim());
       segments.push({ type: 'unverified', text: match[1]!.trim() });

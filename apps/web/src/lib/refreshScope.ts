@@ -19,6 +19,28 @@ function scope(families: readonly ResourceFamily[]): RefreshScope {
 }
 
 /**
+ * What a refresh of one kind of object has to reload with it, so a joined view never shows
+ * new rows beside old joins. The page buttons and the Ask assistant's refresh button share
+ * this list, so they cannot disagree about what "refresh DMOs" means.
+ */
+export const REFRESH_GROUPS = {
+  // The DLO drawer joins mappings, streams, and relationships; relationships
+  // are derived from DMOs, so DMOs refresh with it or the tab would keep
+  // pre-refresh edges under a fresh "Updated" chip.
+  dlos: ['dlos', 'mappings', 'data-streams', 'dmos'],
+  // Relationships are derived from DMOs, so refreshing DMOs refreshes them too.
+  dmos: ['dmos', 'mappings'],
+  mappings: ['mappings', 'dlos', 'dmos'],
+  // The stream drawer joins its target DLO and the mappings using that
+  // target, so those families refresh with it; otherwise the freshness
+  // chip would claim new data while the drawer still shows the old joins.
+  streams: ['data-streams', 'dlos', 'mappings'],
+  // Transform detail joins DLOs/DMOs (known-inventory badges), so they
+  // refresh alongside the transforms themselves.
+  transforms: ['data-transforms', 'dlos', 'dmos'],
+} as const satisfies Record<string, readonly ResourceFamily[]>;
+
+/**
  * Each view refreshes its own family plus the families that directly join to
  * it. Derived views and the Dashboard keep the whole inventory so their summary
  * and cross-family joins stay coherent after a refresh.
@@ -27,20 +49,11 @@ const PAGE_SCOPES: Partial<Record<Page, RefreshScope>> = {
   dashboard: FULL_SCOPE,
   settings: FULL_SCOPE,
   'data-spaces': FULL_SCOPE,
-  // The DLO drawer joins mappings, streams, and relationships; relationships
-  // are derived from DMOs, so DMOs refresh with it or the tab would keep
-  // pre-refresh edges under a fresh "Updated" chip.
-  dlos: scope(['dlos', 'mappings', 'data-streams', 'dmos']),
-  // Relationships are derived from DMOs, so refreshing DMOs refreshes them too.
-  dmos: scope(['dmos', 'mappings']),
-  mappings: scope(['mappings', 'dlos', 'dmos']),
-  // The stream drawer joins its target DLO and the mappings using that
-  // target, so those families refresh with it; otherwise the freshness
-  // chip would claim new data while the drawer still shows the old joins.
-  'data-streams': scope(['data-streams', 'dlos', 'mappings']),
-  // Transform detail joins DLOs/DMOs (known-inventory badges), so they
-  // refresh alongside the transforms themselves.
-  'data-transforms': scope(['data-transforms', 'dlos', 'dmos']),
+  dlos: scope(REFRESH_GROUPS.dlos),
+  dmos: scope(REFRESH_GROUPS.dmos),
+  mappings: scope(REFRESH_GROUPS.mappings),
+  'data-streams': scope(REFRESH_GROUPS.streams),
+  'data-transforms': scope(REFRESH_GROUPS.transforms),
   // ERD flow edges ride transform inputs/outputs, so transforms refresh
   // alongside the objects and mappings the diagram draws.
   erd: scope(['dlos', 'dmos', 'mappings', 'data-transforms']),

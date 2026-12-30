@@ -28,6 +28,11 @@ export interface InventoryActions {
   refreshError: string;
   /** Mutation submission timestamp: distinguishes a retry with the same message. */
   refreshAttempt?: number;
+  /**
+   * Reload specific families and wait until it settles. The Ask assistant's confirmation button uses this;
+   * it is only ever called from a click, never by the model.
+   */
+  refreshFamilies?: (families: readonly ResourceFamily[]) => Promise<void>;
   resumeDiscovery?: (family?: ResourceFamily) => void;
   isResumingDiscovery?: boolean;
   resumeError?: string;

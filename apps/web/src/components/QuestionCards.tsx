@@ -44,7 +44,7 @@ export function buildQuestions(inventory: InventorySnapshot): Question[] {
     {
       id: 'output-built',
       title: 'How is this output built?',
-      hint: 'See each filter, join, and formula in a transform, in plain language.',
+      hint: 'See each filter, join, and formula in a transform, step by step.',
       page: 'data-transforms',
       icon: 'sparkles',
       stat: explained > 0 ? `${plural(explained, 'transform')} explained step by step` : null,

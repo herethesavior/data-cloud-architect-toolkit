@@ -289,7 +289,7 @@ describe('AI assistant settings', () => {
     const record = await screen.findByText(/Question: how is it built\?/);
     expect(record.textContent).toContain('find_objects');
     expect(record.textContent).toContain('Fixed instructions: 5 characters');
-    expect(screen.getByText(/except your API key, which is added separately and never shown/)).toBeInTheDocument();
+    expect(screen.getByText(/Left out: your API key, which is added separately and never shown, and DCAT's fixed instructions/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear this record' }));
     expect(screen.getByText('Nothing has been sent in this session.')).toBeInTheDocument();
@@ -307,8 +307,37 @@ describe('AI assistant settings', () => {
   it('never persists anything key-like in the settings record', () => {
     render(<AiAssistantSettings />);
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'my-model' } });
+    fireEvent.blur(screen.getByLabelText('Model'));
     const raw = localStorage.getItem(ASK_SETTINGS_KEY) ?? '';
     expect(raw).toContain('my-model');
     expect(raw.toLowerCase()).not.toMatch(/apikey|api_key|secret|token":"|sk-/);
+  });
+});
+
+describe('the model field', () => {
+  it('can be cleared and retyped, and is saved when the field is left or Enter is pressed', () => {
+    render(<AiAssistantSettings />);
+    const field = screen.getByLabelText('Model');
+    fireEvent.change(field, { target: { value: '' } });
+    // Nothing snaps back while typing.
+    expect(field).toHaveValue('');
+    fireEvent.change(field, { target: { value: 'claude-sonnet-5-5' } });
+    expect(field).toHaveValue('claude-sonnet-5-5');
+    expect(localStorage.getItem(ASK_SETTINGS_KEY) ?? '').not.toContain('claude-sonnet-5-5');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(localStorage.getItem(ASK_SETTINGS_KEY)).toContain('claude-sonnet-5-5');
+  });
+
+  it('remembers a model typed here so it is offered on Home next time, and goes back to the default when left empty', () => {
+    render(<AiAssistantSettings />);
+    const field = screen.getByLabelText('Model');
+    fireEvent.change(field, { target: { value: 'claude-opus-5-5' } });
+    fireEvent.blur(field);
+    const saved = JSON.parse(localStorage.getItem(ASK_SETTINGS_KEY) ?? '{}') as { model: string; recentModels: string[] };
+    expect(saved.model).toBe('claude-opus-5-5');
+    expect(saved.recentModels).toContain('claude-haiku-5-5');
+    fireEvent.change(field, { target: { value: '   ' } });
+    fireEvent.blur(field);
+    expect((JSON.parse(localStorage.getItem(ASK_SETTINGS_KEY) ?? '{}') as { model: string }).model).toBe('claude-haiku-5-5');
   });
 });

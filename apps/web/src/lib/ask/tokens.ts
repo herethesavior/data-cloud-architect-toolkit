@@ -42,7 +42,8 @@ export function compressToolResults(messages: readonly ChatMessage[], keepRecent
     if (message.role !== 'tool' || !compressible.has(index)) return message;
     return {
       ...message,
-      results: message.results.map((result) => (result.isError ? result : { ...result, content: OMITTED_TOOL_RESULT })),
+      // Loaded skills are guidance for the whole answer, not data to look up again: they are never dropped.
+      results: message.results.map((result) => (result.isError || result.name === 'use_skill' ? result : { ...result, content: OMITTED_TOOL_RESULT })),
     };
   });
 }

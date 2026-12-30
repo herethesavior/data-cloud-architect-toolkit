@@ -19,17 +19,29 @@ const connectorPort = Number.isInteger(parsedPort) && parsedPort >= 1024 && pars
  * written here, once the bundle is known. (The dev server needs no preload.)
  */
 function preloadUiFont(): Plugin {
+  // The preload must point where the page will actually find the file, so it follows the configured
+  // `base` (a sub-path or a CDN) instead of assuming the site root.
+  let base = '/';
   return {
     name: 'dcat-preload-ui-font',
+    configResolved(config) {
+      base = config.base.endsWith('/') ? config.base : `${config.base}/`;
+    },
     transformIndexHtml: {
       order: 'post',
       handler(_html, context) {
-        const asset = Object.keys(context.bundle ?? {}).find((name) => /inter-latin-wght-normal-.*\.woff2$/.test(name));
-        if (!asset) return [];
+        // No bundle means the dev server, which needs no preload.
+        if (!context.bundle) return [];
+        const asset = Object.keys(context.bundle).find((name) => /inter-latin-wght-normal-.*\.woff2$/.test(name));
+        if (!asset) {
+          // Without the preload the font swaps in after first paint and the layout shifts. Say so at build time.
+          console.warn('[dcat-preload-ui-font] The Inter font file was not found in the bundle, so it is not preloaded.');
+          return [];
+        }
         return [{
           tag: 'link',
           injectTo: 'head',
-          attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: `/${asset}` },
+          attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: `${base}${asset}` },
         }];
       },
     },

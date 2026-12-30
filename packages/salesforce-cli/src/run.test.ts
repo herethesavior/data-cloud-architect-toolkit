@@ -306,4 +306,152 @@ describe('NodeProcessRunner queue', () => {
     children[1]!.emit('close', 0);
     await expect(Promise.all([first, second])).resolves.toHaveLength(2);
   });
+
+  describe('interactive lane', () => {
+    function argsOf(children: FakeChild[], spawned: string[][]): string[] {
+      return spawned.slice(0, children.length).map((args) => args[0]!);
+    }
+
+    function recordingSpawner(children: FakeChild[], spawned: string[][]): SpawnFn {
+      return ((_command: string, args: string[]) => {
+        spawned.push(args);
+        const child = fakeChild();
+        children.push(child);
+        return child;
+      }) as unknown as SpawnFn;
+    }
+
+    it('starts an interactive read ahead of queued background reads', async () => {
+      const children: FakeChild[] = [];
+      const spawned: string[][] = [];
+      const runner = new NodeProcessRunner('sf', recordingSpawner(children, spawned), localResolver);
+      const runs = [
+        runner.run(['b1'], { shared: true }),
+        runner.run(['b2'], { shared: true }),
+        runner.run(['b3'], { shared: true }),
+        runner.run(['b4'], { shared: true }),
+        runner.run(['b5'], { shared: true }),
+      ];
+      await tick();
+      expect(argsOf(children, spawned)).toEqual(['b1', 'b2', 'b3']);
+
+      const ask = runner.run(['ask'], { shared: true, priority: 'interactive' });
+      await tick();
+      // The burst slot starts it immediately, without waiting for a free slot.
+      expect(argsOf(children, spawned)).toEqual(['b1', 'b2', 'b3', 'ask']);
+
+      children.forEach((child) => child.emit('close', 0));
+      await tick();
+      children.forEach((child) => child.emit('close', 0));
+      await expect(Promise.all([...runs, ask])).resolves.toHaveLength(6);
+      // Background reads kept their own order.
+      expect(spawned.map((args) => args[0])).toEqual(['b1', 'b2', 'b3', 'ask', 'b4', 'b5']);
+    });
+
+    it('allows two interactive reads above the shared limit, then makes the next one wait for a normal slot', async () => {
+      const children: FakeChild[] = [];
+      const spawned: string[][] = [];
+      const runner = new NodeProcessRunner('sf', recordingSpawner(children, spawned), localResolver);
+      const background = [1, 2, 3].map((n) => runner.run([`b${n}`], { shared: true }));
+      await tick();
+      const ask = [1, 2, 3].map((n) => runner.run([`i${n}`], { shared: true, priority: 'interactive' }));
+      await tick();
+      // Both burst slots start at once, so a DMO and its mappings load together.
+      expect(argsOf(children, spawned)).toEqual(['b1', 'b2', 'b3', 'i1', 'i2']);
+
+      // Both burst slots are taken and five reads are running: the third waits.
+      children[0]!.emit('close', 0);
+      await tick();
+      expect(argsOf(children, spawned)).toEqual(['b1', 'b2', 'b3', 'i1', 'i2']);
+
+      // Once the total drops below the normal limit it starts.
+      children[1]!.emit('close', 0);
+      children[2]!.emit('close', 0);
+      await tick();
+      expect(argsOf(children, spawned)).toEqual(['b1', 'b2', 'b3', 'i1', 'i2', 'i3']);
+
+      children.slice(3).forEach((child) => child.emit('close', 0));
+      await expect(Promise.all([...background, ...ask])).resolves.toHaveLength(6);
+    });
+
+    it('never overtakes a queued exclusive command, and exclusives still run before later background reads', async () => {
+      const children: FakeChild[] = [];
+      const spawned: string[][] = [];
+      const runner = new NodeProcessRunner('sf', recordingSpawner(children, spawned), localResolver);
+      const running = runner.run(['b1'], { shared: true });
+      await tick();
+      const exclusive = runner.run(['exclusive']);
+      const laterBackground = runner.run(['b2'], { shared: true });
+      const ask = runner.run(['ask'], { shared: true, priority: 'interactive' });
+      await tick();
+      // The exclusive is queued first, so even an interactive read waits for it.
+      expect(argsOf(children, spawned)).toEqual(['b1']);
+
+      children[0]!.emit('close', 0);
+      await tick();
+      expect(argsOf(children, spawned)).toEqual(['b1', 'exclusive']);
+      children[1]!.emit('close', 0);
+      await tick();
+      // After the exclusive, the interactive read goes before the background read.
+      expect(spawned.map((args) => args[0])).toEqual(['b1', 'exclusive', 'ask', 'b2']);
+      children.slice(2).forEach((child) => child.emit('close', 0));
+      await expect(Promise.all([running, exclusive, laterBackground, ask])).resolves.toHaveLength(4);
+    });
+
+    it('does not grant a burst slot once shared reads are disabled', async () => {
+      const children: FakeChild[] = [];
+      const spawned: string[][] = [];
+      const runner = new NodeProcessRunner('sf', recordingSpawner(children, spawned), localResolver);
+      disableSharedCliReads();
+      const first = runner.run(['b1'], { shared: true });
+      const ask = runner.run(['ask'], { shared: true, priority: 'interactive' });
+      await tick();
+      expect(argsOf(children, spawned)).toEqual(['b1']);
+      children[0]!.emit('close', 0);
+      await tick();
+      expect(argsOf(children, spawned)).toEqual(['b1', 'ask']);
+      children[1]!.emit('close', 0);
+      await expect(Promise.all([first, ask])).resolves.toHaveLength(2);
+    });
+
+    it('does not leave a listener on a shared signal for every read it has already run', async () => {
+      const { getEventListeners } = await import('node:events');
+      const children: FakeChild[] = [];
+      const spawned: string[][] = [];
+      const runner = new NodeProcessRunner('sf', recordingSpawner(children, spawned), localResolver);
+      // One signal is shared by a whole discovery session, which makes hundreds of reads.
+      const shared = new AbortController();
+      const reads = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => runner.run([name], { shared: true, signal: shared.signal }));
+      await tick();
+      expect(children).toHaveLength(3);
+      children.forEach((child) => child.emit('close', 0));
+      await tick();
+      children.forEach((child) => child.emit('close', 0));
+      await Promise.all(reads);
+      // Every read has finished, so the signal must hold nothing: a queue entry that kept its listener
+      // after it started would leave one behind per read.
+      expect(getEventListeners(shared.signal, 'abort')).toHaveLength(0);
+    });
+
+    it('removes an aborted queued read so it never spawns or blocks the queue', async () => {
+      const children: FakeChild[] = [];
+      const spawned: string[][] = [];
+      const runner = new NodeProcessRunner('sf', recordingSpawner(children, spawned), localResolver);
+      const controller = new AbortController();
+      const first = runner.run(['first']);
+      // Queued exclusive that gives up: it must not hold the shared read behind it.
+      const abandoned = runner.run(['abandoned'], { signal: controller.signal });
+      const shared = runner.run(['shared'], { shared: true });
+      await tick();
+      expect(argsOf(children, spawned)).toEqual(['first']);
+
+      controller.abort();
+      await expect(abandoned).rejects.toMatchObject({ code: 'TIMEOUT' });
+      children[0]!.emit('close', 0);
+      await tick();
+      expect(spawned.map((args) => args[0])).toEqual(['first', 'shared']);
+      children[1]!.emit('close', 0);
+      await expect(Promise.all([first, shared])).resolves.toHaveLength(2);
+    });
+  });
 });

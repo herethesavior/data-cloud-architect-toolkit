@@ -29,9 +29,12 @@ function describeMessage(message: ChatMessage): string {
 export function describeRequest(request: LlmRequest): string {
   const names = request.tools.map((tool) => tool.name).join(', ') || 'none';
   const tools = request.toolChoice === 'none' && request.tools.length > 0 ? `${names} (not allowed in this final step)` : names;
+  // Skills that are on: their names and descriptions travel with every question so the assistant knows they exist.
+  const catalog = request.tools.find((tool) => tool.name === 'use_skill')?.description.split('\n\nSkills:\n')[1];
   const body = [
     `Fixed instructions: ${request.system.length.toLocaleString()} characters (the same for every question)`,
     `Lookups the model may use: ${tools}`,
+    ...(catalog ? ['Skills that are on (their names and descriptions are sent with every question; the full text is sent only when one is used):', catalog] : []),
     '',
     ...request.messages.map(describeMessage),
   ].join('\n');

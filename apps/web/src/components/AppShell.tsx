@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { InventorySnapshot, OrgSummary } from '@dcat/core';
 import { NAV_GROUPS, pageHref } from '../navigation.ts';
@@ -15,6 +15,7 @@ import { CommandPalette } from './CommandPalette.tsx';
 import { DcatMark } from './DcatMark.tsx';
 import { Icon } from './Icon.tsx';
 import type { IconName } from './Icon.tsx';
+import { ScrollFade } from './ScrollFade.tsx';
 
 const pageIcons: Record<Page, IconName> = {
   dashboard: 'dashboard',
@@ -22,13 +23,13 @@ const pageIcons: Record<Page, IconName> = {
   'data-spaces': 'layers',
   dlos: 'database',
   dmos: 'cube',
-  mappings: 'route',
+  mappings: 'link',
   'data-streams': 'stream',
   'data-transforms': 'sparkles',
-  audiences: 'layers',
+  audiences: 'users',
   erd: 'graph',
   lineage: 'route',
-  'field-trace': 'route',
+  'field-trace': 'crosshair',
   'change-impact': 'shield',
   dictionary: 'book',
   settings: 'settings',
@@ -176,9 +177,9 @@ function MobileNav({ page, onNavigate, onClose }: MobileNavProps) {
             <Icon name="close" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-3 py-5">
+        <ScrollFade className="flex-1" scrollClassName="px-3 py-5">
           <NavigationList page={page} onNavigate={onNavigate} label="Mobile navigation" />
-        </div>
+        </ScrollFade>
       </aside>
     </div>
   );
@@ -218,19 +219,7 @@ export function AppShell({
     desktop.addEventListener('change', onChange);
     return () => desktop.removeEventListener('change', onChange);
   }, [menuOpen]);
-  const [navCanScrollDown, setNavCanScrollDown] = useState(false);
-  const navScrollRef = useRef<HTMLDivElement>(null);
-  const syncNavFade = useCallback(() => {
-    const element = navScrollRef.current;
-    if (!element) return;
-    setNavCanScrollDown(element.scrollHeight - element.scrollTop - element.clientHeight > 4);
-  }, []);
   const [sidebarCollapsed, setCollapsed] = useState(getSidebarCollapsed);
-  useEffect(() => {
-    syncNavFade();
-    window.addEventListener('resize', syncNavFade);
-    return () => window.removeEventListener('resize', syncNavFade);
-  }, [syncNavFade, sidebarCollapsed]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // Building the index walks every object in the inventory. Do that only while
   // search is actually open; the cached snapshot is still available on open.
@@ -316,22 +305,9 @@ export function AppShell({
             <p className="truncate text-xs text-ink-soft">Data Cloud Architect Toolkit</p>
           </div>
         </a>
-        <div className="relative min-h-0 flex-1">
-          <div
-            ref={navScrollRef}
-            onScroll={syncNavFade}
-            className="h-full overflow-y-auto px-3 pb-3"
-          >
-            <NavigationList page={page} onNavigate={navigate} label="Main navigation" collapsed={sidebarCollapsed} />
-          </div>
-          {navCanScrollDown ? (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-7"
-              style={{ background: 'linear-gradient(to top, var(--color-surface), transparent)' }}
-            />
-          ) : null}
-        </div>
+        <ScrollFade className="flex-1" scrollClassName="px-3 pb-3">
+          <NavigationList page={page} onNavigate={navigate} label="Main navigation" collapsed={sidebarCollapsed} />
+        </ScrollFade>
         <div className="sidebar-footer border-t border-line p-3">
           <div className="rounded-lg bg-surface-alt p-3">
             <div

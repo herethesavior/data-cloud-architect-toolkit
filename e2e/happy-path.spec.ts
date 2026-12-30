@@ -1693,6 +1693,8 @@ test('ERD and Lineage toolbar layout does not jump when the API name pattern bec
       await page.goto(path);
       const input = page.getByLabel('API name pattern').first();
       await input.waitFor({ state: 'visible', timeout: 20000 });
+      // Layout controls sit one click away; open them so their position is part of what must not move.
+      await page.getByRole('button', { name: 'More options' }).click();
       const before = await stablePositions();
       const rel = (p: Awaited<ReturnType<typeof stablePositions>>) => ({
         canvasDy: p.canvas!.y - p.panel!.y,
@@ -1801,10 +1803,14 @@ test('Data Lineage canvas does not jump when the auto-hidden kinds summary appea
   };
 
   const before = await stableOffset();
+  // Step types live behind "More options". Opening that row moves the canvas by design, so measure again
+  // once it is open: what must not jump is the canvas when the summary line clears.
+  await page.getByRole('button', { name: 'More options' }).click();
+  const beforeToggle = await stableOffset();
   await page.getByRole('button', { name: 'Streams', exact: true }).click();
   await expect(page.getByText(/Showing 220 of 230 steps\. Hidden:/)).toHaveCount(0);
   const after = await stableOffset();
-  expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after - beforeToggle)).toBeLessThanOrEqual(1);
 });
 
 test('pagination keeps keyboard focus when Next disables itself at the last page', async ({ page }) => {
@@ -1959,6 +1965,8 @@ test('lineage guard disables canvas controls that have no canvas', async ({ page
   await expect(page.getByRole('button', { name: 'Zoom in' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Fit diagram' })).toBeDisabled();
+  // Layout controls are one click away behind "More options".
+  await page.getByRole('button', { name: 'More options' }).click();
   await expect(page.getByRole('button', { name: 'Auto layout' })).toBeDisabled();
   // Reset view still works behind the guard (it is not a canvas control).
   await expect(page.getByRole('button', { name: 'Reset view' })).toBeEnabled();
@@ -2228,6 +2236,7 @@ test('lineage selection does not resurrect after its kind is toggled off and on'
   await page.getByRole('button', { name: 'Downstream', exact: true }).click();
   await expect(page.getByText(/downstream steps in view/)).toBeVisible();
 
+  await page.getByRole('button', { name: 'More options' }).click();
   const dloToggle = page.getByRole('button', { name: 'DLOs', exact: true });
   await dloToggle.click();
   await expect(page.locator('.react-flow__node-lineageStep').filter({ hasText: 'Account DLO' })).toHaveCount(0);
@@ -2643,7 +2652,7 @@ test('Help page answers common questions and maps them to explorers', async ({ p
   await expect(page.getByText('Data Lake Object (DLO)')).toBeVisible();
   await expect(page.getByText('Discovery Health')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Filter glossary terms' }).fill('unified model');
-  await expect(page.getByText(/Showing 1 of 25 terms/)).toBeVisible();
+  await expect(page.getByText(/Showing 1 of 26 terms/)).toBeVisible();
   await expect(page).toHaveURL(/topic=glossary/);
 
   await page.reload();

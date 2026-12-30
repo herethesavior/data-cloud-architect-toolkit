@@ -160,10 +160,10 @@ describe('session usage', () => {
   it('adds up what the provider reports and can be reset', () => {
     recordUsage({ inputTokens: 100, outputTokens: 20, cachedInputTokens: 1_000, cacheWriteTokens: 0 });
     recordUsage({ inputTokens: 50, outputTokens: 10, cachedInputTokens: 500, cacheWriteTokens: 25 });
-    expect(getSessionUsage()).toMatchObject({ inputTokens: 150, outputTokens: 30, cachedInputTokens: 1_500, questions: 2 });
+    expect(getSessionUsage()).toMatchObject({ inputTokens: 150, outputTokens: 30, cachedInputTokens: 1_500, requests: 2 });
     expect(totalTokens(getSessionUsage())).toBe(1_705);
     resetSessionUsage();
-    expect(getSessionUsage().questions).toBe(0);
+    expect(getSessionUsage().requests).toBe(0);
   });
 
   it('counts each request as it completes, so a later failure or Stop cannot hide tokens already billed', async () => {
@@ -182,7 +182,7 @@ describe('session usage', () => {
     await provider.complete(request);
     await expect(provider.complete(request)).rejects.toThrow('429');
     // Two completed requests are counted; the failed one reported nothing.
-    expect(getSessionUsage()).toMatchObject({ inputTokens: 2_000, outputTokens: 200, cachedInputTokens: 1_000, questions: 2 });
+    expect(getSessionUsage()).toMatchObject({ inputTokens: 2_000, outputTokens: 200, cachedInputTokens: 1_000, requests: 2 });
   });
 
   it('describes usage in words', () => {

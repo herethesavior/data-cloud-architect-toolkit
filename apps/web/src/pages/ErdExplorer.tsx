@@ -24,6 +24,7 @@ import { navigateFromLink } from '../components/AppShell.tsx';
 import { EmptyState } from '../components/DataStates.tsx';
 import { ErdObjectNodeComponent } from '../components/erd/ErdObjectNode.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
+import { MoreOptionsButton } from '../components/MoreOptionsButton.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
 import { InventoryBoundary } from '../components/InventoryBoundary.tsx';
@@ -166,6 +167,8 @@ function ErdExplorerView({
   const [traceMode, setTraceMode] = useState<ErdTraceMode>(initial.traceMode);
   const [draggingNode, setDraggingNode] = useState(false);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
+  // The second toolbar row (layout, sorting, grid, minimap) stays out of the way until it is wanted.
+  const [moreOptions, setMoreOptions] = useState(false);
   const [drawAllAnyway, setDrawAllAnyway] = useState(false);
   // The Data Space choice is the shared per-workspace preference, with a
   // visible toolbar select below; unlike the name pattern it persists, so
@@ -898,7 +901,7 @@ function ErdExplorerView({
               fitDrawnView();
             }}
           >
-            <option value="all">All Data Spaces</option>
+            <option value="all">All data spaces</option>
             {guardSpaces.map((space) => (
               <option key={space} value={space}>
                 {space} ({(guardSpaceCounts.perSpace.get(space) ?? 0) + guardSpaceCounts.spaceless})
@@ -999,6 +1002,31 @@ function ErdExplorerView({
             ))}
           </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:ml-auto">
+        <div className="inline-flex flex-wrap items-center gap-1.5">
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>
+            Zoom out
+          </button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Zoom in" onClick={handleZoomIn}>
+            Zoom in
+          </button>
+          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Fit diagram" onClick={handleFit}>
+            Fit
+          </button>
+          <MoreOptionsButton open={moreOptions} onToggle={() => setMoreOptions((open) => !open)} controls="erd-more-options" hint="Layout, sorting, grid and minimap" />
+          <button
+            type="button"
+            className="btn-secondary px-2.5 text-xs"
+            aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+            onClick={() => void handleFullscreen()}
+          >
+            {isFullscreen ? 'Exit full screen' : 'Full screen'}
+          </button>
+        </div>
+        </div>
+        </div>
+      </div>
+
+      <div id="erd-more-options" hidden={!moreOptions} className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-2">
         <label className="flex items-center gap-2 text-xs text-ink-soft">
           <span>Arrange</span>
           <select
@@ -1032,41 +1060,12 @@ function ErdExplorerView({
           <button type="button" className="btn-quiet px-2.5 text-xs" onClick={handleReset}>
             Reset view
           </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Zoom out" onClick={handleZoomOut}>
-            Zoom out
-          </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Zoom in" onClick={handleZoomIn}>
-            Zoom in
-          </button>
-          <button type="button" className="btn-quiet px-2.5 text-xs disabled:opacity-40" disabled={!canvasMounted} title={!canvasMounted ? 'Available once objects are loaded' : undefined} aria-label="Fit diagram" onClick={handleFit}>
-            Fit
-          </button>
-          <button
-            type="button"
-            className="btn-quiet px-2.5 text-xs"
-            aria-pressed={grid}
-            onClick={toggleGrid}
-          >
+          <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={grid} onClick={toggleGrid}>
             Grid {grid ? 'on' : 'off'}
           </button>
-          <button
-            type="button"
-            className="btn-quiet px-2.5 text-xs"
-            aria-pressed={minimap}
-            onClick={toggleMinimap}
-          >
+          <button type="button" className="btn-quiet px-2.5 text-xs" aria-pressed={minimap} onClick={toggleMinimap}>
             Minimap {minimap ? 'on' : 'off'}
           </button>
-          <button
-            type="button"
-            className="btn-secondary px-2.5 text-xs"
-            aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
-            onClick={() => void handleFullscreen()}
-          >
-            {isFullscreen ? 'Exit full screen' : 'Full screen'}
-          </button>
-        </div>
-        </div>
         </div>
       </div>
       </Panel>
@@ -1181,7 +1180,7 @@ function ErdExplorerView({
                     onChange={(event) => setGuardDataSpace(event.target.value)}
                     value={guardDataSpace}
                   >
-                    <option value="all">All Data Spaces</option>
+                    <option value="all">All data spaces</option>
                     {guardSpaces.map((space) => (
                       <option key={space} value={space}>
                         {space} ({(guardSpaceCounts.perSpace.get(space) ?? 0) + guardSpaceCounts.spaceless})

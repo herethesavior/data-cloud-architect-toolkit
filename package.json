@@ -1,6 +1,6 @@
 {
   "name": "dcat",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Data Cloud Architect Toolkit - local-first Data 360 discovery workbench",
   "private": true,
   "type": "module",
@@ -33,6 +33,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval:ask": "tsx --tsconfig tsconfig.json scripts/eval-ask/index.ts",
     "test:e2e": "playwright test && playwright test --config playwright.hosted.config.ts",
     "test:e2e:local": "playwright test",
     "test:e2e:local-static": "playwright test --config playwright.local-static.config.ts",

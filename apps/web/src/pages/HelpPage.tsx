@@ -194,9 +194,9 @@ const statusRows: { status: string; tone: BadgeTone; meaning: string; action: st
 
 const explorerRows: { question: string; label: string; shows: string; page: Page }[] = [
   {
-    question: 'Can I just ask in plain English?',
+    question: 'Can I just ask a question about my org?',
     label: 'Ask about this org (Home)',
-    shows: 'Type a question and your own AI model answers from the metadata in this org, with sources you can open',
+    shows: 'Type a question and your own AI model answers from the metadata in this org, with sources you can open. It works while the inventory is still loading: name an object by its exact API name and it is read straight from your org',
     page: 'dashboard',
   },
   {
@@ -226,7 +226,7 @@ const explorerRows: { question: string; label: string; shows: string; page: Page
   {
     question: 'What prepares the data before it is modelled?',
     label: 'Data Transform Explorer',
-    shows: 'How each transform filters, joins, and calculates, in plain language, plus lineage, schedules, and run history',
+    shows: 'How each transform filters, joins, and calculates, plus lineage, schedules, and run history',
     page: 'data-transforms',
   },
   {
@@ -330,8 +330,13 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
     icon: 'lock',
   },
   {
+    title: 'Skills are instructions, never code',
+    body: 'A skill is a short set of written instructions you can add in Settings. DCAT never runs anything from it and a skill cannot give the assistant a new tool or permission: the read-only tools, the source checking and the limits shown with each answer are fixed in code. You read a skill before it can be turned on, a change to its text needs a new approval, and, while it is on, its name and one-line description go to your provider with each question, with its full text sent only when it is used. Answers say which skill guided them.',
+    icon: 'shield',
+  },
+  {
     title: 'Output is redacted',
-    body: 'Credential-shaped values are redacted before output is returned or stored, and the UI replaces technical error detail with plain-language next steps. The connector never reads the Salesforce CLI credential store.',
+    body: 'Credential-shaped values are redacted before output is returned or stored, and the UI replaces technical error detail with clear next steps. The connector never reads the Salesforce CLI credential store.',
     icon: 'check',
   },
   {
@@ -455,6 +460,10 @@ const glossaryGroups: { title: string; terms: { term: string; definition: string
       {
         term: 'Grounding',
         definition: 'Where a link comes from: Named in metadata means the snapshot states it directly, Derived by DCAT means DCAT connected two grounded facts, and Missing reference means something named in the metadata is not present in the snapshot.',
+      },
+      {
+        term: 'Skill',
+        definition: 'Written guidance for one kind of question, in the open SKILL.md format, that you can turn on in Settings. It changes how the assistant approaches and words an answer, never what it is allowed to do or what your org contains. Start one with the Skill picker or by typing a slash and its name.',
       },
       {
         term: 'Named in metadata link',

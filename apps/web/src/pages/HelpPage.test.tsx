@@ -86,8 +86,8 @@ describe('HelpPage', () => {
     expect(screen.queryByText('Discovery Health')).not.toBeInTheDocument();
     // 'mapping' matches Mapping, ERD Explorer, Data Lineage Explorer,
     // Flow vs relationship, and Data Space (its definition explains how a
-    // mapping derives its space); 25 terms after the deferred-family additions.
-    expect(screen.getByText(/Showing 5 of 25 terms/)).toBeInTheDocument();
+    // mapping derives its space); 26 terms after the deferred-family and Skill additions.
+    expect(screen.getByText(/Showing 5 of 26 terms/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Status & privacy' }));
     expect(await screen.findByText(/Read metadata with allowlisted, read-only Salesforce CLI commands/)).toBeInTheDocument();

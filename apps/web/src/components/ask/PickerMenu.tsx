@@ -20,6 +20,8 @@ interface PickerMenuProps {
   /** Extra controls under the list, for example a field to type another model. */
   footer?: (close: () => void) => ReactNode;
   disabled?: boolean;
+  /** Show the label in front of the value on the pill, for pickers whose value alone is ambiguous ("Auto"). */
+  showLabel?: boolean;
 }
 
 /**
@@ -27,7 +29,7 @@ interface PickerMenuProps {
  * The list is a listbox in a portal (the Home hero clips overflow), opens upward when there
  * is no room below, and closes on Escape, outside click, or choosing.
  */
-export function PickerMenu({ label, valueLabel, options, selectedId, onSelect, footer, disabled = false }: PickerMenuProps) {
+export function PickerMenu({ label, valueLabel, options, selectedId, onSelect, footer, disabled = false, showLabel = false }: PickerMenuProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number }>({ left: 0 });
@@ -127,7 +129,7 @@ export function PickerMenu({ label, valueLabel, options, selectedId, onSelect, f
           }
         }}
       >
-        <span className="truncate">{valueLabel}</span>
+        <span className="truncate">{showLabel ? `${label}: ${valueLabel}` : valueLabel}</span>
         <Icon name="chevronDown" size={12} className="opacity-70" />
       </button>
       {open

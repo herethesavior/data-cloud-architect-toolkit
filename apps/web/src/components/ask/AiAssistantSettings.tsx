@@ -5,14 +5,14 @@ import { checkApiKey, keyStore } from '../../lib/ask/keyStore.ts';
 import { assistantStatus } from '../../lib/ask/readiness.ts';
 import { clearRequestLog, getLastRequest, subscribeRequestLog } from '../../lib/ask/requestLog.ts';
 import { keyMatchesProvider, providerScope, validateBaseUrl } from '../../lib/ask/settings.ts';
+import { CLAUDE_MODELS, switchModel } from '../../lib/ask/models.ts';
 import { DEFAULT_ASK_SETTINGS } from '../../lib/ask/types.ts';
 import type { ProviderId } from '../../lib/ask/types.ts';
 import { useAskSettings } from '../../lib/ask/useAskSettings.ts';
 import { formatTokens, resetSessionUsage, totalTokens, useSessionUsage } from '../../lib/ask/usage.ts';
 import { isHosted } from '../../lib/hosted.ts';
 import { Badge, Button, Panel, SectionHeading } from '../ui/index.ts';
-
-const ANTHROPIC_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
+import { SkillsSettings } from './SkillsSettings.tsx';
 
 const PRESETS: { label: string; baseUrl: string; note: string }[] = [
   { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', note: 'Needs an OpenAI API key.' },
@@ -74,11 +74,14 @@ export function AiAssistantSettings() {
   const [, refreshKeyState] = useReducer((count: number) => count + 1, 0);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<ConnectionTest | null>(null);
+  // The model name is typed as a draft and saved on blur or Enter. Saving every keystroke would put the
+  // default back the moment the field was emptied, so it could never be cleared and retyped.
+  const [modelDraft, setModelDraft] = useState<string | null>(null);
 
   if (isHosted()) {
     return (
       <Panel className="xl:col-span-2" aria-labelledby="ai-settings-heading">
-        <SectionHeading id="ai-settings-heading" title="AI assistant (bring your own model)" description="Ask questions in plain English, answered from this org's metadata." />
+        <SectionHeading id="ai-settings-heading" title="AI assistant (bring your own model)" description="Ask questions about this org and get answers drawn from its metadata." />
         <p className="mt-3 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">
           The assistant runs only when DCAT runs on your own computer, because the hosted site is not allowed to call your AI provider. Run <span className="mono">npx -y @dcat-toolkit/dcat@latest</span> and open <span className="mono">http://127.0.0.1:3847</span> to set it up.
         </p>
@@ -146,6 +149,16 @@ export function AiAssistantSettings() {
     refreshKeyState();
   };
 
+  const commitModel = () => {
+    if (modelDraft === null) return;
+    const next = modelDraft.trim();
+    setModelDraft(null);
+    if (next === settings.model) return;
+    // Remembered like a model picked on Home, so it is offered there next time.
+    update(next ? switchModel(settings, next) : { model: settings.provider === 'anthropic' ? DEFAULT_ASK_SETTINGS.model : '' });
+    setTest(null);
+  };
+
   const runTest = async () => {
     setTesting(true);
     setTest(null);
@@ -158,7 +171,7 @@ export function AiAssistantSettings() {
       <SectionHeading
         id="ai-settings-heading"
         title="AI assistant (bring your own model)"
-        description="Ask questions in plain English on the Dashboard. DCAT looks things up in this org's metadata and your model writes the answer, with sources you can open. It is available by default and starts answering as soon as you connect a model."
+        description="Ask questions about this org on the Dashboard. DCAT looks things up in this org's metadata and your model writes the answer, with sources you can open. It is available by default and starts answering as soon as you connect a model."
         action={(
           <Badge tone={status === 'ready' ? 'success' : 'neutral'} dot>
             {status === 'ready' ? 'Ready' : status === 'paused' ? 'Paused' : 'Not connected'}
@@ -201,13 +214,20 @@ export function AiAssistantSettings() {
               id="ai-model"
               className="input h-10 w-full py-0 text-sm"
               list={compat ? undefined : 'ai-model-options'}
-              value={settings.model}
+              value={modelDraft ?? settings.model}
               placeholder={compat ? 'The model name your provider lists' : DEFAULT_ASK_SETTINGS.model}
               autoComplete="off"
               spellCheck={false}
-              onChange={(event) => { update({ model: event.target.value }); setTest(null); }}
+              onChange={(event) => setModelDraft(event.target.value)}
+              onBlur={() => commitModel()}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  commitModel();
+                }
+              }}
             />
-            <datalist id="ai-model-options">{ANTHROPIC_MODELS.map((model) => <option key={model} value={model} />)}</datalist>
+            <datalist id="ai-model-options">{CLAUDE_MODELS.map((model) => <option key={model.id} value={model.id} />)}</datalist>
             <p className="mt-1 text-xs text-ink-faint">
               {compat ? 'A small, fast model is enough: DCAT does the heavy lifting with lookups.' : 'Claude Haiku is the cheapest and is enough for most questions. Sonnet or Opus answer harder ones.'}
             </p>
@@ -285,7 +305,7 @@ export function AiAssistantSettings() {
             <NumberField id="ai-session" label="Tokens per session" help="Stops new questions once this many tokens are used. 0 means no limit." value={settings.sessionTokenBudget} min={0} max={5_000_000} step={10_000} onChange={(value) => update({ sessionTokenBudget: value })} />
           </div>
           <p className="mt-3 flex flex-wrap items-center gap-3 text-xs text-ink-soft">
-            <span>This session: ≈{formatTokens(totalTokens(session))} tokens across {session.questions} request{session.questions === 1 ? '' : 's'}.</span>
+            <span>This session: ≈{formatTokens(totalTokens(session))} tokens across {session.requests} request{session.requests === 1 ? '' : 's'}.</span>
             <button type="button" className="font-semibold text-brand underline underline-offset-2" onClick={resetSessionUsage}>Reset count</button>
           </p>
         </details>
@@ -306,12 +326,14 @@ export function AiAssistantSettings() {
           ) : null}
         </div>
 
+        <SkillsSettings />
+
         <details className="rounded-lg border border-line px-4 py-3" open={Boolean(lastRequest)}>
           <summary className="cursor-pointer text-sm font-medium text-ink">What was last sent to the provider</summary>
           {lastRequest ? (
             <>
               <p className="mt-2 text-xs text-ink-soft">
-                {new Date(lastRequest.at).toLocaleString()} · {lastRequest.model} · {lastRequest.characters.toLocaleString()} characters. This is the full content of the most recent request, except your API key, which is added separately and never shown.
+                {new Date(lastRequest.at).toLocaleString()} · {lastRequest.model} · {lastRequest.characters.toLocaleString()} characters. This is what the most recent question sent: your question, the model's lookups and what they returned (and any skill text it loaded). If a skill is on, its name and description are shown too, because they go with every question. Left out: your API key, which is added separately and never shown, and DCAT's fixed instructions and lookup definitions, which are the same for every question (their size is shown).
               </p>
               <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface-alt p-3 text-xs text-ink-soft">{lastRequest.text}</pre>
               <Button variant="quiet" className="mt-2 px-2 py-1 text-xs" onClick={clearRequestLog}>Clear this record</Button>

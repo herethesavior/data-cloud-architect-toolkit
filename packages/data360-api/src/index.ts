@@ -8,3 +8,4 @@ export * from './progressive.ts';
 export * from './transforms.ts';
 export * from './transformVisual.ts';
 export * from './versions.ts';
+export * from './singleObject.ts';

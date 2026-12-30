@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { DataTransform, InventorySnapshot, RetrievalStatus, TransformRun } from '@dcat/core';
 import { downloadTextFile, exportCsvTable, exportInventoryJson, exportInventoryMarkdown } from '@dcat/exporters';
-import { EmptyState, ErrorState, LoadingState } from '../components/DataStates.tsx';
+import { EmptyState, ErrorState, InlineLoading, LoadingState } from '../components/DataStates.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import type { ExportMenuItem } from '../components/ExportMenu.tsx';
 import { ExportNotice } from '../components/ExportNotice.tsx';
@@ -258,7 +258,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
               <Badge tone="neutral">Read-only</Badge>
             </div>
             {preview ? (
-              <p role="status" className="mt-3 text-xs text-ink-soft">Loading schedule from this org…</p>
+              <InlineLoading label="Loading schedule from this org…" className="mt-3" />
             ) : (
               <dl className="mt-3 grid gap-x-6 gap-y-2 text-xs text-ink-soft sm:grid-cols-2">
                 <div className="flex justify-between gap-3"><dt>Enabled</dt><dd>{schedule?.enabled === true ? 'Yes' : schedule?.enabled === false ? 'No' : 'Not provided'}</dd></div>
@@ -277,7 +277,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
           <div className="rounded-lg border border-line p-4">
             <p className="label-xs">Provenance</p>
             {preview ? (
-              <p role="status" className="mt-3 text-xs text-ink-soft">Loading live provenance…</p>
+              <InlineLoading label="Loading live provenance…" className="mt-3" />
             ) : (
               <dl className="mt-3 grid gap-2 text-xs text-ink-soft">
                 <div className="flex justify-between gap-3"><dt>Endpoint</dt><dd className="mono truncate">{detail.provenance.sourceEndpoint}</dd></div>
@@ -306,7 +306,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'lineage',
       label: 'Flow & Lineage',
       content: preview ? (
-        <p role="status" className="text-sm text-ink-soft">Loading live lineage…</p>
+        <InlineLoading label="Loading live lineage…" />
       ) : (
         <div className="grid gap-5 md:grid-cols-2">
           <div>
@@ -339,7 +339,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'visual-definition',
       label: 'Visual Definition',
       content: preview ? (
-        <p role="status" className="text-sm text-ink-soft">Loading live visual definition…</p>
+        <InlineLoading label="Loading live visual definition…" />
       ) : detail.visualDefinition ? (
         <div className="space-y-3">
           <TransformDefinitionViewer definition={detail.visualDefinition} />
@@ -357,7 +357,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'definition',
       label: 'Definition',
       content: preview ? (
-        <p role="status" className="text-sm text-ink-soft">Loading live definition…</p>
+        <InlineLoading label="Loading live definition…" />
       ) : shown(detail.definition, '') ? (
         <div>
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -376,7 +376,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'runs',
       label: preview ? 'Run History' : `Run History (${runs.length})`,
       content: preview ? (
-        <p role="status" className="text-sm text-ink-soft">Loading run history from this org…</p>
+        <InlineLoading label="Loading run history from this org…" />
       ) : sections.runHistory === 'available' || sections.runHistory === 'partial' ? (
         <div className="overflow-x-auto rounded-lg border border-line">
           <DataTable
@@ -400,7 +400,7 @@ function TransformDetail({ context, transform, inventory, onClose, onFocusObject
       id: 'raw',
       label: 'Raw Metadata',
       content: preview ? (
-        <p role="status" className="text-sm text-ink-soft">Loading live metadata…</p>
+        <InlineLoading label="Loading live metadata…" />
       ) : (
         <pre className="overflow-x-auto rounded-lg border border-line bg-surface-alt p-3 text-xs text-ink-soft">
           {JSON.stringify(rawMetadata, null, 2)}
