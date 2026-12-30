@@ -68,7 +68,7 @@ export function askPlaceholder(state: AskInventoryState, suggestions: readonly s
     case 'discovering': return 'Still loading your org. You can already ask about an object by its exact API name.';
     default: {
       const example = suggestions.find((suggestion) => suggestion !== 'What has loaded so far?');
-      return example ? `Ask anything about this org, for example: ${example}` : "Ask anything about this org's data model";
+      return example ? `Ask anything, for example: ${example}` : "Ask anything about this org's data model";
     }
   }
 }
@@ -93,7 +93,8 @@ export function describeAskState(state: AskInventoryState): { tone: 'info' | 'wa
     case 'empty':
       return { tone: 'info', text: 'This org has no Data 360 objects yet, so there is nothing to ask about. Load or refresh the inventory once it has some.' };
     case 'error':
-      return { tone: 'warning', text: state.message ?? 'The inventory could not be loaded, so there is nothing to ask about yet.' };
+      // The reason and the retry button are in the panel just below, so this only says what it means for Ask.
+      return { tone: 'warning', text: 'The inventory did not load, so there is nothing to ask about yet. Use Try again below.' };
     default:
       return null;
   }

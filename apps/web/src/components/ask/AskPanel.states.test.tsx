@@ -92,7 +92,7 @@ describe('Ask on Home: before and while the inventory loads', () => {
     renderPanel({ inventory: snapshot });
     expect(screen.getByTestId('ask-state-note')).toHaveTextContent(/Still loading: \d+ of \d+ types of metadata are in/);
     const placeholder = screen.getByLabelText('Your question').getAttribute('placeholder')!;
-    expect(placeholder).toMatch(/^Ask anything about this org, for example: /);
+    expect(placeholder).toMatch(/^Ask anything, for example: /);
     expect(within(screen.getByRole('group', { name: 'Example questions' })).getAllByRole('button').map((button) => button.textContent))
       .toContain('What has loaded so far?');
   });
@@ -142,7 +142,7 @@ describe('Ask on Home: no org, no Data 360, and an inventory that failed', () =>
     const box = screen.getByLabelText('Your question');
     expect(box).toBeDisabled();
     expect(box).toHaveAttribute('placeholder', 'The inventory could not be loaded yet');
-    expect(screen.getByTestId('ask-state-note')).toHaveTextContent('The Salesforce CLI was not found.');
+    expect(screen.getByTestId('ask-state-note')).toHaveTextContent('The inventory did not load, so there is nothing to ask about yet.');
     expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
     expect(screen.queryByRole('group', { name: 'Example questions' })).not.toBeInTheDocument();
   });
@@ -202,7 +202,7 @@ describe('the wording helpers', () => {
   it('builds the placeholder from the org, never a fixed example', () => {
     expect(askPlaceholder(stateOf(null, false), [])).toMatch(/Connect an org/);
     expect(askPlaceholder(stateOf(null), [])).toMatch(/exact API name/);
-    expect(askPlaceholder(stateOf(demoInventory), ['How is Orders built?'])).toBe('Ask anything about this org, for example: How is Orders built?');
+    expect(askPlaceholder(stateOf(demoInventory), ['How is Orders built?'])).toBe('Ask anything, for example: How is Orders built?');
     expect(askPlaceholder(stateOf(demoInventory), ['What has loaded so far?'])).toBe("Ask anything about this org's data model");
   });
 
