@@ -73,5 +73,10 @@ describe('parseRefreshCommand', () => {
     expect(parseRefreshCommand('update the segments and then explain what changed')).toBeNull();
     expect(parseRefreshCommand('reload the DMOs, mappings and streams now')).toEqual(expect.arrayContaining(['dmos', 'mappings', 'streams']));
     expect(parseRefreshCommand('please refresh all the data streams again')).toEqual(['streams']);
+    // The small words people put around the names are fine.
+    expect(parseRefreshCommand('refresh everything in the org')).toEqual(['all']);
+    expect(parseRefreshCommand("update all the metadata in my org's inventory")).toEqual(['all']);
+    expect(parseRefreshCommand('reload the DMOs for this org')).toEqual(['dmos']);
+    expect(parseRefreshCommand('refresh every stream')).toEqual(['streams']);
   });
 });

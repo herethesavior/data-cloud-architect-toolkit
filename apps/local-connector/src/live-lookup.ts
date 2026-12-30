@@ -341,7 +341,7 @@ export async function lookupLiveMetadata(
   if (!apiVersion) {
     // Not knowing the version is a failure to ask, not an answer about the org: an error is never cached, so the
     // next question tries again, where a 200 saying "unsupported" would be remembered for a minute.
-    throw new CliError('TIMEOUT', 'The org did not report which API version to use just now. Try again in a moment.');
+    throw new CliError('UNEXPECTED_RESPONSE', 'The org did not report which API version to use just now. Try again in a moment.');
   }
 
   const live = liveState(state);

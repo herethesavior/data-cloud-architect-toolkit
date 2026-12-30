@@ -393,8 +393,12 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
       const doing = describeCall(call.name, call.input);
       input.onProgress?.({ type: 'tool', label: doing, id: call.id });
       // Each lookup has its own signal: it stops when the question is stopped and also when it runs out of time.
-      const atCall = askInventoryState(input.tools.latest?.().inventory ?? inventory, { hasContext: true });
-      if ((atCall.phase === 'loading' || atCall.phase === 'discovering') && (!seenLoading || atCall.doneFamilies < seenLoading.doneFamilies)) seenLoading = atCall;
+      // Only a lookup that reads the inventory or the org can be told "that has not loaded yet"; loading a skill or
+      // offering a refresh says nothing about how much of the inventory an answer saw.
+      if (call.name !== 'use_skill' && call.name !== 'suggest_refresh') {
+        const atCall = askInventoryState(input.tools.latest?.().inventory ?? inventory, { hasContext: true });
+        if ((atCall.phase === 'loading' || atCall.phase === 'discovering') && (!seenLoading || atCall.doneFamilies < seenLoading.doneFamilies)) seenLoading = atCall;
+      }
       const callController = new AbortController();
       const stopCall = () => callController.abort();
       if (signal?.aborted) stopCall();
@@ -438,7 +442,15 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
   const endState = askInventoryState(finalInventory, { hasContext: true });
   const finishedLoading = endState.phase !== 'loading' && endState.phase !== 'discovering';
   const finalState: AskInventoryState = seenLoading && finishedLoading
-    ? { ...endState, phase: seenLoading.phase, doneFamilies: seenLoading.doneFamilies, totalFamilies: seenLoading.totalFamilies }
+    ? {
+      ...endState,
+      phase: seenLoading.phase,
+      doneFamilies: seenLoading.doneFamilies,
+      totalFamilies: seenLoading.totalFamilies,
+      // What was still missing then, so the loading note names it, not nothing.
+      pending: seenLoading.pending,
+      pendingFamilies: seenLoading.pendingFamilies,
+    }
     : endState;
   const report = verifyCitations(text, finalInventory, evidence, liveRecords);
   // A lookup that succeeded counts, even one with no record to cite (such as a completeness check).

@@ -87,7 +87,6 @@ export function buildOverview(inventory: InventorySnapshot): OrgOverview {
 
   const transformsByType = Object.fromEntries(tally(inventory.dataTransforms, (transform) => transform.type ?? 'Unknown'));
   const transformsByStatus = Object.fromEntries(tally(inventory.dataTransforms, (transform) => transform.status ?? 'Unknown'));
-  const failed = /fail|error/i;
 
   const refreshed = inventory.dataStreams.flatMap((stream) => (stream.lastRefreshAt && Number.isFinite(Date.parse(stream.lastRefreshAt)) ? [stream.lastRefreshAt] : []))
     .sort();
@@ -121,7 +120,7 @@ export function buildOverview(inventory: InventorySnapshot): OrgOverview {
       byType: transformsByType,
       byStatus: transformsByStatus,
       neverRun: inventory.dataTransforms.filter((transform) => !transform.lastRunAt && hasNotRun(transform.lastRunStatus) && (transform.type ?? '').toLowerCase() !== 'streaming').length,
-      lastRunProblems: inventory.dataTransforms.filter((transform) => failed.test(transform.lastRunStatus ?? '')).length,
+      lastRunProblems: inventory.dataTransforms.filter((transform) => failedRun.test(transform.lastRunStatus ?? '')).length,
     },
     audience: {
       insights: insights.length,
@@ -167,8 +166,11 @@ export interface HealthReport {
 export const STALE_AFTER_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const failedWord = /fail|error|invalid|disconnect/i;
-/** A last run that ended badly. A run that is still going is not a problem. */
-const failedRun = /fail|error|cancel|abort|invalid/i;
+/**
+ * A last run that ended badly, for streams and transforms alike. A run that is still going, or that was skipped, is
+ * not a problem; a partial one is, because some of the data did not arrive.
+ */
+const failedRun = /fail|error|cancel|abort|time[d ]?-?out|invalid|partial/i;
 
 /** Salesforce says NONE when something has not run yet; an empty value means the same. */
 const hasNotRun = (status?: string | null) => !status || /^\s*none\s*$/i.test(status);
@@ -227,7 +229,7 @@ export function buildHealth(
     }
     for (const transform of inventory.dataTransforms) {
       const issues: string[] = [];
-      if (failedWord.test(transform.lastRunStatus ?? '')) issues.push(`last run ${transform.lastRunStatus!.toLowerCase()}`);
+      if (failedRun.test(transform.lastRunStatus ?? '')) issues.push(`last run ${transform.lastRunStatus!.toLowerCase()}`);
       if (failedWord.test(transform.status ?? '')) issues.push(`status ${transform.status!.toLowerCase()}`);
       if (!transform.lastRunAt && hasNotRun(transform.lastRunStatus) && (transform.type ?? '').toLowerCase() === 'batch') issues.push('no run recorded');
       if (issues.length > 0) problems.push({ kind: 'transform', apiName: transform.apiName, label: label(transform.apiName, transform.label), issue: issues.join('; ') });

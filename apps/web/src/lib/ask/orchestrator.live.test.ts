@@ -152,6 +152,57 @@ describe('runAsk while the inventory is still loading', () => {
     expect(result.caveats.join(' ')).toMatch(/still loading/);
   });
 
+  it('does not mark an answer as made during loading because of a skill or an offered refresh, which read nothing', async () => {
+    let finished = false;
+    const turns: Array<LlmTurn | ((request: LlmRequest) => LlmTurn)> = [
+      toolTurn('suggest_refresh', { targets: ['dmos'] }),
+      () => {
+        finished = true;
+        return toolTurn('find_objects', { query: 'order item' });
+      },
+      answerTurn('Found it.'),
+    ];
+    const requests: LlmRequest[] = [];
+    const provider: LlmProvider = {
+      id: 'anthropic',
+      async complete(request) {
+        requests.push(structuredClone({ ...request, signal: undefined }));
+        const next = turns[Math.min(requests.length - 1, turns.length - 1)]!;
+        return typeof next === 'function' ? next(request) : next;
+      },
+    };
+    const result = await run(provider, 'Where are order items?', loading, {}, {
+      canRefresh: true,
+      latest: () => (finished
+        ? { inventory: demoInventory, graph: buildLineageGraph(demoInventory) }
+        : { inventory: loading, graph: buildLineageGraph(loading) }),
+    });
+    // The only lookup that read anything ran after loading finished.
+    expect(result.snapshot.phase).toBe('complete');
+    expect(result.caveats.join(' ')).not.toMatch(/still loading/);
+  });
+
+  it('names what was still missing when it says the inventory was loading', async () => {
+    let finished = false;
+    const requests: LlmRequest[] = [];
+    const provider: LlmProvider = {
+      id: 'anthropic',
+      async complete(request) {
+        requests.push(structuredClone({ ...request, signal: undefined }));
+        if (requests.length === 1) return toolTurn('find_objects', { query: 'order item' });
+        finished = true;
+        return answerTurn('Not loaded then.');
+      },
+    };
+    const result = await run(provider, 'Where are order items?', loading, {}, {
+      latest: () => (finished
+        ? { inventory: demoInventory, graph: buildLineageGraph(demoInventory) }
+        : { inventory: loading, graph: buildLineageGraph(loading) }),
+    });
+    expect(result.snapshot.phase).toBe('loading');
+    expect(result.caveats.join(' ')).toMatch(/still loading/);
+  });
+
   it('stops a lookup that runs out of time instead of leaving its read running', async () => {
     vi.useFakeTimers();
     try {
