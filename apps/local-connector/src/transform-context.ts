@@ -1,7 +1,7 @@
 import type { DataTransform, InventorySnapshot, OrgSummary } from '@dcat/core';
 import { API_VERSION_PATTERN } from '@dcat/data360-api';
 import { CliError } from '@dcat/salesforce-cli';
-import { resolveInventory } from './routes/orgs.ts';
+import { resolveApiVersionOnly } from './live-lookup.ts';
 import type { AppState } from './state.ts';
 
 export interface TransformContext {
@@ -24,8 +24,9 @@ function seedFor(inventory: InventorySnapshot | null, id: string): DataTransform
 
 /**
  * Transform detail only needs a version and an optional inventory fallback row.
- * Prefer the browser's already-resolved version and the connector's latest cache
- * so a detail request never waits for a full inventory discovery to finish.
+ * Prefer the browser's already-resolved version and the connector's latest cache;
+ * otherwise read just the version, so a detail request never waits for a full
+ * inventory discovery to finish.
  */
 export async function resolveTransformContext(
   state: AppState,
@@ -47,6 +48,8 @@ export async function resolveTransformContext(
   const seed = seedFor(cached, id) ?? seedFor(sessionSnapshot, id);
   if (apiVersion) return { apiVersion, seed };
 
-  const inventory = await resolveInventory(state, org, false, signal);
-  return { apiVersion: inventory.apiVersion ?? null, seed: seedFor(inventory, id) ?? seed };
+  // Only the version is missing. Asking the org for it is one cheap read;
+  // waiting for the whole inventory to load would hold this request (and
+  // anyone waiting on it) until discovery finished.
+  return { apiVersion: await resolveApiVersionOnly(state, org, undefined, signal), seed };
 }

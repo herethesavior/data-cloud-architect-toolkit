@@ -551,6 +551,36 @@ describe('local connector API', () => {
     await app.close();
   });
 
+  it('reads only the definition, at interactive priority, when asked for an explanation', async () => {
+    const config = testConfig('live');
+    const runner = liveCliRunner();
+    const app = await buildApp({ config, runner });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/orgs/demo-uat/data-transforms/Account_Transform?scope=explanation&priority=interactive',
+      headers: localHeaders,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().sections).toEqual({ detail: 'available', runHistory: 'not-started', schedule: 'not-started' });
+
+    const transformReads = vi.mocked(runner.run).mock.calls
+      .filter(([args]) => args[3]?.includes('/data-transforms/'));
+    expect(transformReads.map(([args]) => args[3])).toEqual([
+      '/services/data/v65.0/ssot/data-transforms/Account_Transform?filterGroup=Big',
+    ]);
+    expect(transformReads[0]![1]).toMatchObject({ priority: 'interactive' });
+
+    // Anything other than the two allowlisted hints is ignored, not trusted.
+    const ignored = await app.inject({
+      method: 'GET',
+      url: '/api/orgs/demo-uat/data-transforms/Account_Transform?scope=everything&priority=urgent',
+      headers: localHeaders,
+    });
+    expect(ignored.json().sections.runHistory).toBe('available');
+    await app.close();
+  });
+
   it('normalizes live Big transform detail and documented histories through the connector', async () => {
     const config = testConfig('live');
     const runner = liveCliRunner({

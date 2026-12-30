@@ -394,6 +394,29 @@ export function buildDmoRelationshipsPath(
   return `${buildData360Path('dmos', apiVersion)}/${encodeURIComponent(safeName)}/relationships?${parameters.join('&')}`;
 }
 
+/** Families that expose a documented `GET <family>/{name}` read of one object. */
+export type ObjectDetailFamily = 'dmos' | 'dlos' | 'data-streams' | 'calculated-insights' | 'segments';
+
+/**
+ * Path for one named object (a live lookup while the inventory is loading).
+ * The name becomes a path segment, so it is validated and encoded here and a
+ * caller can never smuggle another path or query through it.
+ */
+export function buildObjectDetailPath(
+  family: ObjectDetailFamily,
+  name: string,
+  apiVersion: string,
+  dataspace?: string | null,
+): string {
+  const safeName = validateDmoDeveloperName(name);
+  const trimmedSpace = dataspace?.trim();
+  if (!isValidDataspace(trimmedSpace)) {
+    throw new CliError('INVALID_ARGUMENT', 'The data space contains unsupported characters.');
+  }
+  const base = `${buildData360Path(family, apiVersion)}/${encodeURIComponent(safeName)}`;
+  return trimmedSpace ? `${base}?dataspace=${encodeURIComponent(trimmedSpace)}` : base;
+}
+
 export function buildVersionsPath(): string {
   return VERSIONS_PATH;
 }

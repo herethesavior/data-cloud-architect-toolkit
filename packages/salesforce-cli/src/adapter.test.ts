@@ -65,6 +65,16 @@ describe('SalesforceCliAdapter', () => {
     expect(args).not.toContain('--json');
   });
 
+  it('forwards the interactive priority to the runner without changing the arguments', async () => {
+    const runner = fakeRunner();
+    const adapter = new SalesforceCliAdapter(runner);
+    await adapter.restGet('demo-uat', 'services/data/v65.0/ssot/data-spaces', { priority: 'interactive' });
+    expect(runner.run).toHaveBeenCalledWith(
+      ['api', 'request', 'rest', '/services/data/v65.0/ssot/data-spaces', '--method', 'GET', '--target-org', 'demo-uat'],
+      { timeoutMs: 90_000, priority: 'interactive', queue: true, shared: false },
+    );
+  });
+
   it('rejects unsafe aliases and REST paths before spawning', async () => {
     const adapter = new SalesforceCliAdapter(fakeRunner());
     await expect(adapter.listOrgs()).resolves.toHaveLength(1);

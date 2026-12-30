@@ -51,6 +51,19 @@ export interface FetchTransformBundleOptions {
   maxPages?: number;
   /** Cancellation forwarded to every detail/run-history/schedule read. */
   signal?: AbortSignal;
+  /**
+   * `interactive` puts the detail read ahead of queued background discovery
+   * reads. Use it only when a person is waiting on this transform.
+   */
+  priority?: 'background' | 'interactive';
+  /**
+   * Fetch only the definition and its explanation: no run history and no
+   * schedule. That is one CLI read instead of three or more, so a question
+   * about how a transform works does not wait on data it will not use. The
+   * bundle it returns reports the skipped sections as `not-started` and must
+   * not be cached where the full Transform view expects run history.
+   */
+  explanationOnly?: boolean;
 }
 
 interface SectionState {
@@ -315,14 +328,18 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
   try {
     let compacted = false;
     let decoded: unknown;
+    const detailOptions = {
+      signal: options.signal,
+      ...(options.priority ? { priority: options.priority } : {}),
+    };
     try {
-      decoded = parseJsonResponse(await client.restGet(alias, detailPath, { signal: options.signal }), 'Transform Detail');
+      decoded = parseJsonResponse(await client.restGet(alias, detailPath, detailOptions), 'Transform Detail');
     } catch (error) {
       // Big includes the full visual graph. A fan-out transform can exceed the
       // CLI output cap before DCAT can trim it, so retry with Small metadata.
       if (!isOutputLimitMessage(safeErrorMessage(error))) throw error;
       detailPath = buildTransformDetailPath(id, apiVersion, true);
-      decoded = parseJsonResponse(await client.restGet(alias, detailPath, { signal: options.signal }), 'Transform Detail');
+      decoded = parseJsonResponse(await client.restGet(alias, detailPath, detailOptions), 'Transform Detail');
       compacted = true;
     }
     const record = unwrapRecord(decoded, 'Transform Detail');
@@ -353,6 +370,18 @@ export async function fetchTransformBundle(options: FetchTransformBundleOptions)
       message: seed
         ? `${failure.message} Showing the transform from the inventory list; detail fields may be incomplete.`
         : `${failure.message} Transform details are unavailable.`,
+    };
+  }
+
+  if (options.explanationOnly) {
+    const skipped = 'Not requested: this lookup only reads the transform definition.';
+    return {
+      transform,
+      explanation,
+      runs: [],
+      schedule: null,
+      sections: { detail: detailState.status, runHistory: 'not-started', schedule: 'not-started' },
+      messages: { detail: detailState.message, runHistory: skipped, schedule: skipped },
     };
   }
 

@@ -49,7 +49,11 @@ export const MAX_RELATIONSHIP_DMO_QUERIES = 500;
 
 /** Minimal surface the discovery layer needs; the CLI adapter satisfies it. */
 export interface RestClient {
-  restGet(alias: string, path: string, options?: { signal?: AbortSignal; maxOutputBytes?: number }): Promise<string>;
+  restGet(
+    alias: string,
+    path: string,
+    options?: { signal?: AbortSignal; maxOutputBytes?: number; priority?: 'background' | 'interactive' },
+  ): Promise<string>;
   /** Warnings raised below this layer (e.g. the CLI concurrency fallback). */
   drainWarnings?: () => RetrievalWarning[];
 }

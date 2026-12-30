@@ -11,6 +11,7 @@ import { clearDiscoverySessions } from './discovery-sessions.ts';
 import { createAppState, refreshCliStatus } from './state.ts';
 import { registerCompatibilityRoutes } from './routes/compatibility.ts';
 import { registerHealthRoutes } from './routes/health.ts';
+import { registerLiveRoutes } from './routes/live.ts';
 import { registerOrgRoutes } from './routes/orgs.ts';
 import { registerSessionRoutes } from './routes/session.ts';
 import { registerTransformRoutes } from './routes/transforms.ts';
@@ -40,6 +41,7 @@ export async function buildApp({ config, runner, logger }: BuildAppOptions): Pro
   registerSessionRoutes(app, state);
   registerCompatibilityRoutes(app, state);
   registerOrgRoutes(app, state);
+  registerLiveRoutes(app, state);
   registerTransformRoutes(app, state);
 
   const indexHtml = join(config.webDist, 'index.html');

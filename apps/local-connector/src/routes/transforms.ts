@@ -43,8 +43,12 @@ export function registerTransformRoutes(app: FastifyInstance, state: AppState): 
         return reply.code(404).send({ error: { code: 'ORG_NOT_FOUND', message: 'Org alias is not authenticated.' } });
       }
 
-      const query = request.query as { apiVersion?: unknown };
+      const query = request.query as { apiVersion?: unknown; priority?: unknown; scope?: unknown };
       const apiVersion = validateApiVersionHint(query.apiVersion);
+      // Allowlisted hints only. `interactive` puts the read ahead of queued
+      // background discovery; `explanation` skips run history and schedule.
+      const priority = query.priority === 'interactive' ? 'interactive' : undefined;
+      const explanationOnly = query.scope === 'explanation';
       startedAt = Date.now();
       startedAlias = alias;
       startedId = id;
@@ -71,6 +75,8 @@ export function registerTransformRoutes(app: FastifyInstance, state: AppState): 
         id,
         seed: context.seed,
         signal,
+        ...(priority ? { priority } : {}),
+        ...(explanationOnly ? { explanationOnly } : {}),
       });
       state.logger?.info('transform.get finished', {
         alias,

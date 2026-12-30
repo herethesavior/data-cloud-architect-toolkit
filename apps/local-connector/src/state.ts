@@ -23,6 +23,32 @@ export interface DiscoverySessionRecord {
   running: boolean;
 }
 
+/**
+ * Live metadata lookups (one named object read while the inventory is still
+ * loading). Everything here is scoped to a cache epoch: a mode switch or
+ * invalidation starts the maps over, so nothing read before it can be served
+ * after it.
+ */
+/** One live read in progress, shared by every caller asking for the same thing. */
+export interface LiveFlight {
+  run: Promise<unknown>;
+  controller: AbortController;
+  /** Callers still waiting on it; the read is cancelled only when this reaches zero. */
+  waiters: number;
+}
+
+export interface LiveLookupState {
+  epoch: number;
+  /** Finished lookups by key, with when they expire. */
+  cache: Map<string, { expiresAt: number; value: unknown }>;
+  /** Shared in-flight reads, so concurrent identical lookups spend one CLI call. */
+  inFlight: Map<string, LiveFlight>;
+  /** Reads currently running per alias, for the concurrency cap. */
+  active: Map<string, number>;
+  /** API version resolved from the org itself, per alias. */
+  versions: Map<string, string>;
+}
+
 export interface AppState {
   config: ConnectorConfig;
   cli: SalesforceCliAdapter;
@@ -45,6 +71,7 @@ export interface AppState {
   cacheEpoch: number;
   discoverySessions: Map<string, DiscoverySessionRecord>;
   discoveryByAlias: Map<string, string>;
+  liveLookup: LiveLookupState;
 }
 
 /** The terminal preview must never turn a successful operation into a failed request. */
@@ -81,6 +108,7 @@ export function createAppState(config: ConnectorConfig, runner?: ProcessRunner, 
     cacheEpoch: 0,
     discoverySessions: new Map(),
     discoveryByAlias: new Map(),
+    liveLookup: { epoch: 0, cache: new Map(), inFlight: new Map(), active: new Map(), versions: new Map() },
   };
 }
 

@@ -105,6 +105,30 @@ describe('lazy transform bundle retrieval', () => {
     expect(transformBundleSchema.safeParse(bundle).success).toBe(true);
   });
 
+  it('reads only the definition for an explanation-only lookup, at interactive priority', async () => {
+    const client = fakeClient({ [detailPath]: transformDetailJson });
+
+    const bundle = await fetchTransformBundle(options(client, { explanationOnly: true, priority: 'interactive' }));
+    // One CLI read instead of three or more: no run history, no schedule.
+    expect(client.calls).toEqual([detailPath]);
+    expect(client.restGet).toHaveBeenCalledWith('test-org', detailPath, expect.objectContaining({ priority: 'interactive' }));
+    expect(bundle.sections).toEqual({ detail: 'available', runHistory: 'not-started', schedule: 'not-started' });
+    expect(bundle.runs).toEqual([]);
+    expect(bundle.schedule).toBeNull();
+    expect(bundle.transform?.apiName).toBe('Account_Transform');
+    expect(transformBundleSchema.safeParse(bundle).success).toBe(true);
+  });
+
+  it('keeps background priority off the request when none is given', async () => {
+    const client = fakeClient({
+      [detailPath]: transformDetailJson,
+      [runPath]: transformRunHistoryJson,
+      [schedulePath]: transformScheduleJson,
+    });
+    await fetchTransformBundle(options(client));
+    expect(vi.mocked(client.restGet).mock.calls[0]?.[2]).not.toHaveProperty('priority');
+  });
+
   it('explains the steps and field lineage of a rich definition in the bundle', async () => {
     const client = fakeClient({
       [detailPath]: JSON.stringify(demoRichTransformDetail),
