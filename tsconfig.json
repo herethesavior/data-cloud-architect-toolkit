@@ -22,6 +22,6 @@
       "@dcat/test-fixtures": ["./packages/test-fixtures/src/index.ts"]
     }
   },
-  "include": ["apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "*.config.ts"],
+  "include": ["apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "scripts/eval-ask/**/*.ts", "*.config.ts"],
   "exclude": ["node_modules", "dist"]
 }
