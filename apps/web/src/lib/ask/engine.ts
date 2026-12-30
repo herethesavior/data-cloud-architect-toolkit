@@ -153,6 +153,9 @@ export function createLiveLookup(args: {
         dataspace: request.dataspace ?? null,
       }),
       staleTime: LIVE_STALE_MS,
+      // A read that failed or timed out is not repeated by the cache: the second attempt would hold one of the few
+      // read slots after the question has already moved on.
+      retry: false as const,
     };
     if (free) return fetchUntilStopped(queryClient, options, signal);
 
@@ -225,7 +228,9 @@ export async function askQuestion(args: AskQuestionArgs): Promise<AskResult> {
   /** The freshest snapshot: loading keeps adding records while a question is answered. */
   const latest = () => {
     const current = queryClient.getQueryData<InventorySnapshot>(inventoryKey) ?? inventory;
-    return { inventory: current, graph: graphFor(current) };
+    // The lineage graph is built only when a tool asks for it, and once per snapshot: during loading every batch is
+    // a new snapshot, and most lookups never touch the graph.
+    return { inventory: current, get graph() { return graphFor(current); } };
   };
   const liveRecords = new Map<string, LiveRecord>();
   const liveLookup = context.mode === 'live' && context.alias && !isHosted()
@@ -271,6 +276,7 @@ export async function askQuestion(args: AskQuestionArgs): Promise<AskResult> {
             queryKey: ['live', context.contextId, 'transform-explanation', apiVersion ?? 'none', id.toLowerCase()],
             queryFn: ({ signal: querySignal }) => api.transformBundle(context.alias!, id, { signal: querySignal, apiVersion, forQuestion: true }),
             staleTime: LIVE_STALE_MS,
+            retry: false,
           },
           signal ?? new AbortController().signal,
         );

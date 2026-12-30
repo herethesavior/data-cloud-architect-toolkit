@@ -66,4 +66,12 @@ describe('parseRefreshCommand', () => {
     expect(parseRefreshCommand(`refresh ${'dmos '.repeat(40)}`)).toBeNull();
     expect(parseRefreshCommand('')).toBeNull();
   });
+
+  it('does not take a request for an answer for a command, just because it mentions a noun', () => {
+    expect(parseRefreshCommand('Update me on the stream health')).toBeNull();
+    expect(parseRefreshCommand('Refresh me on how the transforms work')).toBeNull();
+    expect(parseRefreshCommand('update the segments and then explain what changed')).toBeNull();
+    expect(parseRefreshCommand('reload the DMOs, mappings and streams now')).toEqual(expect.arrayContaining(['dmos', 'mappings', 'streams']));
+    expect(parseRefreshCommand('please refresh all the data streams again')).toEqual(['streams']);
+  });
 });

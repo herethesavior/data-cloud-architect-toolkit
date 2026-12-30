@@ -105,7 +105,8 @@ export interface AskTool {
 /** The snapshot and its state as they are right now. */
 function freshContext(context: ToolContext): { inventory: InventorySnapshot; graph: LineageGraph; state: AskInventoryState } {
   const latest = context.latest?.() ?? { inventory: context.inventory, graph: context.graph };
-  return { ...latest, state: askInventoryState(latest.inventory, { hasContext: true }) };
+  // Not spread: the graph is read only by the tools that use it, so a lookup that never does costs nothing for it.
+  return { inventory: latest.inventory, state: askInventoryState(latest.inventory, { hasContext: true }), get graph() { return latest.graph; } };
 }
 
 /** What is still on its way, as one short clause for a result the model will read. */
@@ -142,7 +143,9 @@ function text(input: Record<string, unknown>, key: string, max = 200): string {
 }
 
 function limitOf(input: Record<string, unknown>, fallback: number, max: number): number {
-  const value = typeof input.limit === 'number' ? input.limit : Number(input.limit);
+  // null and empty are "not given" (models often send them for an optional field), not zero.
+  const raw = input.limit;
+  const value = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
   return Number.isFinite(value) ? Math.min(max, Math.max(1, Math.round(value))) : fallback;
 }
 
@@ -341,7 +344,8 @@ async function readObjectLive(
   | { outcome: 'slow' | 'failed' | 'absent' | 'blocked' | 'unavailable'; detail?: string }> {
   if (!context.liveLookup || !API_NAME.test(name)) return { outcome: 'unavailable' };
   const hinted = kindFromSuffix(name);
-  const candidates: ('dmo' | 'dlo')[] = wanted ? [wanted] : hinted === 'dmo' || hinted === 'dlo' ? [hinted] : ['dmo', 'dlo'];
+  // A calculated insight (__cio) is neither: it is read with get_definition, so no object read is wasted on it.
+  const candidates: ('dmo' | 'dlo')[] = wanted ? [wanted] : hinted === 'dmo' || hinted === 'dlo' ? [hinted] : hinted === 'insight' ? [] : ['dmo', 'dlo'];
   const kinds = candidates.filter((kind) => mayStillArrive(state, LIVE_FAMILY[kind]));
   if (kinds.length === 0) return { outcome: 'unavailable' };
 
@@ -527,7 +531,7 @@ const explainTransform: AskTool = {
   spec: {
     name: 'explain_transform',
     description:
-      'Explain how a data transform builds its output: each step in plain language (filters with their exact conditions, joins with their keys, formulas, summaries), and where every output field comes from. Use this for any question about how something is calculated, filtered, or combined. Accepts an API name or label. When the question is about ONE output field, pass field to get just that field\'s origin and the steps it passes through, which is shorter and more precise than the whole transform. While the inventory is still loading, an exact transform API name that is not in the snapshot yet is read from the org directly, and the result says so.',
+      'Explain how a data transform builds its output: each step (filters with their exact conditions, joins with their keys, formulas, summaries), and where every output field comes from. Use this for any question about how something is calculated, filtered, or combined. Accepts an API name or label. When the question is about ONE output field, pass field to get just that field\'s origin and the steps it passes through, which is shorter and more precise than the whole transform. While the inventory is still loading, an exact transform API name that is not in the snapshot yet is read from the org directly, and the result says so.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -574,7 +578,7 @@ const explainTransform: AskTool = {
       return failure(
         slow
           ? `${name} is being read from the org but has not come back yet. Ask again in a moment.`
-          : `${name} could not be read from the org. It may not exist, or this user may not be able to see it.`,
+          : `${name} could not be read or explained from the org. It may not exist, this user may not be able to see it, or its steps may not be available.`,
         slow ? `${name} is still being read` : `Transform ${name} not found`,
       );
     }

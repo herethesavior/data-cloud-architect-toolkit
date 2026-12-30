@@ -16,6 +16,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Each test file starts in its own worker and some import large modules (the AI provider SDKs, the whole tool set).
+    // Under a busy CI machine that can pass the 5 s default without anything being wrong.
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
     include: ['packages/**/*.test.ts', 'apps/**/*.test.ts', 'apps/**/*.test.tsx', 'scripts/**/*.test.ts'],
     setupFiles: ['./vitest.setup.ts'],
     coverage: {

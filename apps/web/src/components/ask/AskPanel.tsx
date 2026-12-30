@@ -301,7 +301,7 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
       <section aria-labelledby="ask-heading">
         {title}
         <p className="mt-2 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">
-          Asking questions in plain English works when you run DCAT on your own computer, because the hosted site cannot call your AI provider.
+          Asking questions works when you run DCAT on your own computer, because the hosted site cannot call your AI provider.
           Run <span className="mono">npx -y @dcat-toolkit/dcat@latest</span> and open <span className="mono">http://127.0.0.1:3847</span>.
         </p>
       </section>
@@ -351,7 +351,7 @@ export function AskPanel({ context, inventory, state: givenState, onNavigate, on
     <section aria-labelledby="ask-heading">
       {title}
       <p className="mt-1 text-sm text-ink-soft">
-        Ask in plain English. Answers come from this org's metadata, with sources you can open. Nothing is guessed.
+        Ask a question. Answers come from this org's metadata, with sources you can open. Nothing is guessed.
       </p>
       {stateNote ? (
         <p

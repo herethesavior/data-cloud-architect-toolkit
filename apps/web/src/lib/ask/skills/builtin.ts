@@ -45,7 +45,7 @@ description: Explains a data transform in business terms: its purpose, its input
 
 # Documenting a transform
 
-Write what a colleague who has never opened the transform needs to know, in plain words first and API names second.
+Write what a colleague who has never opened the transform needs to know, in business terms first and API names second.
 
 ## Approach
 1. Use find_objects to get the exact name, then call explain_transform for the whole transform.
@@ -75,7 +75,7 @@ Help the reader understand who is selected, from what data, and where the audien
 
 ## Approach
 1. Use find_objects with type segment (and type activation when asked about destinations) to list what exists.
-2. For each segment that matters, call get_definition with kind segment to read its rule in plain words.
+2. For each segment that matters, call get_definition with kind segment to read its rule as conditions.
 3. Call analyze_impact on the objects a rule depends on, so the reader sees what a change to that data would affect.
 4. Call health_check with focus problems to see whether any segment or activation is failing.
 

@@ -124,6 +124,34 @@ describe('runAsk while the inventory is still loading', () => {
     expect(result.caveats.join(' ')).not.toMatch(/still loading/);
   });
 
+  it('still says the inventory was loading when a lookup was told so and loading finished before the answer did', async () => {
+    let finished = false;
+    const turns: Array<LlmTurn | ((request: LlmRequest) => LlmTurn)> = [
+      toolTurn('find_objects', { query: 'order item' }),
+      () => {
+        // Loading completes after the lookup ran and before the model writes its answer.
+        finished = true;
+        return answerTurn('That record had not loaded yet when I looked.');
+      },
+    ];
+    const requests: LlmRequest[] = [];
+    const provider: LlmProvider = {
+      id: 'anthropic',
+      async complete(request) {
+        requests.push(structuredClone({ ...request, signal: undefined }));
+        const next = turns[Math.min(requests.length - 1, turns.length - 1)]!;
+        return typeof next === 'function' ? next(request) : next;
+      },
+    };
+    const result = await run(provider, 'Where are order items?', loading, {}, {
+      latest: () => (finished
+        ? { inventory: demoInventory, graph: buildLineageGraph(demoInventory) }
+        : { inventory: loading, graph: buildLineageGraph(loading) }),
+    });
+    expect(result.snapshot.phase).toBe('loading');
+    expect(result.caveats.join(' ')).toMatch(/still loading/);
+  });
+
   it('stops a lookup that runs out of time instead of leaving its read running', async () => {
     vi.useFakeTimers();
     try {

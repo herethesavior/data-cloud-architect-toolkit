@@ -2,12 +2,13 @@ import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { demoInventory } from '@dcat/test-fixtures';
+import { demoInventory, demoOrgs } from '@dcat/test-fixtures';
 import { cliVersionOutput, orgListJson, versionsJson } from '@dcat/test-fixtures';
 import type { ProcessRunner, RunOptions } from '@dcat/salesforce-cli';
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
-import { capLiveResponse } from './live-lookup.ts';
+import { capLiveResponse, lookupLiveMetadata } from './live-lookup.ts';
+import { createAppState } from './state.ts';
 
 const localHeaders = { host: 'localhost:3847' };
 const compatibilityPath = join(tmpdir(), 'dcat-live-lookup-test-compatibility.json');
@@ -233,6 +234,62 @@ describe('live metadata lookup route', () => {
     expect((await a).statusCode).toBe(200);
     expect((await b).statusCode).toBe(200);
     await app.close();
+  });
+});
+
+describe('a read that is being cancelled', () => {
+  it('is not handed to a question asked straight afterwards, which starts its own read', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reads = 0;
+    const cli = fakeCli({
+      [`${base}/data-model-objects/Individual__dlm`]: async () => {
+        reads += 1;
+        // Only the first read is held up; the cancelled one is still "running" when the next question arrives.
+        if (reads === 1) await gate;
+        return dmoBody();
+      },
+    });
+    const state = createAppState(config('live'), cli.runner);
+    const org = demoOrgs[0]!;
+    const request = { kind: 'dmo' as const, name: 'Individual__dlm' };
+
+    const stopped = new AbortController();
+    const first = lookupLiveMetadata(state, org, request, stopped.signal).then(() => 'finished', (error: Error) => error.message);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stopped.abort();
+    expect(await first).toMatch(/cancelled/);
+
+    // The person asks again at once. It must not fail with the other question's cancellation.
+    const second = await lookupLiveMetadata(state, org, request, new AbortController().signal);
+    expect(second.response.status).toBe('ok');
+    expect(cli.objectReads()).toHaveLength(2);
+    release();
+  });
+});
+
+describe('when the org does not report an API version', () => {
+  it('fails the lookup so it can be tried again, instead of answering "unsupported" and remembering it', async () => {
+    let healthy = false;
+    const inner = fakeCli({ [`${base}/data-model-objects/Individual__dlm`]: dmoBody() });
+    const runner: ProcessRunner = {
+      run: async (args, options) => {
+        if (args[0] === 'api' && args[3] === '/services/data/' && !healthy) return { stdout: '', stderr: 'timed out', exitCode: 1 };
+        return inner.runner.run(args, options);
+      },
+    };
+    // "Latest" mode has no recommended version to fall back on, so a failed versions read leaves the version unknown.
+    const state = createAppState(config('live'), runner);
+    state.compatibility.selection = { mode: 'latest' };
+    const org = demoOrgs[0]!;
+    const request = { kind: 'dmo' as const, name: 'Individual__dlm' };
+
+    await expect(lookupLiveMetadata(state, org, request, new AbortController().signal)).rejects.toThrow(/Try again in a moment/);
+
+    // The CLI recovers: the very next lookup works, with no stale "unsupported" answer in the way.
+    healthy = true;
+    const up = await lookupLiveMetadata(state, org, request, new AbortController().signal);
+    expect(up.response.status).toBe('ok');
   });
 });
 

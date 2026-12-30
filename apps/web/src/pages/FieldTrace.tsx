@@ -329,7 +329,7 @@ function FieldTraceView({
       )}
 
       <p className="mt-4 text-xs text-ink-faint">
-        Data Cloud also has its own lineage view (Data Governance &gt; Lineage). Field Trace complements it by reading each transform and mapping in plain language and by labelling every link as named in metadata or derived.
+        Data Cloud also has its own lineage view (Data Governance &gt; Lineage). Field Trace complements it by reading each transform and mapping step by step and by labelling every link as named in metadata or derived.
       </p>
     </>
   );

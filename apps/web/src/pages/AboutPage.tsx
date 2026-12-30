@@ -884,7 +884,7 @@ const chapters: Chapter[] = [
           description="Make the existing workbench dependable, coherent, and easy to use."
           current
           items={[
-            { title: 'Explain & trace', detail: 'Read each transform step by step in plain language, follow one field end to end, and read how a KPI or audience is defined.' },
+            { title: 'Explain & trace', detail: 'Read each transform step by step, follow one field end to end, and read how a KPI or audience is defined.' },
             { title: 'Ask about this org', detail: 'Optional, local only. Bring your own model; DCAT looks things up in your browser and the model narrates, with checked citations.' },
             { title: 'ERD, lineage & Change Impact', detail: 'Relationships, tracing, evidence and gaps, and grounded upstream and downstream dependencies before a change.' },
             { title: 'Catalog & exports', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms, segments, and a field dictionary, with reusable exports.' },
@@ -921,7 +921,7 @@ const chapters: Chapter[] = [
           description="Make the existing workbench dependable, coherent, and easy to use."
           current
           items={[
-            { title: 'Explain & trace', detail: 'Read each transform step by step in plain language, follow one field end to end, and read how a KPI or audience is defined.' },
+            { title: 'Explain & trace', detail: 'Read each transform step by step, follow one field end to end, and read how a KPI or audience is defined.' },
             { title: 'Ask about this org', detail: 'Optional, local only. Bring your own model; DCAT looks things up in your browser and the model narrates, with checked citations.' },
             { title: 'ERD, lineage & Change Impact', detail: 'Relationships, tracing, evidence and gaps, and grounded upstream and downstream dependencies before a change.' },
             { title: 'Catalog & exports', detail: 'Data Spaces, DLOs, DMOs, streams, mappings, transforms, segments, and a field dictionary, with reusable exports.' },

@@ -127,12 +127,19 @@ const SYNONYMS: [RefreshTarget, RegExp][] = [
  * model is connected and a model can never be the thing that decides to run it. It only fires for a short
  * imperative sentence; a real question ("why did the refresh fail?") goes to the model as usual.
  */
+/** Words that may sit around the names of the things to refresh without changing what is being asked. */
+const FILLER = /\b(?:the|my|our|all|of|and|now|again|please|everything|whole|entire|inventory|org|metadata|definitions?|lists?|objects?|data|from|salesforce|this|these|them|it)\b/gi;
+
 export function parseRefreshCommand(text: string): RefreshTarget[] | null {
   const trimmed = text.trim();
   if (trimmed.length === 0 || trimmed.length > 90 || trimmed.includes('?')) return null;
   const match = /^(?:please\s+)?(?:can you\s+|could you\s+)?(?:re-?fresh|re-?load|re-?fetch|update)\s+(?:the\s+|my\s+|all\s+)?(.+)$/i.exec(trimmed);
   if (!match) return null;
   const rest = match[1]!.replace(/[.!]+$/, '');
+  // Only a sentence made of the things to refresh is a command. "Update me on the stream health" is a request
+  // for an answer that happens to contain a noun, and it goes to the model.
+  const leftover = SYNONYMS.reduce((remaining, [, pattern]) => remaining.replace(new RegExp(pattern.source, 'gi'), ' '), rest).replace(FILLER, ' ').replace(/[^a-z]+/gi, ' ').trim();
+  if (leftover) return null;
   if (/\b(everything|all|whole|entire|inventory|org|metadata)\b/i.test(`${trimmed}`) && !SYNONYMS.some(([, pattern]) => pattern.test(rest))) return ['all'];
   const targets = SYNONYMS.filter(([, pattern]) => pattern.test(rest)).map(([target]) => target);
   // Streams matches "data streams" and "streams"; data graphs and data actions beat the bare words they contain.

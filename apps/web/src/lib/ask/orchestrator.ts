@@ -303,6 +303,11 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
   // Everything the lookups returned, for checking that names in the answer are real.
   let corpus = `${input.question} ${input.prior.map((turn) => `${turn.question} ${turn.answer}`).join(' ')}`;
   let nudgedToVerify = false;
+  // The least loaded the inventory was when a lookup actually ran. A lookup that was told "that has not loaded yet" is part of
+  // the answer even if loading finishes before the answer does, so the answer must not claim it saw a complete inventory.
+  // (A question that only began during loading, but whose lookups all saw a complete one, is not marked.)
+  // Assigned inside the lookup callbacks below, so it is typed here rather than inferred from null.
+  let seenLoading = null as AskInventoryState | null;
   let usage: LlmUsage = { ...EMPTY_USAGE };
   let calls = 0;
   let answer = '';
@@ -388,6 +393,8 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
       const doing = describeCall(call.name, call.input);
       input.onProgress?.({ type: 'tool', label: doing, id: call.id });
       // Each lookup has its own signal: it stops when the question is stopped and also when it runs out of time.
+      const atCall = askInventoryState(input.tools.latest?.().inventory ?? inventory, { hasContext: true });
+      if ((atCall.phase === 'loading' || atCall.phase === 'discovering') && (!seenLoading || atCall.doneFamilies < seenLoading.doneFamilies)) seenLoading = atCall;
       const callController = new AbortController();
       const stopCall = () => callController.abort();
       if (signal?.aborted) stopCall();
@@ -428,7 +435,11 @@ export async function runAsk(input: AskRunInput): Promise<AskResult> {
   // Loading keeps adding records while a question is answered. Check the answer against the freshest
   // snapshot, so a record that arrived mid-answer is not reported as unverifiable.
   const finalInventory = input.tools.latest?.().inventory ?? inventory;
-  const finalState = askInventoryState(finalInventory, { hasContext: true });
+  const endState = askInventoryState(finalInventory, { hasContext: true });
+  const finishedLoading = endState.phase !== 'loading' && endState.phase !== 'discovering';
+  const finalState: AskInventoryState = seenLoading && finishedLoading
+    ? { ...endState, phase: seenLoading.phase, doneFamilies: seenLoading.doneFamilies, totalFamilies: seenLoading.totalFamilies }
+    : endState;
   const report = verifyCitations(text, finalInventory, evidence, liveRecords);
   // A lookup that succeeded counts, even one with no record to cite (such as a completeness check).
   // Loading a skill reads nothing from the org, so it never counts as having checked anything.

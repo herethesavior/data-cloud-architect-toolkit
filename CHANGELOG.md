@@ -59,12 +59,12 @@ Ask works while the inventory is still loading, empty or partial, and the interf
 
 ## [Local 0.3.0 and Bridge 0.5.0] — 2026-12-30
 
-DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can answer questions in plain English.
+DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can answer questions typed into the Ask box.
 
 ### Added
 
 - Complement-not-duplicate redesign:
-  - **How it works** tab on each transform reads every step in plain language
+  - **How it works** tab on each transform reads every step
     (filters with their boolean logic, joins, formulas, aggregations, appends,
     selects, type casts, splits, window functions, outputs), with a searchable,
     exportable output-field table and confidence labels (exact, derived,
@@ -73,7 +73,7 @@ DCAT now explains what Data Cloud's own lists and lineage canvas do not, and can
     KPIs, and audiences, in both directions, with the rule at each hop and an
     honest stop reason where the trail ends.
   - Calculated Insights show their expression and measures; segments show
-    their rule in plain language. Only definitions are read, never members;
+    their rule as readable conditions. Only definitions are read, never members;
     emails and phone-length numbers in criteria are masked.
   - Question-first Home with entry points phrased as questions, a Model
     coverage panel, and a "what this touches" breakdown in Change Impact.

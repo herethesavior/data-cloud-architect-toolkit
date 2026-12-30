@@ -339,13 +339,9 @@ export async function lookupLiveMetadata(
   const startedAt = Date.now();
   const apiVersion = await resolveApiVersionOnly(state, org, request.apiVersionHint, signal);
   if (!apiVersion) {
-    return {
-      response: respond(request, null, 'unsupported', {
-        message: 'No API version is available for this org, so it cannot be read live.',
-      }),
-      cache: 'miss',
-      queuedMs: null,
-    };
+    // Not knowing the version is a failure to ask, not an answer about the org: an error is never cached, so the
+    // next question tries again, where a 200 saying "unsupported" would be remembered for a minute.
+    throw new CliError('TIMEOUT', 'The org did not report which API version to use just now. Try again in a moment.');
   }
 
   const live = liveState(state);
@@ -421,6 +417,11 @@ export async function lookupLiveMetadata(
   } finally {
     signal.removeEventListener('abort', onAbort);
     current.waiters -= 1;
-    if (current.waiters <= 0) current.controller.abort();
+    if (current.waiters <= 0) {
+      // Nobody is waiting any more: stop the read, and stop offering it, so a question asked straight after
+      // starts its own read instead of joining one that is being cancelled.
+      if (live.inFlight.get(key) === current) live.inFlight.delete(key);
+      current.controller.abort();
+    }
   }
 }

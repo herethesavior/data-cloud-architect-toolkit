@@ -3,7 +3,7 @@ import type { LineageGraph } from '@dcat/exporters';
 import { sameName } from '../inventory.ts';
 import { computeModelCoverage } from '../modelCoverage.ts';
 import type { AskInventoryState } from './snapshotState.ts';
-import { isListComplete } from './snapshotState.ts';
+import { isListComplete, mayStillArrive } from './snapshotState.ts';
 
 /**
  * What someone who has just inherited an org asks first: what is in here, what is broken, what is
@@ -120,7 +120,7 @@ export function buildOverview(inventory: InventorySnapshot): OrgOverview {
       total: inventory.dataTransforms.length,
       byType: transformsByType,
       byStatus: transformsByStatus,
-      neverRun: inventory.dataTransforms.filter((transform) => !transform.lastRunAt && !transform.lastRunStatus && (transform.type ?? '').toLowerCase() !== 'streaming').length,
+      neverRun: inventory.dataTransforms.filter((transform) => !transform.lastRunAt && hasNotRun(transform.lastRunStatus) && (transform.type ?? '').toLowerCase() !== 'streaming').length,
       lastRunProblems: inventory.dataTransforms.filter((transform) => failed.test(transform.lastRunStatus ?? '')).length,
     },
     audience: {
@@ -167,6 +167,27 @@ export interface HealthReport {
 export const STALE_AFTER_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const failedWord = /fail|error|invalid|disconnect/i;
+/** A last run that ended badly. A run that is still going is not a problem. */
+const failedRun = /fail|error|cancel|abort|invalid/i;
+
+/** Salesforce says NONE when something has not run yet; an empty value means the same. */
+const hasNotRun = (status?: string | null) => !status || /^\s*none\s*$/i.test(status);
+
+/**
+ * Whether a status reads as "active" or "connected" as a whole word, so "Inactive", "Not connected" and
+ * "Disconnected" are not mistaken for it by the letters they contain.
+ */
+function statusIs(text: string, word: 'active' | 'connected'): boolean {
+  return new RegExp(`(?<![a-z])${word}(?![a-z])`, 'i').test(text) && !new RegExp(`(?<![a-z])(?:not|non|in|un|dis)[ _-]?${word}`, 'i').test(text);
+}
+
+/**
+ * A stream's own status. When a list response had none, the snapshot copies the last run's outcome into
+ * `status`; that copy says nothing about whether the stream is active, so it is not read as one.
+ */
+function streamStatus(stream: InventorySnapshot['dataStreams'][number]): string {
+  return stream.status && stream.status !== stream.lastRunStatus ? stream.status.trim() : '';
+}
 
 export type HealthFocus = 'all' | 'problems' | 'stale' | 'unused';
 
@@ -196,17 +217,19 @@ export function buildHealth(
     for (const stream of inventory.dataStreams) {
       const issues: string[] = [];
       const run = stream.lastRunStatus?.trim();
-      if (run && run.toUpperCase() !== 'SUCCESS' && run.toUpperCase() !== 'NONE') issues.push(`last run ${run.toLowerCase()}`);
-      if (run?.toUpperCase() === 'NONE' && /active/i.test(stream.status ?? '')) issues.push('active but has never run');
-      if (stream.status && !/active/i.test(stream.status)) issues.push(`status ${stream.status.toLowerCase()}`);
-      if (stream.sourceConnectionStatus && !/connected|active/i.test(stream.sourceConnectionStatus)) issues.push(`connection ${stream.sourceConnectionStatus.toLowerCase()}`);
+      const status = streamStatus(stream);
+      if (run && failedRun.test(run)) issues.push(`last run ${run.toLowerCase()}`);
+      if (run && /^none$/i.test(run) && statusIs(status, 'active')) issues.push('active but has never run');
+      if (status && !statusIs(status, 'active')) issues.push(`status ${status.toLowerCase()}`);
+      const connection = stream.sourceConnectionStatus?.trim();
+      if (connection && !statusIs(connection, 'connected') && !statusIs(connection, 'active')) issues.push(`connection ${connection.toLowerCase()}`);
       if (issues.length > 0) problems.push({ kind: 'stream', apiName: stream.apiName, label: label(stream.apiName, stream.label), issue: issues.join('; ') });
     }
     for (const transform of inventory.dataTransforms) {
       const issues: string[] = [];
       if (failedWord.test(transform.lastRunStatus ?? '')) issues.push(`last run ${transform.lastRunStatus!.toLowerCase()}`);
       if (failedWord.test(transform.status ?? '')) issues.push(`status ${transform.status!.toLowerCase()}`);
-      if (!transform.lastRunAt && !transform.lastRunStatus && (transform.type ?? '').toLowerCase() === 'batch') issues.push('no run recorded');
+      if (!transform.lastRunAt && hasNotRun(transform.lastRunStatus) && (transform.type ?? '').toLowerCase() === 'batch') issues.push('no run recorded');
       if (issues.length > 0) problems.push({ kind: 'transform', apiName: transform.apiName, label: label(transform.apiName, transform.label), issue: issues.join('; ') });
     }
     for (const insight of insights) {
@@ -229,7 +252,8 @@ export function buildHealth(
   if (focus === 'all' || focus === 'stale') {
     if (Number.isFinite(asOf)) {
       for (const stream of inventory.dataStreams) {
-        if (!stream.lastRefreshAt || !/active/i.test(stream.status ?? 'active')) continue;
+        const status = streamStatus(stream);
+        if (!stream.lastRefreshAt || (status && !statusIs(status, 'active'))) continue;
         const refreshed = Date.parse(stream.lastRefreshAt);
         if (!Number.isFinite(refreshed) || stream.lastRunStatus?.toUpperCase() === 'NONE') continue;
         const days = Math.floor((asOf - refreshed) / DAY_MS);
@@ -249,11 +273,18 @@ export function buildHealth(
 
   // ---- unused (inferred from links, not from usage) ------------------------
   if (focus === 'all' || focus === 'unused') {
+    const readable = (family: ResourceFamily) => family.replace(/-/g, ' ');
     const have = (families: ResourceFamily[]) => families.every((family) => isListComplete(state, family));
     const missing = (families: ResourceFamily[]) => families.filter((family) => !isListComplete(state, family));
     const need = (what: string, families: ResourceFamily[]): boolean => {
       if (have(families)) return true;
-      notChecked.push(`${what}: still loading ${missing(families).join(', ')}.`);
+      const absent = missing(families);
+      const loading = absent.filter((family) => mayStillArrive(state, family)).map(readable);
+      const blocked = absent.filter((family) => !mayStillArrive(state, family)).map(readable);
+      // A type this user cannot read, or that failed to load, is not on its way: saying "still loading" would have
+      // the person waiting for something that cannot arrive.
+      const reasons = [loading.length > 0 ? `still loading ${loading.join(', ')}` : '', blocked.length > 0 ? `${blocked.join(', ')} could not be read` : ''].filter(Boolean);
+      notChecked.push(`${what}: ${reasons.join('; ')}.`);
       return false;
     };
     const transforms = inventory.dataTransforms;

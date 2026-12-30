@@ -81,7 +81,7 @@ export function AiAssistantSettings() {
   if (isHosted()) {
     return (
       <Panel className="xl:col-span-2" aria-labelledby="ai-settings-heading">
-        <SectionHeading id="ai-settings-heading" title="AI assistant (bring your own model)" description="Ask questions in plain English, answered from this org's metadata." />
+        <SectionHeading id="ai-settings-heading" title="AI assistant (bring your own model)" description="Ask questions about this org and get answers drawn from its metadata." />
         <p className="mt-3 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">
           The assistant runs only when DCAT runs on your own computer, because the hosted site is not allowed to call your AI provider. Run <span className="mono">npx -y @dcat-toolkit/dcat@latest</span> and open <span className="mono">http://127.0.0.1:3847</span> to set it up.
         </p>
@@ -171,7 +171,7 @@ export function AiAssistantSettings() {
       <SectionHeading
         id="ai-settings-heading"
         title="AI assistant (bring your own model)"
-        description="Ask questions in plain English on the Dashboard. DCAT looks things up in this org's metadata and your model writes the answer, with sources you can open. It is available by default and starts answering as soon as you connect a model."
+        description="Ask questions about this org on the Dashboard. DCAT looks things up in this org's metadata and your model writes the answer, with sources you can open. It is available by default and starts answering as soon as you connect a model."
         action={(
           <Badge tone={status === 'ready' ? 'success' : 'neutral'} dot>
             {status === 'ready' ? 'Ready' : status === 'paused' ? 'Paused' : 'Not connected'}
