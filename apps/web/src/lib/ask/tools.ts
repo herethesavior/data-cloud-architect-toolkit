@@ -24,7 +24,7 @@ import { askInventoryState, isListComplete, LIVE_FAMILY, mayStillArrive } from '
 import type { AskInventoryState } from './snapshotState.ts';
 import { skillCatalog, skillUseFor, wrapSkillContent } from './skills/format.ts';
 import type { SkillUse } from './skills/format.ts';
-import { SKILL_LIMITS } from './skills/types.ts';
+import { compareText, SKILL_LIMITS } from './skills/types.ts';
 import type { SkillRecord } from './skills/types.ts';
 import type { ToolSpec } from './types.ts';
 
@@ -93,8 +93,6 @@ export interface ToolOutcome {
   live?: boolean;
   /** A refresh offered to the user. Shown as a button; running it is the user's click, never the model's. */
   proposal?: RefreshProposal;
-  /** A skill was loaded into the conversation. It carries no evidence: it can never make a citation valid. */
-  skill?: SkillUse;
 }
 
 export interface AskTool {
@@ -1073,7 +1071,7 @@ export const ASK_TOOLS: readonly AskTool[] = [findObjects, describeObject, expla
  */
 export function skillTool(skills: readonly SkillRecord[]): AskTool | null {
   if (skills.length === 0) return null;
-  const sorted = [...skills].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...skills].sort((a, b) => compareText(a.name, b.name));
   const byName = new Map(sorted.map((skill) => [skill.name, skill]));
   return {
     spec: {
@@ -1100,23 +1098,24 @@ export function skillTool(skills: readonly SkillRecord[]): AskTool | null {
       if (file && !skill.files.some((entry) => entry.path === file)) {
         return failure(`The skill "${skill.name}" has no file called ${clean(file, 80)}. Files: ${skill.files.map((entry) => entry.path).join(', ') || 'none'}.`, `No file ${clean(file, 40)} in ${skill.name}`);
       }
-      if (!file && loaded.has(skill.name)) {
+      const alreadyLoaded = loaded.has(skill.name);
+      if (!file && alreadyLoaded) {
         return { content: `The skill "${skill.name}" is already loaded above. Follow it.`, evidence: [], isError: false, summary: `Skill ${skill.name} was already loaded` };
       }
-      if (!file && loaded.size >= SKILL_LIMITS.perQuestion) {
-        return failure(`Only ${SKILL_LIMITS.perQuestion} skills can be used for one question. Answer with what you have.`, 'Skill limit reached');
-      }
-      const use = skillUseFor(skill, false);
-      if (!file) {
+      // Reading one of a skill's files is using the skill: it counts toward the limit and is recorded on the
+      // answer, so no text from a skill reaches the model without the person being told.
+      if (!alreadyLoaded) {
+        if (loaded.size >= SKILL_LIMITS.perQuestion) {
+          return failure(`Only ${SKILL_LIMITS.perQuestion} skills can be used for one question. Answer with what you have.`, 'Skill limit reached');
+        }
         loaded.add(skill.name);
-        (context.skillUses ??= []).push(use);
+        (context.skillUses ??= []).push(skillUseFor(skill, false));
       }
       return {
         content: wrapSkillContent(skill, { file }),
         evidence: [],
         isError: false,
         summary: file ? `Read ${file} from the skill ${skill.name}` : `Following the skill ${skill.name}`,
-        ...(file ? {} : { skill: use }),
       };
     },
   };

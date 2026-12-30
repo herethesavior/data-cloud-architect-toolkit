@@ -89,7 +89,7 @@ export function SkillsSettings() {
     setReviewError('');
     // Reviewing a skill already saved approves what is saved; adding a new one saves it, approved.
     const result = review.existing
-      ? await skillStore.approve(review.record.name)
+      ? await skillStore.approve(review.record.name, review.record.sha256)
       : await skillStore.add(review.record, { enable, approve: true });
     let outcome = result;
     if (result.ok && review.existing && enable) outcome = await skillStore.setEnabled(review.record.name, true);

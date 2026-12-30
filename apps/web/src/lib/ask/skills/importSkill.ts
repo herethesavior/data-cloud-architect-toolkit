@@ -1,6 +1,6 @@
 import { parseSkillFile } from './parse.ts';
 import { highestSeverity, scanSkillText, sortFindings, stripHidden } from './scan.ts';
-import { SKILL_LIMITS } from './types.ts';
+import { compareText, SKILL_LIMITS } from './types.ts';
 import type { IgnoredFile, SkillFile, SkillFinding, SkillRecord, SkillSource } from './types.ts';
 import { selectSkillFiles, validateSkill } from './validate.ts';
 
@@ -10,7 +10,7 @@ export async function skillDigest(record: Pick<SkillRecord, 'name' | 'descriptio
     `name:${record.name}`,
     `description:${record.description}`,
     `body:${record.body}`,
-    ...[...record.files].sort((a, b) => a.path.localeCompare(b.path)).map((file) => `file:${file.path}\n${file.text}`),
+    ...[...record.files].sort((a, b) => compareText(a.path, b.path)).map((file) => `file:${file.path}\n${file.text}`),
   ].join('\u0000');
   const bytes = new TextEncoder().encode(material);
   const hash = await crypto.subtle.digest('SHA-256', bytes);

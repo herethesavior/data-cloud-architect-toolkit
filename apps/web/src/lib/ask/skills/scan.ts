@@ -11,22 +11,45 @@ import type { SkillFinding } from './types.ts';
  * Every pattern is linear-time on a line, and lines are cut to MAX_LINE characters before matching.
  */
 
-const MAX_LINE = 2_000;
+/** A line is read in overlapping windows this long, so a long line cannot push text past what is checked. */
+const WINDOW = 2_000;
+const STEP = 1_800;
+/** The most findings listed for one rule, and in all. Serious ones are kept first, so a flood of mild ones cannot hide one. */
+const MAX_PER_RULE = 6;
 const MAX_FINDINGS = 60;
 
 /**
- * Characters that are invisible or reorder text: zero-width and joiner characters, bidirectional
- * overrides and isolates, the word joiner and invisible operators, soft hyphen, the BOM, and the
- * Unicode "tag" block that can smuggle hidden text. Control characters other than tab and newline too.
+ * Characters nothing legitimate needs: zero-width space, left-to-right and right-to-left marks, bidirectional
+ * overrides and isolates, the word joiner and invisible operators, soft hyphen, the BOM, the Unicode "tag" block
+ * that can smuggle hidden text, and control characters other than tab and newline.
  */
 // eslint-disable-next-line no-control-regex
-const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDFFF]/g;
+const ALWAYS_HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDFFF]/g;
+
+/**
+ * Joiners and variation selectors. They are part of emoji and of Persian and Indic writing, so a single one
+ * between visible characters stays. A run of them, or one against a space, carries nothing a reader can see
+ * and is removed.
+ */
+const FORMAT_CHARS = /[\u200C\u200D\uFE00-\uFE0F]+/g;
+
+const isSpace = (character: string | undefined) => character === undefined || /\s/.test(character);
 
 /** Remove hidden characters and say how many there were. Run on everything before it is parsed or shown. */
 export function stripHidden(text: string): { text: string; removed: number } {
   let removed = 0;
-  const cleaned = text.replace(HIDDEN, () => {
+  const first = text.replace(ALWAYS_HIDDEN, () => {
     removed += 1;
+    return '';
+  });
+  const cleaned = first.replace(FORMAT_CHARS, (run: string, offset: number) => {
+    const before = first[offset - 1];
+    const after = first[offset + run.length];
+    const joiner = run === '\u200C' || run === '\u200D' || run === '\uFE0F\u200D';
+    const selector = run.length === 1 && run >= '\uFE00' && run <= '\uFE0F';
+    const fine = (joiner && !isSpace(before) && !isSpace(after)) || (selector && !isSpace(before));
+    if (fine) return run;
+    removed += run.length;
     return '';
   });
   return { text: cleaned, removed };
@@ -68,37 +91,41 @@ const RULES: Rule[] = [
 
 /**
  * Scan one file's text. `source` is shown to the person ("SKILL.md", "references/notes.md").
- * One finding per rule per line, and at most MAX_FINDINGS overall.
+ * One finding per rule per line, a few per rule, and the serious ones are kept first if there are many.
  */
 export function scanSkillText(source: string, text: string): SkillFinding[] {
-  const findings: SkillFinding[] = [];
+  const found: SkillFinding[] = [];
+  const perRule = new Map<string, number>();
   const lines = text.split('\n');
-  for (let index = 0; index < lines.length && findings.length < MAX_FINDINGS; index += 1) {
-    const line = lines[index]!.length > MAX_LINE ? lines[index]!.slice(0, MAX_LINE) : lines[index]!;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
     if (line.trim() === '') continue;
+    const windows: string[] = [];
+    if (line.length <= WINDOW) windows.push(line);
+    else for (let start = 0; start < line.length; start += STEP) windows.push(line.slice(start, start + WINDOW));
     const reported = new Set<string>();
-    for (const rule of RULES) {
-      const key = `${rule.id}:${rule.message}`;
-      if (reported.has(key) || !rule.pattern.test(line)) continue;
-      reported.add(key);
-      findings.push({
-        severity: rule.severity,
-        rule: rule.id,
-        message: rule.message,
-        source,
-        line: index + 1,
-        excerpt: line.trim().slice(0, 120),
-      });
-      if (findings.length >= MAX_FINDINGS) break;
+    for (const part of windows) {
+      for (const rule of RULES) {
+        const key = `${rule.id}:${rule.message}`;
+        if (reported.has(key) || !rule.pattern.test(part)) continue;
+        reported.add(key);
+        const count = (perRule.get(key) ?? 0) + 1;
+        perRule.set(key, count);
+        if (count > MAX_PER_RULE) continue;
+        found.push({ severity: rule.severity, rule: rule.id, message: rule.message, source, line: index + 1, excerpt: line.trim().slice(0, 120) });
+      }
     }
   }
-  return findings;
+  if (found.length <= MAX_FINDINGS) return found;
+  const kept = [...found].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]).slice(0, MAX_FINDINGS - 1);
+  kept.push({ severity: 'info', rule: 'scan-truncated', message: `${found.length - kept.length} more findings are not listed. Read the text.`, source, line: 0, excerpt: '' });
+  return kept;
 }
 
-const ORDER: Record<SkillFinding['severity'], number> = { high: 0, medium: 1, info: 2 };
+const SEVERITY_ORDER: Record<SkillFinding['severity'], number> = { high: 0, medium: 1, info: 2 };
 
 export function sortFindings(findings: SkillFinding[]): SkillFinding[] {
-  return [...findings].sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || a.source.localeCompare(b.source) || a.line - b.line);
+  return [...findings].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || (a.source < b.source ? -1 : a.source > b.source ? 1 : 0) || a.line - b.line);
 }
 
 export function highestSeverity(findings: readonly SkillFinding[]): SkillFinding['severity'] | null {

@@ -69,6 +69,14 @@ export interface SkillEntry {
   active: boolean;
 }
 
+/**
+ * Order by code unit, not by locale. Skill names, file lists and the catalog feed a checksum and the
+ * provider's prompt cache, so they must sort the same way on every machine and after every browser update.
+ */
+export function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export const SKILL_LIMITS = {
   nameMax: 64,
   descriptionMax: 1_024,

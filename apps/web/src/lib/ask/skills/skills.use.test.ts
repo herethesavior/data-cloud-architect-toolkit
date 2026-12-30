@@ -91,8 +91,7 @@ describe('loading a skill', () => {
     expect(outcome.content).toContain('Start with org_overview.');
     expect(outcome.content).toContain('references/notes.md');
     expect(outcome.content).toMatch(/<\/skill_content>$/);
-    expect(outcome.skill).toMatchObject({ name: 'alpha-skill', source: 'imported', chosen: false });
-    expect(context.skillUses).toHaveLength(1);
+    expect(context.skillUses).toEqual([expect.objectContaining({ name: 'alpha-skill', source: 'imported', chosen: false })]);
   });
 
   it('reads a listed file, and refuses a file the skill does not list, so there is no path to anything else', async () => {
@@ -114,7 +113,6 @@ describe('loading a skill', () => {
     const again = await runTool('use_skill', { name: 'one-skill' }, context);
     expect(again.isError).toBe(false);
     expect(again.content).toMatch(/already loaded/);
-    expect(again.skill).toBeUndefined();
     expect((await runTool('use_skill', { name: 'two-skill' }, context)).isError).toBe(false);
     expect((await runTool('use_skill', { name: 'three-skill' }, context)).isError).toBe(true);
     expect(context.skillUses).toHaveLength(2);

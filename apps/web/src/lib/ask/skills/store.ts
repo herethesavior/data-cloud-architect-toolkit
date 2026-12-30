@@ -3,7 +3,7 @@ import type { UseStore } from 'idb-keyval';
 import { builtinSkills } from './builtin.ts';
 import { skillDigest } from './importSkill.ts';
 import { NAME_PATTERN } from './validate.ts';
-import { SKILL_LIMITS } from './types.ts';
+import { compareText, SKILL_LIMITS } from './types.ts';
 import type { SkillEntry, SkillRecord, StoredSkill } from './types.ts';
 
 /**
@@ -61,7 +61,8 @@ export interface SkillStore {
   active(): Promise<SkillRecord[]>;
   add(record: SkillRecord, options: { enable: boolean; approve: boolean }): Promise<SkillResult>;
   setEnabled(name: string, enabled: boolean): Promise<SkillResult>;
-  approve(name: string): Promise<SkillResult>;
+  /** Approve exactly the content that was reviewed. Turns the skill off: turning it on is a separate step with its own limit. */
+  approve(name: string, reviewedSha: string): Promise<SkillResult>;
   remove(name: string): Promise<void>;
   clear(): Promise<void>;
 }
@@ -94,7 +95,7 @@ export function createSkillStore(backend: SkillsBackend = browserBackend()): Ski
       const approved = approvedSha === record.sha256;
       return { record, enabled, approved, active: enabled && approved };
     });
-    snapshot = [...builtins, ...imported].sort((a, b) => a.record.name.localeCompare(b.record.name));
+    snapshot = [...builtins, ...imported].sort((a, b) => compareText(a.record.name, b.record.name));
     listeners.forEach((listener) => listener());
   };
 
@@ -114,26 +115,34 @@ export function createSkillStore(backend: SkillsBackend = browserBackend()): Ski
   const store: SkillStore = {
     load(force = false) {
       if (loading && !force) return loading;
-      loading = (async () => {
+      const run = async () => {
+        // A change still being saved must land before storage is read back, or the reload would undo it.
+        await writes;
         const next = fresh();
         next.builtins = await builtinSkills();
+        const builtinNames = new Set(next.builtins.map((record) => record.name));
+        let readable = true;
         try {
           for (const [key, value] of await backend.readAll()) {
             if (key.startsWith(SKILL_PREFIX) && isStored(value)) {
               // Never trust what was saved: it is always an imported skill, and its checksum is worked out again
               // from its content. Text changed behind DCAT's back no longer matches what was approved.
               const record: SkillRecord = { ...value.record, source: 'imported', sha256: await skillDigest(value.record) };
-              next.imported.set(record.name, { ...value, record });
+              // A name that belongs to a built-in skill is never an imported one, whatever storage says.
+              if (!builtinNames.has(record.name)) next.imported.set(record.name, { ...value, record });
             } else if (key.startsWith(BUILTIN_PREFIX) && typeof value === 'boolean') {
               next.builtinEnabled.set(key.slice(BUILTIN_PREFIX.length), value);
             }
           }
         } catch {
-          // Storage is unavailable (some private modes): start with nothing saved. Nothing is said yet;
-          // the first attempt to save a skill fails the same way and tells the person then.
+          // Storage is unavailable (some private modes): the first attempt to save a skill fails the same
+          // way and tells the person then.
+          readable = false;
         }
+        // Once skills are in memory, storage that cannot be read, or that did not take the last save, is not
+        // allowed to replace them: a skill kept "for this session" must not vanish when the tab is shown again.
+        if (state.loaded && (!readable || state.saveFailed)) return;
         // However many are saved as on, no more than the limit are used.
-        const builtinNames = new Set(next.builtins.map((record) => record.name));
         const onNames = [
           ...next.builtins.filter((record) => next.builtinEnabled.get(record.name) === true).map((record) => record.name),
           ...[...next.imported.values()].filter((entry) => entry.enabled && entry.approvedSha === entry.record.sha256).map((entry) => entry.record.name),
@@ -145,8 +154,16 @@ export function createSkillStore(backend: SkillsBackend = browserBackend()): Ski
         next.loaded = true;
         state = next;
         rebuild();
-      })();
-      return loading;
+      };
+      // One load at a time, in order, so two overlapping reloads cannot finish out of turn.
+      const queued = (loading ?? Promise.resolve()).catch(() => undefined).then(run);
+      const guarded: Promise<void> = queued.catch((error: unknown) => {
+        // A failure is not remembered: the next call tries again.
+        if (loading === guarded) loading = null;
+        throw error;
+      });
+      loading = guarded;
+      return guarded;
     },
     entries: () => snapshot,
     saveFailed: () => state.saveFailed,
@@ -200,11 +217,13 @@ export function createSkillStore(backend: SkillsBackend = browserBackend()): Ski
       return { ok: true };
     },
 
-    async approve(name) {
+    async approve(name, reviewedSha) {
       await store.load();
       const stored = state.imported.get(name);
       if (!stored) return { ok: false, reason: 'That skill is no longer here.' };
-      const next = { ...stored, approvedSha: stored.record.sha256 };
+      // Approval covers what was read, not whatever is saved by the time the button is pressed.
+      if (stored.record.sha256 !== reviewedSha) return { ok: false, reason: 'This skill changed after you opened it. Open it again to read the new text.' };
+      const next = { ...stored, approvedSha: stored.record.sha256, enabled: false };
       state.imported.set(name, next);
       await persist(() => backend.write(SKILL_PREFIX + name, next));
       return { ok: true };

@@ -233,7 +233,8 @@ export async function askQuestion(args: AskQuestionArgs): Promise<AskResult> {
     : undefined;
   startLivePrefetch(args.question, inventory, startState, liveLookup, args.signal);
   // Only skills that are on and approved reach the model. Read at the moment of asking, so turning one off applies at once.
-  const skills = await skillStore.active();
+  // If the skills layer fails for any reason, the question is still answered, without skills.
+  const skills = await skillStore.active().catch(() => []);
 
   return runAsk({
     question: args.question,

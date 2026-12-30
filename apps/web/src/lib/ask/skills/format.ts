@@ -1,3 +1,4 @@
+import { compareText } from './types.ts';
 import type { SkillRecord } from './types.ts';
 
 /** One use of a skill in an answer, kept with the answer so the person can see what guided it. */
@@ -26,7 +27,7 @@ export function neutralizeSkillText(text: string): string {
 /** One line per skill, sorted, so the same set of skills always produces the same text (and the same prompt cache). */
 export function skillCatalog(skills: readonly SkillRecord[]): string {
   return [...skills]
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => compareText(a.name, b.name))
     .map((skill) => {
       const description = neutralizeSkillText(skill.description).replace(/\s+/g, ' ').trim();
       return `- ${skill.name}: ${description.length > CATALOG_DESCRIPTION_MAX ? `${description.slice(0, CATALOG_DESCRIPTION_MAX - 1)}…` : description}`;

@@ -26,7 +26,7 @@ export function answerToMarkdown(result: AskResult, options: { model: string }):
   if (result.skillsUsed && result.skillsUsed.length > 0) {
     lines.push(`Guided by: ${result.skillsUsed.map((use) => `${use.name} (${use.source === 'builtin' ? 'built in' : 'added by the user'})`).join(', ')}`, '');
   }
-  const lookups = result.trace.filter((entry) => !entry.isError).length;
+  const lookups = result.trace.filter((entry) => !entry.isError && entry.name !== 'use_skill').length;
   lines.push('---', `Written by ${options.model} from ${lookups} lookup${lookups === 1 ? '' : 's'} in a Data 360 metadata inventory made with DCAT. ${describeSnapshot(result)}`);
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
 }

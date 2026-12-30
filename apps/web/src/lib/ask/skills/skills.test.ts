@@ -322,7 +322,9 @@ describe('skill store', () => {
     expect(await store.add(changed, { enable: false, approve: false })).toEqual({ ok: true });
     expect(await store.active()).toEqual([]);
     expect(await store.setEnabled('my-skill', true)).toEqual({ ok: false, reason: 'Review this skill before turning it on.' });
-    expect(await store.approve('my-skill')).toEqual({ ok: true });
+    expect(await store.approve('my-skill', changed.sha256)).toEqual({ ok: true });
+    // Approving does not turn it on: that is a separate step with its own limit.
+    expect(await store.active()).toEqual([]);
     expect(await store.setEnabled('my-skill', true)).toEqual({ ok: true });
   });
 

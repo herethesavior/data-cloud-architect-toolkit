@@ -125,6 +125,14 @@ export function parseSkillFile(source: string): ParsedSkill {
       }
     } else {
       value = unquote(inline);
+      // A plain value may wrap onto indented lines, which YAML folds into one line. A quoted value does not.
+      if (!/^["']/.test(inline) && key !== 'metadata') {
+        const rest = takeIndented(front, index);
+        if (rest.lines.length > 0) {
+          value = [value, ...rest.lines.map((entry) => entry.trim()).filter(Boolean)].join(' ');
+          index = rest.next;
+        }
+      }
     }
 
     switch (key) {

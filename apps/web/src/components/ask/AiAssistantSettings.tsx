@@ -333,7 +333,7 @@ export function AiAssistantSettings() {
           {lastRequest ? (
             <>
               <p className="mt-2 text-xs text-ink-soft">
-                {new Date(lastRequest.at).toLocaleString()} · {lastRequest.model} · {lastRequest.characters.toLocaleString()} characters. This is what the most recent question sent: your question, the model's lookups and what they returned (and any skill text it loaded). Left out: your API key, which is added separately and never shown, and DCAT's fixed instructions and lookup definitions, which are the same for every question (their size is shown below).
+                {new Date(lastRequest.at).toLocaleString()} · {lastRequest.model} · {lastRequest.characters.toLocaleString()} characters. This is what the most recent question sent: your question, the model's lookups and what they returned (and any skill text it loaded). If a skill is on, its name and description are shown too, because they go with every question. Left out: your API key, which is added separately and never shown, and DCAT's fixed instructions and lookup definitions, which are the same for every question (their size is shown).
               </p>
               <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface-alt p-3 text-xs text-ink-soft">{lastRequest.text}</pre>
               <Button variant="quiet" className="mt-2 px-2 py-1 text-xs" onClick={clearRequestLog}>Clear this record</Button>

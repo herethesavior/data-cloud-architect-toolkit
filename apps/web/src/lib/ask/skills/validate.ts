@@ -1,5 +1,5 @@
 import type { ParsedSkill } from './parse.ts';
-import { SKILL_LIMITS } from './types.ts';
+import { compareText, SKILL_LIMITS } from './types.ts';
 import type { IgnoredFile, SkillFile } from './types.ts';
 
 export const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -97,5 +97,5 @@ export function selectSkillFiles(files: readonly SkillFile[]): { kept: SkillFile
     }
   }
   if (total > SKILL_LIMITS.totalMax) errors.push('The skill and its files are far larger than a skill needs to be.');
-  return { kept: kept.sort((a, b) => a.path.localeCompare(b.path)), ignored, errors };
+  return { kept: kept.sort((a, b) => compareText(a.path, b.path)), ignored, errors };
 }

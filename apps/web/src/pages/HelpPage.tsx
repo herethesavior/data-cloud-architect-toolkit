@@ -331,7 +331,7 @@ const privacyItems: { title: string; body: string; icon: IconName }[] = [
   },
   {
     title: 'Skills are instructions, never code',
-    body: 'A skill is a short set of written instructions you can add in Settings. DCAT never runs anything from it and a skill cannot give the assistant a new tool or permission: the read-only tools, the source checking and the limits shown with each answer are fixed in code. You read a skill before it can be turned on, a change to its text needs a new approval, and its text is sent to your provider only when it is used. Answers say which skill guided them.',
+    body: 'A skill is a short set of written instructions you can add in Settings. DCAT never runs anything from it and a skill cannot give the assistant a new tool or permission: the read-only tools, the source checking and the limits shown with each answer are fixed in code. You read a skill before it can be turned on, a change to its text needs a new approval, and, while it is on, its name and one-line description go to your provider with each question, with its full text sent only when it is used. Answers say which skill guided them.',
     icon: 'shield',
   },
   {

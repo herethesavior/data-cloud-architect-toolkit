@@ -8,6 +8,6 @@ export function downloadText(filename: string, text: string, type = 'text/markdo
   document.body.appendChild(link);
   link.click();
   link.remove();
-  // Revoked on the next turn so the download has started.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  // Some browsers start fetching the address a moment after the click, so it is kept for a while.
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { trapDialogFocus } from '../../lib/focusTrap.ts';
-import type { PreparedSkill } from '../../lib/ask/skills/importSkill.ts';
 import type { FindingSeverity, IgnoredFile, SkillFinding, SkillRecord } from '../../lib/ask/skills/types.ts';
 import { Badge, Button } from '../ui/index.ts';
 
@@ -27,11 +26,6 @@ export interface SkillReviewProps {
   busy?: boolean;
   onAdd: (options: { enable: boolean }) => void;
   onClose: () => void;
-}
-
-export function reviewFromPrepared(prepared: PreparedSkill): Pick<SkillReviewProps, 'record' | 'text' | 'findings' | 'highest' | 'warnings' | 'ignored'> | null {
-  if (!prepared.ok || !prepared.record) return null;
-  return { record: prepared.record, text: prepared.text, findings: prepared.findings, highest: prepared.highest, warnings: prepared.warnings, ignored: prepared.ignored };
 }
 
 /**
@@ -93,7 +87,7 @@ export function SkillReviewDialog({ record, text, findings, highest, warnings, i
             <ul className="mt-1 list-disc space-y-1 pl-5">
               <li>It is written guidance. DCAT never runs anything from it, and it cannot give the assistant new tools, access or permissions.</li>
               <li>It can still change how the assistant approaches a question and how it words the answer, so read it as you would a set of instructions for a colleague.</li>
-              <li>When the assistant uses it, its text is sent to your AI provider along with your question.</li>
+              <li>While it is on, its name and one-line description are sent to your AI provider with every question so the assistant knows it exists. Its full text is sent only when it is used.</li>
               <li>Answers that use it say so. Citations are still checked against what was actually looked up, whatever the skill says.</li>
             </ul>
           </div>

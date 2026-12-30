@@ -54,6 +54,8 @@ interface AnswerCardProps {
 export function AnswerCard({ result, model, label, onOpen, resolveLive, movedOn = false, onAskAgain, followUps = [], onFollowUp, sessionNote = '' }: AnswerCardProps) {
   const blocks = useMemo(() => parseAnswerBlocks(result.report.segments), [result]);
   const markdown = useMemo(() => answerToMarkdown(result, { model }), [result, model]);
+  // Loading a skill reads nothing from the org, so it is not counted as a lookup.
+  const lookupCount = result.trace.filter((entry) => entry.name !== 'use_skill').length;
 
   return (
     <section className="mt-4 space-y-3" aria-label={label} aria-live="polite">
@@ -85,7 +87,7 @@ export function AnswerCard({ result, model, label, onOpen, resolveLive, movedOn 
 
       <details className="rounded-lg border border-line px-3.5 py-2.5 text-xs text-ink-soft">
         <summary className="cursor-pointer font-medium text-ink">
-          How this was found ({result.trace.length} lookup{result.trace.length === 1 ? '' : 's'})
+          How this was found ({lookupCount} lookup{lookupCount === 1 ? '' : 's'})
         </summary>
         <ThinkingView entries={timelineToLive(result)} finished />
         <p className="mt-2">{describeAnswerSnapshot(result.snapshot)} Lookups ran in this browser; a record the inventory did not have yet was read from your org through DCAT's read-only connection. Only their short results were sent to {model}.</p>

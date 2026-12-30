@@ -195,7 +195,7 @@ A skill is text that shapes how the assistant approaches and writes an answer. I
 - **Storage and approval.** `store.ts` keeps one key per skill so two tabs cannot overwrite each other. A skill is usable only while it is on and `approvedSha` equals the SHA-256 of its content, which is recomputed on load. The limits (twenty added, six on) are applied on load too.
 - **Recorded on the answer.** `AskResult.skillsUsed` feeds the "Guided by" line, a caveat for a skill the person added, and the Markdown note.
 
-### While the inventory is still loading### While the inventory is still loading
+### While the inventory is still loading
 
 Ask is mounted above the inventory boundary on Home, so it exists before the first batch arrives. `snapshotState.ts` turns the snapshot (or its absence) into one of: no org, discovering, loading, partial, empty, not enabled, error, complete, with what is still loading and what this user cannot read. That state is told to the model in the first message (`prompt.ts`), shown to the person (`AskPanel`), and used by the tools.
 

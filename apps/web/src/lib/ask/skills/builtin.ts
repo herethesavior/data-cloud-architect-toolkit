@@ -1,4 +1,5 @@
 import { prepareSkill } from './importSkill.ts';
+import { compareText } from './types.ts';
 import type { SkillRecord } from './types.ts';
 
 /**
@@ -125,6 +126,11 @@ export function builtinSkills(): Promise<SkillRecord[]> {
       if (!prepared.ok || !prepared.record) throw new Error(`A built-in skill is invalid: ${prepared.errors.join(' ')}`);
       return prepared.record;
     }),
-  ).then((records) => records.sort((a, b) => a.name.localeCompare(b.name)));
+  ).then((records) => records.sort((a, b) => compareText(a.name, b.name)))
+    // A failure must not be remembered for the life of the page: the next question tries again.
+    .catch((error: unknown) => {
+      cached = null;
+      throw error;
+    });
   return cached;
 }

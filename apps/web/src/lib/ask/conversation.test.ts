@@ -100,6 +100,11 @@ describe('answerToMarkdown', () => {
     expect(loading).not.toContain('Limits of this answer');
   });
 
+  it('does not count loading a skill as a lookup of the org', () => {
+    const markdown = answerToMarkdown(result({ trace: [trace('use_skill', []), trace('explain_transform', ['transform:Enrich_Order_Items__dtm'])] }), { model: 'm' });
+    expect(markdown).toContain('from 1 lookup in a Data 360');
+  });
+
   it('names a file from the start of the question, safely', () => {
     expect(answerFileName('How is Enrich Order Items built?')).toBe('dcat-answer-how-is-enrich-order-items-built.md');
     expect(answerFileName('../../etc/passwd <script>')).toBe('dcat-answer-etc-passwd-script.md');
