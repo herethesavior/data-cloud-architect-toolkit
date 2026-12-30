@@ -18,13 +18,17 @@ interface AskComposerProps {
   /** False until a provider is connected: the pickers give way to a "Connect a model" button. */
   ready: boolean;
   onConnect: () => void;
+  /** What the empty box suggests. Built from the org's own records, never a fixed example. */
+  placeholder: string;
+  /** The box cannot be used yet (no org, or loading failed). It says why in the placeholder. */
+  disabled?: boolean;
 }
 
 /**
  * One rounded box like the chat apps people already know: the question on top, and under it the
  * model, the depth, and a round send button. Pickers appear only once a model is connected.
  */
-export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, running, settings, update, ready, onConnect }: AskComposerProps) {
+export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, running, settings, update, ready, onConnect, placeholder, disabled = false }: AskComposerProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const [other, setOther] = useState('');
 
@@ -48,7 +52,8 @@ export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, r
         rows={2}
         maxLength={maxLength}
         value={question}
-        placeholder="Ask anything about this org, for example: How is Enrich Order Items built?"
+        placeholder={placeholder}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           // Enter sends, Shift+Enter adds a line; Ctrl or Cmd + Enter also sends.
@@ -123,7 +128,7 @@ export function AskComposer({ question, maxLength, onChange, onSubmit, onStop, r
               aria-label="Ask"
               title="Ask"
               className="grid size-9 place-items-center rounded-full bg-brand text-on-brand transition hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-35"
-              disabled={question.trim().length === 0}
+              disabled={disabled || question.trim().length === 0}
               onClick={onSubmit}
             >
               <Icon name="arrowRight" size={17} className="-rotate-90" />

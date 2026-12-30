@@ -1,9 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../Icon.tsx';
+import { Badge } from '../ui/index.ts';
 
 export type LiveEntry =
   | { key: string; type: 'thought'; text: string }
-  | { key: string; type: 'step'; text: string; status: 'running' | 'done' | 'error'; summary?: string };
+  | {
+    key: string;
+    type: 'step';
+    text: string;
+    status: 'running' | 'done' | 'error';
+    summary?: string;
+    /** When the lookup started, to show how long a slow one has been going. */
+    startedAt?: number;
+    /** The result was read from the org itself, not from the snapshot. */
+    live?: boolean;
+  };
+
+/** A lookup that has taken this long is worth explaining. Reading from the org starts a process and takes seconds. */
+const SLOW_STEP_SECONDS = 4;
 
 interface ThinkingViewProps {
   entries: LiveEntry[];
@@ -33,6 +47,12 @@ export function ThinkingView({ entries, phase, finished = false }: ThinkingViewP
     return () => window.clearInterval(timer);
   }, [finished]);
 
+  const waited = (entry: LiveEntry): number =>
+    entry.type === 'step' && entry.status === 'running' && entry.startedAt !== undefined
+      ? Math.floor((Date.now() - entry.startedAt) / 1000)
+      : 0;
+  const slowest = entries.reduce((most, entry) => Math.max(most, waited(entry)), 0);
+
   if (finished && entries.length === 0) return <p className="mt-2">No lookups were made.</p>;
 
   return (
@@ -48,6 +68,9 @@ export function ThinkingView({ entries, phase, finished = false }: ThinkingViewP
           <span className="ml-auto text-xs font-normal tabular-nums text-ink-faint">{seconds}s</span>
         </p>
       )}
+      {!finished && slowest >= SLOW_STEP_SECONDS ? (
+        <p className="mt-1.5 text-xs text-ink-soft">Reading straight from your org can take up to half a minute. You can keep this page open or stop at any time.</p>
+      ) : null}
       {entries.length > 0 ? (
         <ol className={`${finished ? '' : 'mt-2.5'} space-y-1.5`} aria-label={finished ? 'Lookups' : undefined}>
           {entries.map((entry) => (
@@ -58,6 +81,8 @@ export function ThinkingView({ entries, phase, finished = false }: ThinkingViewP
               ) : (
                 <span className={entry.status === 'running' ? 'text-ink' : 'text-ink-soft'}>
                   {entry.status === 'running' || !entry.summary ? entry.text : entry.summary}
+                  {waited(entry) >= SLOW_STEP_SECONDS ? <span className="tabular-nums text-ink-faint"> · {waited(entry)}s</span> : null}
+                  {entry.status !== 'running' && entry.live ? <Badge tone="brand" className="ml-1.5 align-middle">from your org</Badge> : null}
                 </span>
               )}
             </li>

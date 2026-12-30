@@ -3,15 +3,18 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { InventorySnapshot } from '@dcat/core';
 import { answerPlainText, parseAnswerBlocks } from '../../lib/ask/answerBlocks.ts';
 import { askQuestion } from '../../lib/ask/engine.ts';
-import type { AskProgress, AskResult } from '../../lib/ask/orchestrator.ts';
+import type { AskProgress, AskResult, AnswerSnapshot } from '../../lib/ask/orchestrator.ts';
 import { ThinkingView } from './ThinkingView.tsx';
 import type { LiveEntry } from './ThinkingView.tsx';
 import type { PriorTurn } from '../../lib/ask/prompt.ts';
 import { assistantStatus } from '../../lib/ask/readiness.ts';
 import { currentAskSettings } from '../../lib/ask/settings.ts';
+import { askInventoryState, placeholderSnapshot } from '../../lib/ask/snapshotState.ts';
+import type { AskInventoryState } from '../../lib/ask/snapshotState.ts';
 import { AskError } from '../../lib/ask/types.ts';
 import { useAskSettings } from '../../lib/ask/useAskSettings.ts';
 import { describeUsage, formatTokens, totalTokens, useSessionUsage } from '../../lib/ask/usage.ts';
+import { safeDateText } from '../../lib/inventory.ts';
 import type { FocusObject } from '../../lib/objectDetail.ts';
 import type { WorkspaceContext } from '../../lib/workspace.ts';
 import type { Page } from '../../navigation.ts';
@@ -22,8 +25,12 @@ import { AskComposer } from './AskComposer.tsx';
 import { AskSetup } from './AskSetup.tsx';
 
 interface AskPanelProps {
-  context: WorkspaceContext;
-  inventory: InventorySnapshot;
+  /** Null before an org is chosen. */
+  context: WorkspaceContext | null;
+  /** Null until the first batch of the inventory arrives. */
+  inventory: InventorySnapshot | null;
+  /** How much of the org has loaded. Worked out from the inventory when omitted. */
+  state?: AskInventoryState;
   onNavigate: (page: Page) => void;
   onFocusObject?: (target: FocusObject) => void;
 }
@@ -32,7 +39,11 @@ const MAX_QUESTION = 1_000;
 const MAX_HISTORY = 3;
 
 /** Starter questions built from what this snapshot actually contains. */
-export function suggestQuestions(inventory: InventorySnapshot): string[] {
+export function suggestQuestions(inventory: InventorySnapshot | null, state?: AskInventoryState): string[] {
+  if (state && (state.phase === 'discovering' || state.phase === 'error' || state.phase === 'no-org')) {
+    return state.phase === 'discovering' ? ['What has loaded so far?'] : [];
+  }
+  if (!inventory) return [];
   const suggestions: string[] = [];
   const transform = inventory.dataTransforms.find((candidate) => (candidate.fieldFlow?.length ?? 0) > 0);
   if (transform) suggestions.push(`How is ${transform.label ?? transform.apiName} built?`);
@@ -44,13 +55,67 @@ export function suggestQuestions(inventory: InventorySnapshot): string[] {
   if (segment) suggestions.push(`Who is in the ${segment.displayName ?? segment.apiName} audience?`);
   const model = inventory.dmos[0];
   if (model) suggestions.push(`What would break if I change ${model.label ?? model.apiName}?`);
+  // While loading, the first thing worth asking is what has arrived. The model reads that from a list of gaps.
+  if (state?.phase === 'loading') return [...suggestions.slice(0, 3), 'What has loaded so far?'];
   return suggestions.slice(0, 4);
+}
+
+/** What the empty box suggests: built from this org's own records, never a fixed example. */
+export function askPlaceholder(state: AskInventoryState, suggestions: readonly string[]): string {
+  switch (state.phase) {
+    case 'no-org': return 'Connect an org to ask about its Data 360 metadata';
+    case 'error': return 'The inventory could not be loaded yet';
+    case 'discovering': return 'Still loading your org. You can already ask about an object by its exact API name.';
+    default: {
+      const example = suggestions.find((suggestion) => suggestion !== 'What has loaded so far?');
+      return example ? `Ask anything about this org, for example: ${example}` : "Ask anything about this org's data model";
+    }
+  }
+}
+
+/** One plain sentence under the heading about what the assistant can see right now. Null when everything is in. */
+export function describeAskState(state: AskInventoryState): { tone: 'info' | 'warning'; text: string } | null {
+  switch (state.phase) {
+    case 'discovering':
+      return { tone: 'info', text: 'Loading the inventory. You can ask right away: an object you name by its exact API name is read straight from your org.' };
+    case 'loading': {
+      const progress = state.totalFamilies > 0 ? `${state.doneFamilies} of ${state.totalFamilies} types of metadata are in` : 'Part of the metadata is in';
+      return { tone: 'info', text: `Still loading: ${progress}. Answers may miss records that have not arrived yet. An exact API name is read straight from your org.` };
+    }
+    case 'partial': {
+      const blocked = state.unreadable.slice(0, 3).map((entry) => `${entry.label} (${entry.status})`);
+      const parts = [
+        state.message ?? (state.pending.length > 0 ? `${state.pending.slice(0, 3).join(', ')} did not load in full.` : null),
+        blocked.length > 0 ? `This user cannot read ${blocked.join(', ')}.` : null,
+      ].filter(Boolean);
+      return parts.length > 0 ? { tone: 'warning', text: `${parts.join(' ')} Answers may be incomplete.` } : null;
+    }
+    case 'empty':
+      return { tone: 'info', text: 'This org has no Data 360 objects yet, so there is nothing to ask about. Load or refresh the inventory once it has some.' };
+    case 'error':
+      return { tone: 'warning', text: state.message ?? 'The inventory could not be loaded, so there is nothing to ask about yet.' };
+    default:
+      return null;
+  }
 }
 
 /** Failures the user fixes by reconnecting the model. */
 const RECONNECT_ERRORS = new Set(['no-key', 'auth', 'model', 'provider']);
 
-export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskPanelProps) {
+/** Plain words for what an answer was based on, from the snapshot it actually read. */
+export function describeAnswerSnapshot(snapshot: AnswerSnapshot): string {
+  const live = snapshot.liveCount > 0
+    ? ` ${snapshot.liveCount} record${snapshot.liveCount === 1 ? ' was' : 's were'} read straight from your org.`
+    : '';
+  if (snapshot.phase === 'loading' || snapshot.phase === 'discovering') {
+    const progress = snapshot.totalFamilies > 0 ? ` (${snapshot.doneFamilies} of ${snapshot.totalFamilies} types of metadata were in)` : '';
+    return `Answered while the inventory was still loading${progress}.${live}`;
+  }
+  const time = snapshot.generatedAt ? safeDateText(snapshot.generatedAt, 'an unknown time') : 'an unknown time';
+  return `Snapshot generated ${time}.${live}`;
+}
+
+export function AskPanel({ context, inventory, state: givenState, onNavigate, onFocusObject }: AskPanelProps) {
   const queryClient = useQueryClient();
   const [settings, updateSettings] = useAskSettings();
   const session = useSessionUsage();
@@ -64,16 +129,22 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
   const [setupOpen, setSetupOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
-  const suggestions = useMemo(() => suggestQuestions(inventory), [inventory]);
+  const snapshotState = useMemo(
+    () => givenState ?? askInventoryState(inventory, { hasContext: Boolean(context) }),
+    [givenState, inventory, context],
+  );
+  const suggestions = useMemo(() => suggestQuestions(inventory, snapshotState), [inventory, snapshotState]);
+  const stateNote = describeAskState(snapshotState);
   // Leaving the page stops an answer in progress: it would otherwise keep calling a paid provider.
   useEffect(() => () => controller.current?.abort(), []);
   const blocks = useMemo(() => (result ? parseAnswerBlocks(result.report.segments) : []), [result]);
 
   const status = assistantStatus(settings);
+  const canAsk = snapshotState.phase !== 'no-org' && snapshotState.phase !== 'error' && snapshotState.phase !== 'not-enabled';
 
   const ask = async (text: string) => {
     const trimmed = text.trim().slice(0, MAX_QUESTION);
-    if (!trimmed || running) return;
+    if (!trimmed || running || !context || !canAsk) return;
     if (assistantStatus(currentAskSettings()) === 'setup') {
       // Keep the question, connect a model right here, then ask it.
       setPending(trimmed);
@@ -90,7 +161,9 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
     try {
       const answer = await askQuestion({
         question: trimmed,
-        inventory,
+        // Before the first batch there is no snapshot: an empty one stands in, and the tools read live.
+        inventory: inventory ?? placeholderSnapshot(context),
+        state: snapshotState,
         context,
         queryClient,
         settings: currentAskSettings(),
@@ -150,12 +223,51 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
     );
   }
 
+  if (snapshotState.phase === 'no-org') {
+    return (
+      <section aria-labelledby="ask-heading">
+        {title}
+        <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">
+          <span>Connect an org, or switch to demo mode, to ask questions about its Data 360 metadata.</span>
+          <Button variant="secondary" className="px-2.5 py-1 text-xs" onClick={() => onNavigate('orgs')}>Connect an org</Button>
+        </div>
+      </section>
+    );
+  }
+
+  if (snapshotState.phase === 'not-enabled') {
+    return (
+      <section aria-labelledby="ask-heading">
+        {title}
+        <p className="mt-2 rounded-lg bg-surface-alt px-3.5 py-3 text-sm text-ink-soft">
+          Data 360 is not enabled for this org or user, so there is no metadata to ask about. Ask an administrator to enable it, then refresh the inventory.
+        </p>
+      </section>
+    );
+  }
+
+  // The inventory has moved on since this answer: say so, and offer the same question again.
+  const movedOn = Boolean(result) && !running && result!.snapshot.phase !== 'complete'
+    && (snapshotState.phase === 'complete' || snapshotState.doneFamilies > result!.snapshot.doneFamilies);
+
   return (
     <section aria-labelledby="ask-heading">
       {title}
       <p className="mt-1 text-sm text-ink-soft">
         Ask in plain English. Answers come from this org's metadata, with sources you can open. Nothing is guessed.
       </p>
+      {stateNote ? (
+        <p
+          role="status"
+          className={`mt-2 flex items-start gap-2 rounded-lg px-3 py-2 text-xs leading-5 ${stateNote.tone === 'warning' ? 'bg-warning-soft text-ink-soft' : 'bg-brand-soft/60 text-ink-soft'}`}
+          data-testid="ask-state-note"
+        >
+          {snapshotState.phase === 'loading' || snapshotState.phase === 'discovering'
+            ? <span aria-hidden="true" className="mt-1 block size-2.5 shrink-0 animate-pulse rounded-full bg-brand" />
+            : <Icon name="info" size={14} className="mt-0.5 shrink-0" />}
+          <span>{stateNote.text}</span>
+        </p>
+      ) : null}
 
       <form
         className="mt-4 space-y-3"
@@ -175,8 +287,10 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
           update={updateSettings}
           ready={status === 'ready'}
           onConnect={() => setSetupOpen(true)}
+          placeholder={askPlaceholder(snapshotState, suggestions)}
+          disabled={!canAsk}
         />
-        {suggestions.length > 0 && !running && !result && !setupOpen ? (
+        {suggestions.length > 0 && !running && !result && !setupOpen && canAsk ? (
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Example questions">
             <span className="text-xs text-ink-soft">Try:</span>
             {suggestions.map((suggestion) => (
@@ -240,12 +354,19 @@ export function AskPanel({ context, inventory, onNavigate, onFocusObject }: AskP
             </ul>
           ) : null}
 
+          {movedOn ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-brand/25 bg-brand-soft/50 px-3.5 py-2.5 text-xs text-ink-soft" data-testid="ask-moved-on">
+              <span>More of the inventory has loaded since this answer, so asking again may find more.</span>
+              <Button variant="secondary" className="px-2.5 py-1 text-xs" onClick={() => void ask(result.question)}>Ask again</Button>
+            </div>
+          ) : null}
+
           <details className="rounded-lg border border-line px-3.5 py-2.5 text-xs text-ink-soft">
             <summary className="cursor-pointer font-medium text-ink">
               How this was found ({result.trace.length} lookup{result.trace.length === 1 ? '' : 's'})
             </summary>
             <ThinkingView entries={timelineToLive(result)} finished />
-            <p className="mt-2">Snapshot generated {new Date(inventory.generatedAt).toLocaleString()}. Lookups ran in this browser (a transform's detail may have been loaded from your org first); only their short results were sent to {settings.model}.</p>
+            <p className="mt-2">{describeAnswerSnapshot(result.snapshot)} Lookups ran in this browser; a record the inventory did not have yet was read from your org through DCAT's read-only connection. Only their short results were sent to {settings.model}.</p>
           </details>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-faint">
@@ -269,12 +390,12 @@ export function applyProgress(entries: LiveEntry[], event: AskProgress): LiveEnt
     return [...entries, note].slice(-14);
   }
   if (event.type === 'tool') {
-    const step: LiveEntry = { key: event.id ?? `s${entries.length}`, type: 'step', text: event.label, status: 'running' };
+    const step: LiveEntry = { key: event.id ?? `s${entries.length}`, type: 'step', text: event.label, status: 'running', startedAt: Date.now() };
     return [...entries, step].slice(-14);
   }
   if (event.type === 'tool-done') {
     return entries.map((entry): LiveEntry => (entry.type === 'step' && entry.key === event.id
-      ? { ...entry, status: event.isError ? 'error' : 'done', summary: event.label }
+      ? { ...entry, status: event.isError ? 'error' : 'done', summary: event.label, ...(event.live ? { live: true } : {}) }
       : entry));
   }
   return entries;
@@ -283,5 +404,5 @@ export function applyProgress(entries: LiveEntry[], event: AskProgress): LiveEnt
 function timelineToLive(result: AskResult): LiveEntry[] {
   return result.timeline.map((entry, index): LiveEntry => (entry.type === 'thought'
     ? { key: `t${index}`, type: 'thought', text: entry.text }
-    : { key: `${index}-${entry.id}`, type: 'step', text: entry.text, status: entry.isError ? 'error' : 'done', summary: entry.summary }));
+    : { key: `${index}-${entry.id}`, type: 'step', text: entry.text, status: entry.isError ? 'error' : 'done', summary: entry.summary, ...(entry.live ? { live: true } : {}) }));
 }

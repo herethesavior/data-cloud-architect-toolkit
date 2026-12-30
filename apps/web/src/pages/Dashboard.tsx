@@ -23,7 +23,8 @@ import type { BadgeTone } from '../components/ui/index.ts';
 import { snapshotCountLabel } from '../lib/inventoryDisplay.ts';
 import { discoverySummary, safeDateText, scoredCapabilities } from '../lib/inventory.ts';
 import { useInventoryActions } from '../lib/inventoryActions.tsx';
-import { sanitizeDetail } from '../lib/userError.ts';
+import { askInventoryState } from '../lib/ask/snapshotState.ts';
+import { describeError, sanitizeDetail } from '../lib/userError.ts';
 import {
   attentionItems,
   data360NotEnabled,
@@ -93,6 +94,18 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
   const inventoryActions = useInventoryActions();
   const [exportMessage, setExportMessage] = useState('');
 
+  // Ask is the first thing on Home and is never tucked inside the loading boundary: it stays on
+  // screen (and keeps an answer in progress) while the inventory loads, fails or turns out empty.
+  const askState = askInventoryState(query.data ?? null, {
+    hasContext: Boolean(context),
+    error: query.isError && !query.data ? describeError(query.error, 'inventory').message : null,
+  });
+  const askCard = (
+    <div className="rounded-xl border border-brand/25 bg-surface p-4 shadow-panel sm:p-5" data-testid="home-ask">
+      <AskPanel context={context} inventory={query.data ?? null} state={askState} onNavigate={onNavigate} onFocusObject={onFocusObject} />
+    </div>
+  );
+
   if (!context) {
     return (
       <>
@@ -100,12 +113,15 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
           title="Dashboard"
           description="A single view of your discovered Data 360 inventory."
         />
+        <div className="mb-6">{askCard}</div>
         <NoOrgState headingLevel={2} />
       </>
     );
   }
 
   return (
+    <>
+    <div className="mb-6">{askCard}</div>
     <InventoryBoundary query={query} context={context}>
       {(inventory, freshness) => {
         const summary = discoverySummary(inventory);
@@ -254,11 +270,7 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
                   </div>
                 </div>
 
-                <div className="mt-5 rounded-xl border border-brand/25 bg-surface p-4 shadow-panel sm:p-5" data-testid="home-ask">
-                  <AskPanel context={context} inventory={inventory} onNavigate={onNavigate} onFocusObject={onFocusObject} />
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
                   <div className="flex flex-wrap gap-2.5">
                     <Button variant="secondary" onClick={() => onNavigate('dlos')} icon={<Icon name="arrowRight" size={17} />}>
                       Explore the inventory
@@ -471,5 +483,6 @@ export function Dashboard({ context, mode, onNavigate, onFocusObject }: Dashboar
         );
       }}
     </InventoryBoundary>
+    </>
   );
 }

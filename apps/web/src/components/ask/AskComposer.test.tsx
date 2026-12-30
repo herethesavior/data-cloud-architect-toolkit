@@ -26,6 +26,7 @@ function setup(overrides: Partial<AskSettings> = {}, props: Partial<Parameters<t
       update={update}
       ready
       onConnect={onConnect}
+      placeholder="Ask anything about this org"
       {...props}
     />,
   );
